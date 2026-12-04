@@ -1,5 +1,6 @@
 import type { NaisApi } from '../../../preload/index'
 import type { IpcEventMap, IpcInvokeMap } from '@shared/types'
+import { createFileChannels, type FileIo, type RemoteTransfer } from './file-channels'
 
 // window.nais for the web client of the NAIS3 server (src/server). invoke() is a POST to
 // /api/invoke/<channel>, on() listens on one shared EventSource (/api/events), and image URLs in
@@ -65,6 +66,8 @@ export interface ServerApiOptions {
   /** Minimum time between balance re-reads on reconnect (each one asks NovelAI). */
   balanceIntervalMs?: number
   reconnectDelayMs?: (attempt: number) => number
+  /** Browser file picker and downloads; without it, file dialogs report a cancel. */
+  files?: FileIo
 }
 
 const CLOSED = 2
@@ -96,10 +99,18 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   let resyncing: Promise<void> | null = null
   let lastBalanceAt = Number.NEGATIVE_INFINITY
 
-  async function invokeRemote(channel: string, request: unknown): Promise<unknown> {
+  async function invokeRemote(
+    channel: string,
+    request: unknown,
+    transfer?: RemoteTransfer
+  ): Promise<unknown> {
     const response = await options.fetch(`/api/invoke/${encodeURIComponent(channel)}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-nais-client': clientId },
+      headers: {
+        ...transfer?.headers,
+        'content-type': 'application/json',
+        'x-nais-client': clientId
+      },
       body: request === undefined ? '' : JSON.stringify(request)
     })
     const text = await response.text()
@@ -114,6 +125,7 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
         body && typeof body.error === 'string' ? body.error : `${channel}: HTTP ${response.status}`
       throw new Error(message)
     }
+    transfer?.onBody?.(body)
     // { result: undefined } arrives as {}
     return body.result
   }
@@ -211,6 +223,10 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
     else void resync()
   })
 
+  const fileChannels = options.files
+    ? createFileChannels({ fetch: options.fetch, clientId, io: options.files, now })
+    : null
+
   const api: ServerNaisApi = {
     runtime: 'server',
     clientId,
@@ -221,6 +237,12 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
       const local = LOCAL_CHANNELS[channel] as
         ((request: IpcInvokeMap[C]['req']) => IpcInvokeMap[C]['res']) | undefined
       if (local) return local(request)
+      const viaFiles = fileChannels?.get(channel)
+      if (viaFiles) {
+        const remote = (req: unknown, transfer?: RemoteTransfer): Promise<unknown> =>
+          invokeRemote(channel, req, transfer)
+        return (await viaFiles(request, remote)) as IpcInvokeMap[C]['res']
+      }
       return (await invokeRemote(channel, request)) as IpcInvokeMap[C]['res']
     },
     on<C extends keyof IpcEventMap>(
