@@ -1,0 +1,149 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { getHandler, invoke, UnknownChannelError, type IpcSender } from '../electron-shim/hub'
+
+// POST /api/invoke/<channel>: the body is the request value (empty body = undefined) and the
+// answer is `{ "result": value }`, or `{}` when the handler returned undefined, or
+// `{ "error": message }` with 404 (no such channel) / 500 (the handler threw).
+
+export const DEFAULT_BODY_LIMIT = 64 * 1024 * 1024
+const CHANNEL = /^[A-Za-z0-9:._-]{1,128}$/
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string
+  ) {
+    super(message)
+    this.name = 'HttpError'
+  }
+}
+
+export function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  if (res.headersSent) {
+    res.destroy()
+    return
+  }
+  const text = JSON.stringify(body)
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': String(Buffer.byteLength(text)),
+    'cache-control': 'no-store'
+  })
+  res.end(text)
+}
+
+/** Reads the whole request body, failing with 413 past `limit` bytes. */
+export function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const declared = Number(req.headers['content-length'])
+    if (Number.isFinite(declared) && declared > limit) {
+      reject(new HttpError(413, `Request body is larger than ${limit} bytes`))
+      return
+    }
+    const chunks: Buffer[] = []
+    let total = 0
+    let failed = false
+    req.on('data', (chunk: Buffer) => {
+      if (failed) return
+      total += chunk.length
+      if (total > limit) {
+        failed = true
+        chunks.length = 0
+        reject(new HttpError(413, `Request body is larger than ${limit} bytes`))
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      if (!failed) resolve(Buffer.concat(chunks, total))
+    })
+    req.on('error', (error) => {
+      if (!failed) {
+        failed = true
+        reject(error)
+      }
+    })
+  })
+}
+
+function isJsonContentType(value: string | undefined): boolean {
+  return (value ?? '').split(';')[0].trim().toLowerCase() === 'application/json'
+}
+
+export async function handleInvoke(
+  req: IncomingMessage,
+  res: ServerResponse,
+  encodedChannel: string,
+  options: { bodyLimit: number; senderFor: (clientId: string) => IpcSender | undefined }
+): Promise<void> {
+  let channel: string
+  try {
+    channel = decodeURIComponent(encodedChannel)
+  } catch {
+    channel = ''
+  }
+  if (!CHANNEL.test(channel) || !getHandler(channel)) {
+    req.resume()
+    sendJson(res, 404, { error: `No handler registered for '${channel || encodedChannel}'` })
+    return
+  }
+  // A JSON body cannot be sent cross-site without a CORS preflight, which is never approved
+  if (!isJsonContentType(req.headers['content-type'])) {
+    req.resume()
+    sendJson(res, 415, { error: 'Content-Type must be application/json' })
+    return
+  }
+
+  let request: unknown
+  try {
+    const body = await readBody(req, options.bodyLimit)
+    const text = body.toString('utf-8')
+    request = text.trim() === '' ? undefined : JSON.parse(text)
+  } catch (error) {
+    if (error instanceof HttpError) {
+      // Let the client finish sending so it can read the answer, then drop the connection
+      res.setHeader('connection', 'close')
+      req.resume()
+      sendJson(res, error.status, { error: error.message })
+    } else if (error instanceof SyntaxError) {
+      sendJson(res, 400, { error: `Invalid JSON body: ${error.message}` })
+    } else {
+      sendJson(res, 400, { error: error instanceof Error ? error.message : String(error) })
+    }
+    return
+  }
+
+  const clientId = req.headers['x-nais-client']
+  const sender = typeof clientId === 'string' ? options.senderFor(clientId) : undefined
+
+  let result: unknown
+  try {
+    result = await invoke(channel, request === undefined ? [] : [request], sender)
+  } catch (error) {
+    if (error instanceof UnknownChannelError) {
+      sendJson(res, 404, { error: error.message })
+      return
+    }
+    console.error(`NAIS3 server: '${channel}' failed:`, error)
+    sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
+    return
+  }
+
+  if (res.destroyed) return
+  let text: string
+  try {
+    // { result: undefined } serializes as {} — the client reads a missing key as undefined
+    text = JSON.stringify({ result })
+  } catch (error) {
+    sendJson(res, 500, {
+      error: `Could not serialize the '${channel}' result: ${error instanceof Error ? error.message : String(error)}`
+    })
+    return
+  }
+  res.writeHead(200, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': String(Buffer.byteLength(text)),
+    'cache-control': 'no-store'
+  })
+  res.end(text)
+}
