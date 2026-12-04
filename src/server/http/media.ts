@@ -42,6 +42,9 @@ export async function serveMedia(
   response.headers.forEach((value, name) => {
     outgoing[name] = value
   })
+  // The file fetch advertises ranges, but the request's Range never reaches it (see above);
+  // claiming support a full answer does not honour would mislead range-aware clients
+  if (response.status !== 206) delete outgoing['accept-ranges']
   res.writeHead(response.status, outgoing)
   if (req.method === 'HEAD' || !response.body) {
     if (response.body) void response.body.cancel().catch(() => {})

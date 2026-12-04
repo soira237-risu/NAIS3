@@ -349,7 +349,7 @@ describe('server http: media', () => {
             controller.close()
           }
         }),
-        { headers: { 'content-type': 'image/png' } }
+        { headers: { 'content-type': 'image/png', 'accept-ranges': 'bytes' } }
       )
     })
 
@@ -357,6 +357,8 @@ describe('server http: media', () => {
     const file = await fetch(`${base}/media${query}`)
     expect(file.status).toBe(200)
     expect(file.headers.get('content-type')).toBe('image/png')
+    // the original handler does not see Range, so the answer must not advertise it
+    expect(file.headers.get('accept-ranges')).toBeNull()
     expect(await file.text()).toBe('part1-part2')
     expect(seen[0]).toBe(`nais-image://local/${query}`)
 
