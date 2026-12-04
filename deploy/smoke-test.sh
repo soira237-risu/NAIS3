@@ -69,14 +69,15 @@ refresh_base() {
   BASE="http://127.0.0.1:${mapping##*:}"
 }
 
-# invoke <channel> [json] -> response body; HTTP status in $STATUS
+# invoke <channel> [json]: sets BODY and STATUS (not run in a subshell, so both stay set)
+BODY=''
 STATUS=''
 invoke() {
   local out
   out=$(curl -sS -m 60 -o - -w '\n%{http_code}' -X POST -H 'content-type: application/json' \
     --data-binary "${2:-}" "$BASE/api/invoke/$1") || out=$'\n000'
   STATUS=${out##*$'\n'}
-  printf '%s' "${out%$'\n'*}"
+  BODY=${out%$'\n'*}
 }
 
 # wait_ready <label>: /healthz 200 and Docker's own health check healthy
@@ -133,34 +134,35 @@ echo "${body%$'\n'*}"
 if [ "${body##*$'\n'}" = 200 ]; then pass "a /healthz 200"; else fail "a /healthz ${body##*$'\n'}"; fi
 
 section "b. db:status, app:version, settings round trip"
-out=$(invoke db:status); echo "db:status $STATUS $out"
+invoke db:status; out=$BODY; echo "db:status $STATUS $out"
 if [ "$STATUS" = 200 ] && jq -e '.result.version > 0 and .result.path == "/data/app/nais3.db"' <<<"$out" >/dev/null; then
   pass "b db:status"
 else fail "b db:status"; fi
-out=$(invoke app:version); echo "app:version $STATUS $out"
+invoke app:version; out=$BODY; echo "app:version $STATUS $out"
 version=$(jq -r '.result.version // empty' <<<"$out")
 if [ -n "$version" ] && { [ -z "${EXPECT_VERSION:-}" ] || [ "$version" = "$EXPECT_VERSION" ]; }; then
   pass "b app:version $version"
 else fail "b app:version '$version' (expected ${EXPECT_VERSION:-any})"; fi
 token="smoke-$(date +%s)-$$"
-out=$(invoke settings:set "{\"key\":\"smoke.check\",\"value\":\"$token\"}"); echo "settings:set $STATUS $out"
-out=$(invoke settings:get '{"key":"smoke.check"}'); echo "settings:get $STATUS $out"
+invoke settings:set "{\"key\":\"smoke.check\",\"value\":\"$token\"}"; out=$BODY; echo "settings:set $STATUS $out"
+invoke settings:get '{"key":"smoke.check"}'; out=$BODY; echo "settings:get $STATUS $out"
 if [ "$(jq -r '.result.value' <<<"$out")" = "$token" ]; then pass "b settings round trip"; else fail "b settings round trip"; fi
 
 section "c. tags:search and tokens:count (worker threads, resources/)"
-out=$(invoke tags:search '{"query":"blue","limit":3}'); echo "tags:search $STATUS $out"
+invoke tags:search '{"query":"blue","limit":3}'; out=$BODY; echo "tags:search $STATUS $out"
 if jq -e '.result.items | length > 0' <<<"$out" >/dev/null; then pass "c tags:search"; else fail "c tags:search"; fi
 for model in nai-diffusion-5-full nai-diffusion-4-5-full; do
-  out=$(invoke tokens:count "{\"texts\":[\"1girl, blue hair, smiling\"],\"model\":\"$model\"}")
+  invoke tokens:count "{\"texts\":[\"1girl, blue hair, smiling\"],\"model\":\"$model\"}"; out=$BODY
   echo "tokens:count $model $STATUS $out"
   if jq -e '.result.counts[0] > 0' <<<"$out" >/dev/null; then pass "c tokens:count $model"; else fail "c tokens:count $model"; fi
 done
 
 section "d. request checks"
-code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST -H 'origin: https://evil.example' "$BASE/api/invoke/db:status")
+json=(-H 'content-type: application/json')
+code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST "${json[@]}" -H 'origin: https://evil.example' "$BASE/api/invoke/db:status")
 echo "POST from Origin https://evil.example -> $code"
 if [ "$code" = 403 ]; then pass "d cross-origin POST 403"; else fail "d cross-origin POST $code"; fi
-code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST -H "origin: $BASE" "$BASE/api/invoke/db:status")
+code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -X POST "${json[@]}" -H "origin: $BASE" "$BASE/api/invoke/db:status")
 echo "POST from Origin $BASE -> $code"
 if [ "$code" = 200 ]; then pass "d same-origin POST 200"; else fail "d same-origin POST $code"; fi
 code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -H 'host: evil.example' "$BASE/healthz")
@@ -175,11 +177,11 @@ if [ "${page##*$'\n'}" = 200 ] && [ -n "$csp" ]; then pass "e GET / 200 with CSP
 
 section "f. persistence across a restart, data folder ownership"
 char="smoke-$$"
-out=$(invoke chars:create "{\"name\":\"$char\",\"folderId\":null}"); echo "chars:create $STATUS $out"
+invoke chars:create "{\"name\":\"$char\",\"folderId\":null}"; out=$BODY; echo "chars:create $STATUS $out"
 if jq -e '.result.id > 0' <<<"$out" >/dev/null; then pass "f chars:create"; else fail "f chars:create"; fi
 # A 16x16 RGB PNG; saving it writes into the pictures volume and makes a thumbnail with sharp
 png='iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAABlElEQVR4nBWRURFEMQjEkFAJSKgEJFQCEiohEiqhEpCAhEpAAhLuHt87THYjIgxBhSmYsAQXtoBwhCuEkMITSmhBZDAGOpgDG6yBD/aAwRncQQxy8AY16IGIMhRVpmLKUlzZCspRrhJKKk8ppRWRyZjoZE5ssiY+2RMmZ3InMcnJm9SkJyLGMNSYhhnLcGMbGMe4RhhpPKOMNkQWY6GLubDFWvhiL1icxV3EIhdvUYteiDjDUWc65izHne3gHOc64aTznHLaEdmMjW7mxjZr45u9YXM2dxOb3LxNbXoj8g2IfiWxDwT/wt8duBCQ8KCg/3rkMA56mAc7rIMf9vni53APccjDO9Shz9/DZVz0Mi92WRe/7Ps9P5d7iUte3qUuff8eghFoMAMLVuDBjg/lBDeIIIMXVNDx95CMRJOZWLIST3Z+4Ce5SSSZvKSSzr+Hx3joYz7ssR7+2O+reR73EY98vEc9+v09FKPQYhZWrMKLXd8op7hFFFm8ooquv4dmNNrMxprVeLP7m/A0t4kmm9dU080PiAJwEDqK72wAAAAASUVORK5CYII='
-out=$(invoke images:saveLocal "{\"base64\":\"$png\",\"kind\":\"mosaic\"}"); echo "images:saveLocal $STATUS $out"
+invoke images:saveLocal "{\"base64\":\"$png\",\"kind\":\"mosaic\"}"; out=$BODY; echo "images:saveLocal $STATUS $out"
 image_path=$(jq -r '.result.filePath // empty' <<<"$out")
 if [[ "$image_path" == /data/pictures/NAIS3/* ]]; then pass "f images:saveLocal"; else fail "f images:saveLocal"; fi
 
@@ -187,11 +189,11 @@ restart_start=$(now)
 docker restart -t "$STOP_TIMEOUT" "$NAME" >/dev/null
 echo "docker restart took $(elapsed "$restart_start" "$(now)")s"
 if wait_ready restart; then pass "f restart"; else fail "f restart"; fi
-out=$(invoke chars:list); echo "chars:list $STATUS $(jq -c '[.result.items[] | {id, name}]' <<<"$out" 2>/dev/null || echo "$out")"
+invoke chars:list; out=$BODY; echo "chars:list $STATUS $(jq -c '[.result.items[] | {id, name}]' <<<"$out" 2>/dev/null || echo "$out")"
 if jq -e --arg name "$char" '[.result.items[] | select(.name == $name)] | length == 1' <<<"$out" >/dev/null; then
   pass "f character kept after restart"
 else fail "f character kept after restart"; fi
-out=$(invoke images:readForSource "{\"filePath\":\"$image_path\"}")
+invoke images:readForSource "{\"filePath\":\"$image_path\"}"; out=$BODY
 echo "images:readForSource $STATUS $(jq -c '.result | {width, height, error}' <<<"$out" 2>/dev/null || echo "$out")"
 if jq -e '.result.width == 16 and .result.height == 16' <<<"$out" >/dev/null; then
   pass "f saved image readable after restart"
@@ -217,6 +219,7 @@ else fail "h better-sqlite3 binary"; fi
 if docker exec "$NAME" test -e /app/node_modules/@img/sharp-wasm32; then
   fail "h image contains @img/sharp-wasm32"
 else pass "h no WebAssembly sharp in the image"; fi
+docker exec "$NAME" grep -E '^(VmRSS|VmHWM|Threads)' /proc/1/status | tr -s '[:blank:]' ' ' | paste -sd ',' | sed 's/^/server process: /'
 docker stats --no-stream --format 'docker stats: mem {{.MemUsage}} ({{.MemPerc}}), cpu {{.CPUPerc}}, pids {{.PIDs}}' "$NAME"
 
 section "g. docker stop"
@@ -230,6 +233,11 @@ if awk -v s="$stop_seconds" -v t="$STOP_TIMEOUT" 'BEGIN { exit !(s < t - 1) }' &
   pass "g graceful stop (${stop_seconds}s, exit 0)"
 else fail "g stop (${stop_seconds}s, exit $exit_code)"; fi
 if [ "$oom" = false ]; then pass "g not OOM-killed"; else fail "g OOM-killed"; fi
+# SQLite removes the WAL file when the last connection closes cleanly
+echo "host: $(as_owner ls "$DATA/app" | tr '\n' ' ')"
+if as_owner test -e "$DATA/app/nais3.db-wal"; then
+  fail "g database not closed on stop (nais3.db-wal left)"
+else pass "g database closed on stop (no nais3.db-wal)"; fi
 
 echo
 echo "-- container log --"

@@ -56,11 +56,15 @@ COPY deploy/healthcheck.cjs ./healthcheck.cjs
 # Fail the build if a native module does not load on this Node (sharp must be the native build:
 # the image has no WebAssembly fallback). /data is only a mount point; a bind mount owned by the
 # container's uid replaces it.
+# One process per module, so a crash names the module that caused it.
 RUN node -e " \
       const Database = require('better-sqlite3'); \
       const row = new Database(':memory:').prepare('select sqlite_version() as v').get(); \
+      console.log('node', process.version, 'better-sqlite3 ok, sqlite', row.v); \
+    " \
+ && node -e " \
       const sharp = require('sharp'); \
-      console.log('node', process.version, 'sqlite', row.v, 'sharp', sharp.versions.sharp, 'vips', sharp.versions.vips); \
+      console.log('node', process.version, 'sharp ok', sharp.versions.sharp, 'vips', sharp.versions.vips); \
     " \
  && install -d -o node -g node -m 0755 /data
 
