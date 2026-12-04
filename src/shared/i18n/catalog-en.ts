@@ -1018,5 +1018,10 @@ export const EN = {
   'ui.searchIndexingHint': 'Older images are still being indexed, so some results may be missing',
   'ui.searchDragSortDisabled': 'Drag sorting is off while filtering',
   'ui.searchSyntaxHint':
-    'Use -word to exclude, "quotes" for phrases, and artist: char: seed: model: kind: for fields'
+    'Use -word to exclude, "quotes" for phrases, and artist: char: seed: model: kind: for fields',
+  'ui.mobileMore': 'More',
+  'ui.mobileTabs': 'Switch screens',
+  'ui.mobileWideScreenNotice':
+    'This screen is designed for wide displays. On a phone you may need to scroll sideways, so a tablet or PC is recommended.',
+  'ui.mobileWebUnavailable': 'Web pages can only be opened in the desktop app.'
 } as const satisfies MessageCatalog

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { cn } from '../lib/utils'
+import { isWebRuntime } from '../lib/compact'
 import { useT } from '../lib/i18n'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLayoutStore } from '../stores/layout-store'
@@ -281,6 +282,10 @@ function WindowControls(): React.JSX.Element {
 
 export function Titlebar(): React.JSX.Element {
   const t = useT()
+  // 브라우저·서버로 열면 창 컨트롤(─ □ ✕, macOS 신호등 자리)이 없다 — 폭과 무관하게 숨긴다.
+  // window.nais는 이 모듈을 읽은 뒤에 설치될 수 있어(main.tsx) 그릴 때 판정한다
+  const nativeWindow = !isWebRuntime()
+  const trafficLightInset = isMac && nativeWindow ? 90 : undefined
   const setSettingsOpen = useLayoutStore((s) => s.setSettingsOpen)
   const onboardingOpen = useLayoutStore((s) => s.onboardingOpen)
   const onboardingFinished = useLayoutStore((s) => s.onboardingFinished)
@@ -334,11 +339,11 @@ export function Titlebar(): React.JSX.Element {
     return (
       <header
         className="drag relative z-10 flex h-14 shrink-0 select-none items-center px-2"
-        style={{ paddingLeft: isMac ? 90 : undefined }}
+        style={{ paddingLeft: trafficLightInset }}
       >
         <DevBadge />
         <div className="flex-1" />
-        {!isMac && <WindowControls />}
+        {!isMac && nativeWindow && <WindowControls />}
       </header>
     )
   }
@@ -346,7 +351,7 @@ export function Titlebar(): React.JSX.Element {
   return (
     <motion.header
       className="drag relative flex h-14 shrink-0 select-none items-center gap-1 bg-paper px-2"
-      style={{ paddingLeft: isMac ? 90 : undefined }}
+      style={{ paddingLeft: trafficLightInset }}
       // 온보딩을 막 마쳤으면 작업 화면과 함께 페이드인
       initial={onboardingFinished ? { opacity: 0 } : false}
       animate={{ opacity: 1 }}
@@ -390,7 +395,7 @@ export function Titlebar(): React.JSX.Element {
         <Settings size={15} />
       </BarButton>
 
-      {!isMac && <WindowControls />}
+      {!isMac && nativeWindow && <WindowControls />}
     </motion.header>
   )
 }

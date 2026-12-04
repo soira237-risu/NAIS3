@@ -351,7 +351,7 @@ export function PromptPanel(): React.JSX.Element {
         {/* 세로 비율 조절 스플리터 (둘 다 펼쳐졌을 때만) */}
         {bothOpen && (
           <div
-            className="group -my-1 flex h-2 shrink-0 cursor-row-resize items-center justify-center"
+            className="group -my-1 flex h-2 shrink-0 cursor-row-resize items-center justify-center max-md:hidden"
             onMouseDown={startPromptResize}
           >
             <div className="h-0.5 w-8 rounded-full bg-line transition-colors group-hover:bg-accent/50" />
@@ -458,7 +458,7 @@ export function PromptPanel(): React.JSX.Element {
           </Button>
           {/* 숫자 직접 입력 가능 */}
           <input
-            className="w-8 bg-transparent text-center font-mono text-[13px] text-ink outline-none"
+            className="w-8 bg-transparent text-center font-mono text-[13px] text-ink outline-none max-md:h-full max-md:w-10"
             value={batchCount}
             aria-label={t('ui.batchCount')}
             inputMode="numeric"
@@ -752,7 +752,7 @@ function SplitPromptFields({
             />
             {nextOpen && (
               <div
-                className="group -my-1 flex h-2 shrink-0 cursor-row-resize items-center justify-center"
+                className="group -my-1 flex h-2 shrink-0 cursor-row-resize items-center justify-center max-md:hidden"
                 onMouseDown={(e) => startSplitResize(part.key, nextOpen, e)}
               >
                 <div className="h-0.5 w-8 rounded-full bg-line transition-colors group-hover:bg-accent/50" />

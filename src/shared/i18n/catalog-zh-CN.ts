@@ -981,5 +981,10 @@ export const ZH_CN = {
   'ui.searchIndexing': '正在索引 {0}%',
   'ui.searchIndexingHint': '正在为旧图片建立索引，部分结果可能暂未显示',
   'ui.searchDragSortDisabled': '筛选时无法拖动排序',
-  'ui.searchSyntaxHint': '用 -词 排除，"引号" 匹配短语，artist: char: seed: model: kind: 指定字段'
+  'ui.searchSyntaxHint': '用 -词 排除，"引号" 匹配短语，artist: char: seed: model: kind: 指定字段',
+  'ui.mobileMore': '更多',
+  'ui.mobileTabs': '切换页面',
+  'ui.mobileWideScreenNotice':
+    '此页面为宽屏设计。在手机上可能需要横向滚动查看，建议使用平板或电脑。',
+  'ui.mobileWebUnavailable': '网页只能在桌面应用中打开。'
 } satisfies MessageCatalog
