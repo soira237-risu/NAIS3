@@ -28,6 +28,7 @@ import type { LibraryImage, LibraryStack } from '@shared/types'
 import { imageUrl, thumbnailFallback } from '../lib/constants'
 import { useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
+import { useCompactLayout } from '../lib/compact'
 import { useDragSensors } from '../lib/dnd-sensors'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { useGenerationStore } from '../stores/generation-store'
@@ -84,6 +85,8 @@ export function LibraryMode(): React.JSX.Element {
   const load = useLibraryStore((s) => s.load)
   const openStack = useLibraryStore((s) => s.openStack)
   const setColumns = useLibraryStore((s) => s.setColumns)
+  // 폰 폭은 열 수 설정(저장값)을 건드리지 않고 2열로 본다
+  const compact = useCompactLayout()
   const setEditMode = useLibraryStore((s) => s.setEditMode)
   const toggleSelected = useLibraryStore((s) => s.toggleSelected)
   const rangeSelect = useLibraryStore((s) => s.rangeSelect)
@@ -247,16 +250,23 @@ export function LibraryMode(): React.JSX.Element {
       }}
       onDrop={(e) => void onDrop(e)}
     >
-      {/* 툴바 */}
-      <div className="flex items-center gap-1.5 border-b border-line px-3 py-2">
+      {/* 툴바 — 폰 폭에서는 줄을 바꿔 접는다 */}
+      <div className="flex items-center gap-1.5 border-b border-line px-3 py-2 max-md:flex-wrap">
         {currentStack ? (
           <>
-            <Button size="sm" variant="ghost" className="gap-1" onClick={() => openStack(null)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="gap-1 max-md:h-10"
+              onClick={() => openStack(null)}
+            >
               <ArrowLeft size={15} /> {t('ui.library')}
             </Button>
-            <span className="text-[13.5px] font-semibold">{currentStack.name}</span>
+            <span className="text-[13.5px] font-semibold max-md:min-w-0 max-md:truncate">
+              {currentStack.name}
+            </span>
             <button
-              className="grid size-6 place-items-center rounded text-faint transition-colors hover:text-ink"
+              className="grid size-6 place-items-center rounded text-faint transition-colors hover:text-ink max-md:size-10"
               title={t('ui.renameStack')}
               aria-label={t('ui.renameStack')}
               onClick={async () => {
@@ -318,7 +328,7 @@ export function LibraryMode(): React.JSX.Element {
         <div
           role="group"
           aria-label={t('ui.cardColumns')}
-          className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5"
+          className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5 max-md:hidden"
         >
           {[2, 3, 4, 5].map((n) => (
             <button
@@ -405,7 +415,9 @@ export function LibraryMode(): React.JSX.Element {
               >
                 <div
                   className="grid gap-3"
-                  style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+                  style={{
+                    gridTemplateColumns: `repeat(${compact ? 2 : columns}, minmax(0, 1fr))`
+                  }}
                 >
                   {!currentStack &&
                     !filtered &&
@@ -530,7 +542,7 @@ export function LibraryMode(): React.JSX.Element {
 
       {/* 편집 모드 일괄 작업 바 */}
       {editMode && (
-        <div className="flex items-center gap-2 border-t border-line bg-surface-2/60 px-3 py-2">
+        <div className="flex items-center gap-2 border-t border-line bg-surface-2/60 px-3 py-2 max-md:flex-wrap max-md:gap-1">
           <span className="text-[12.5px] text-muted">{t('ui.valueSelected', selection.size)}</span>
           <Button size="sm" variant="ghost" onClick={selectAll}>
             {t('ui.selectAll')}
@@ -774,7 +786,7 @@ function IconBtn({
           aria-label={tip}
           aria-pressed={active === undefined ? undefined : active}
           className={cn(
-            'grid size-8 place-items-center rounded-md transition-colors',
+            'grid size-8 place-items-center rounded-md transition-colors max-md:size-10',
             active ? 'bg-accent text-on-accent' : 'text-muted hover:bg-surface-2 hover:text-ink'
           )}
         >

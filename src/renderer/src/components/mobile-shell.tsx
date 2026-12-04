@@ -26,7 +26,6 @@ import { cn } from '../lib/utils'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLayoutStore, type CenterMode } from '../stores/layout-store'
 import { useThemeStore, type Theme } from '../stores/theme-store'
-import { DirectorMode } from './director-mode'
 import { HistoryPanel } from './history-panel'
 import { LibraryMode } from './library-mode'
 import { PreviewPane } from './preview-pane'
@@ -307,13 +306,13 @@ function MenuRow({
 }
 
 /** 폰 폭에 맞춘 화면 — 안내 없이 화면 폭 그대로 그린다 */
-const PHONE_READY_MODES: readonly CenterMode[] = ['scene']
+const PHONE_READY_MODES: readonly CenterMode[] = ['scene', 'library']
 
 /**
- * 더보기에서 연 화면. 폰 폭에 맞춘 화면(PHONE_READY_MODES)은 그대로 그리고, 아직 넓은 화면 기준인 화면은
- * 가로로 넘치는 부분을 이 상자 안에서만 스크롤되게 해 페이지 전체가 옆으로 밀리지 않게 하고 안내를 붙인다
+ * 더보기에서 연 화면. 폰 폭에 맞춘 화면(PHONE_READY_MODES)은 그대로 그리고, 넓은 화면 전용인 디렉터와
+ * 데스크톱 전용인 웹은 안내만 보인다(디렉터의 캔버스·마스크 편집은 폰 폭에서 쓸 수 없다)
  */
-function ModeScreen({ mode }: { mode: CenterMode }): React.JSX.Element {
+export function ModeScreen({ mode }: { mode: CenterMode }): React.JSX.Element {
   const t = useT()
   const fits = PHONE_READY_MODES.includes(mode)
   const setCenterMode = useLayoutStore((s) => s.setCenterMode)
@@ -347,20 +346,9 @@ function ModeScreen({ mode }: { mode: CenterMode }): React.JSX.Element {
           {t(mode === 'websearch' ? 'ui.mobileWebUnavailable' : 'ui.mobileWideScreenNotice')}
         </p>
       )}
-      {mode !== 'websearch' && (
-        <div
-          className={cn(
-            'relative flex min-h-0 min-w-0 flex-1',
-            fits ? 'overflow-hidden' : 'overflow-x-auto overflow-y-hidden'
-          )}
-        >
-          {mode === 'scene' ? (
-            <SceneMode />
-          ) : mode === 'director' ? (
-            <DirectorMode />
-          ) : mode === 'library' ? (
-            <LibraryMode />
-          ) : null}
+      {fits && (
+        <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          {mode === 'scene' ? <SceneMode /> : <LibraryMode />}
         </div>
       )}
       {/* 예약한 씬을 이 화면에서 바로 생성 (넓은 화면의 프롬프트 패널 생성 버튼과 같은 동작) */}

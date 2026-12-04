@@ -151,11 +151,12 @@ function FolderRowInner({
             </button>
           )}
           {/* opacity로 숨김(display 아님) — 팝오버 열 때 트리거가 언마운트돼 앵커를 잃는 문제 방지 */}
-          <div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          {/* 폰 폭: 마우스 올림이 없으므로 늘 보이고 손가락 크기 */}
+          <div className="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100">
             <Button
               size="sm"
               variant="ghost"
-              className="h-7 w-7 p-0"
+              className="h-7 w-7 p-0 max-md:size-10"
               title={t('ui.addToThisFolder')}
               onClick={() => actions.addItem(folder.id)}
             >
@@ -166,7 +167,7 @@ function FolderRowInner({
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="h-7 w-7 p-0"
+                  className="h-7 w-7 p-0 max-md:size-10"
                   title={t('ui.folderColor')}
                   onPointerDown={(e) => e.stopPropagation()}
                 >
@@ -174,9 +175,9 @@ function FolderRowInner({
                 </Button>
               </PopoverTrigger>
               <PopoverContent className="w-auto p-1.5" onPointerDown={(e) => e.stopPropagation()}>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 max-md:grid max-md:grid-cols-5">
                   <button
-                    className="grid size-6 place-items-center rounded-md border border-line text-faint hover:text-ink"
+                    className="grid size-6 place-items-center rounded-md border border-line text-faint hover:text-ink max-md:size-9"
                     title={t('ui.noColor')}
                     onClick={() => actions.setColor(folder.id, null)}
                   >
@@ -186,7 +187,7 @@ function FolderRowInner({
                     <button
                       key={c}
                       className={cn(
-                        'size-6 rounded-md border transition-transform hover:scale-110',
+                        'size-6 rounded-md border transition-transform hover:scale-110 max-md:size-9',
                         folder.color === c ? 'border-ink' : 'border-transparent'
                       )}
                       style={{ backgroundColor: c }}
@@ -199,7 +200,7 @@ function FolderRowInner({
             <Button
               size="sm"
               variant="ghost"
-              className="h-7 w-7 p-0"
+              className="h-7 w-7 p-0 max-md:size-10"
               title={t('ui.rename.d3f4cb8')}
               onClick={() => setEditing(true)}
             >
@@ -208,7 +209,7 @@ function FolderRowInner({
             <Button
               size="sm"
               variant="ghost"
-              className="h-7 w-7 p-0 hover:text-danger-ink"
+              className="h-7 w-7 p-0 hover:text-danger-ink max-md:size-10"
               title={t('ui.deleteFolderItemsBecomeUncategorized')}
               onClick={() => actions.remove(folder.id)}
             >

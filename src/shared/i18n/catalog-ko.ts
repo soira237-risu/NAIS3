@@ -1001,7 +1001,7 @@ export const KO = {
   'ui.mobileMore': '더보기',
   'ui.mobileTabs': '화면 전환',
   'ui.mobileWideScreenNotice':
-    '이 화면은 넓은 화면에 맞춰져 있습니다. 폰에서는 일부를 옆으로 밀어 봐야 할 수 있으니 태블릿이나 PC에서 쓰는 것을 권장합니다.',
+    '이 기능은 넓은 화면 전용이라 폰에서는 쓸 수 없습니다. 태블릿이나 PC에서 열어 주세요.',
   'ui.mobileWebUnavailable': '웹 페이지는 데스크톱 앱에서만 열 수 있습니다.'
 } as const
 
