@@ -24,9 +24,6 @@ import {
   closestCenter,
   DndContext,
   DragOverlay,
-  PointerSensor,
-  useSensor,
-  useSensors,
   type DragEndEvent,
   type DragStartEvent
 } from '@dnd-kit/core'
@@ -42,6 +39,7 @@ import { useResolutionsStore } from '../stores/resolutions-store'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
+import { useDragSensors } from '../lib/dnd-sensors'
 import { ReserveCount } from './reserve-count'
 import { SceneCastDialog } from './scene-cast-dialog'
 import { SceneDetail } from './scene-detail'
@@ -364,7 +362,7 @@ function SceneGrid(): React.JSX.Element {
 
   // 드래그 재정렬 (5px 이동해야 시작 — 클릭과 구분).
   // DragOverlay 사용: 드래그 중엔 가벼운 클론이 커서를 따라가고 원본은 숨겨 프레임 저하 방지
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const sensors = useDragSensors(5)
   const [dragScene, setDragScene] = useState<Scene | null>(null)
   const onDragStart = (e: DragStartEvent): void => {
     setDragScene(scenes.find((s) => `scene-${s.id}` === e.active.id) ?? null)
@@ -862,7 +860,7 @@ const SceneCard = memo(function SceneCard({
           {...sortable.attributes}
           {...sortable.listeners}
           className={cn(
-            'group relative touch-none overflow-hidden rounded-lg border bg-surface-2 transition',
+            'group relative touch-manipulation overflow-hidden rounded-lg border bg-surface-2 transition',
             editMode && checked ? 'border-accent ring-2 ring-accent/40' : 'border-line',
             sortable.isDragging && 'shadow-xl'
           )}

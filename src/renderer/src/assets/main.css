@@ -281,3 +281,46 @@ input {
 .no-drag {
   -webkit-app-region: no-drag;
 }
+
+/* Electron이 아닌 실행 환경(브라우저·서버, App이 <html data-runtime>을 단다)에는 창 드래그가 없다 */
+[data-runtime] .drag {
+  -webkit-app-region: no-drag;
+}
+
+/* ── 터치 기기·폰 폭(compact, 768px 미만) 보정 ── */
+
+/* iOS: 이미지를 길게 누르면 뜨는 기본 메뉴(저장·공유)가 앱의 컨텍스트 메뉴를 가리지 않게 */
+img {
+  -webkit-touch-callout: none;
+}
+
+/* hover가 없는 기기(터치)에서는 hover에서만 보이던 버튼을 항상 보인다.
+   unlayered라 Tailwind 유틸리티 레이어의 opacity-0을 이긴다 */
+@media (hover: none) {
+  [class*='group-hover:opacity-100'] {
+    opacity: 1;
+  }
+}
+
+/* 폰 폭에서 작은 버튼의 터치 영역을 최소 40×40px로 넓힌다 — 보이는 크기는 그대로 두고 투명한
+   ::after가 손가락을 받는다. 절대 위치 자식이 있는 버튼은 기준 상자가 바뀌지 않게 건드리지 않는다 */
+@media (width < 48rem) {
+  :is(button, [role='button']):not(.absolute, .fixed, .sticky, :has(.absolute, .fixed)) {
+    position: relative;
+  }
+  :is(button, [role='button']):is(
+      .relative,
+      .absolute,
+      .fixed,
+      .sticky,
+      :not(:has(.absolute, .fixed))
+    )::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 40px);
+    height: max(100%, 40px);
+    transform: translate(-50%, -50%);
+  }
+}

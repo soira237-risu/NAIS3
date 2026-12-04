@@ -997,7 +997,12 @@ export const KO = {
   'ui.searchIndexingHint': '예전 이미지를 색인하는 중이라 일부 결과가 아직 빠져 있을 수 있음',
   'ui.searchDragSortDisabled': '필터 중에는 끌어서 정렬할 수 없음',
   'ui.searchSyntaxHint':
-    '-단어로 빼기, "따옴표"로 구절, artist: char: seed: model: kind: 로 항목 지정'
+    '-단어로 빼기, "따옴표"로 구절, artist: char: seed: model: kind: 로 항목 지정',
+  'ui.mobileMore': '더보기',
+  'ui.mobileTabs': '화면 전환',
+  'ui.mobileWideScreenNotice':
+    '이 화면은 넓은 화면에 맞춰져 있습니다. 폰에서는 일부를 옆으로 밀어 봐야 할 수 있으니 태블릿이나 PC에서 쓰는 것을 권장합니다.',
+  'ui.mobileWebUnavailable': '웹 페이지는 데스크톱 앱에서만 열 수 있습니다.'
 } as const
 
 export type MessageId = keyof typeof KO

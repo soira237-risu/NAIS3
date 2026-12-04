@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { MobileTab } from '../lib/mobile-tabs'
 import { recordNav } from '../lib/nav-history'
 
 export type CenterMode = 'main' | 'scene' | 'director' | 'library' | 'websearch'
@@ -17,6 +18,9 @@ interface LayoutState {
   onboardingOpen: boolean
   /** 이번 실행에서 온보딩을 막 마쳤다 — 작업 화면을 페이드인으로 드러낸다 */
   onboardingFinished: boolean
+  /** 폰 폭(compact)에서 보고 있는 하단 탭. 넓은 화면에선 쓰지 않는다 */
+  mobileTab: MobileTab
+  setMobileTab: (tab: MobileTab) => void
   toggleLeft: () => void
   toggleRight: () => void
   setSettingsOpen: (open: boolean) => void
@@ -83,6 +87,8 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
     persist('ui_right_open', rightOpen)
   },
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  mobileTab: 'prompt',
+  setMobileTab: (mobileTab) => set({ mobileTab }),
   onboardingOpen: false,
   onboardingFinished: false,
   finishOnboarding: () => {

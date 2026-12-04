@@ -18,6 +18,8 @@ export function PopoverContent({
         sideOffset={sideOffset}
         className={cn(
           'z-50 rounded-lg border border-line bg-surface p-2 text-ink shadow-xl outline-none',
+          // 폰 폭: 고정 폭(w-[360px] 등) 팝오버도 화면 밖으로 나가지 않게
+          'max-md:max-w-[calc(100vw-1rem)]',
           className
         )}
         {...props}
