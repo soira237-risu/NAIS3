@@ -23,6 +23,6 @@ const api = {
   }
 }
 
-export type NaisApi = typeof api & { runtime?: 'browser' }
+export type NaisApi = typeof api & { runtime?: 'browser' | 'server' }
 
 contextBridge.exposeInMainWorld('nais', api)

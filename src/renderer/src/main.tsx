@@ -6,7 +6,10 @@ import App from './App'
 
 async function bootstrap(): Promise<void> {
   // Keep the browser runtime out of Electron's eager renderer path.
-  if (!window.nais) await import('./browser/install-browser-api')
+  // The NAIS3 server's web client (vite.server-client.config.ts) talks to its server instead.
+  if (import.meta.env.VITE_NAIS_RUNTIME === 'server')
+    await import('./server-client/install-server-api')
+  else if (!window.nais) await import('./browser/install-browser-api')
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

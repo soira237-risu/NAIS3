@@ -1,0 +1,325 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  createServerApi,
+  isLocalChannel,
+  parseServerJson,
+  randomClientId,
+  toMediaUrl,
+  type ServerApiOptions
+} from '../src/renderer/src/server-client/server-api'
+
+// window.nais for the server's web client, with fetch and EventSource replaced by fakes.
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = []
+  readyState = 0
+  closed = false
+  private readonly listeners = new Map<string, ((event: MessageEvent) => void)[]>()
+
+  constructor(readonly url: string) {
+    FakeEventSource.instances.push(this)
+  }
+
+  addEventListener(type: string, listener: (event: MessageEvent) => void): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener])
+  }
+
+  close(): void {
+    this.closed = true
+    this.readyState = 2
+  }
+
+  listenerCount(type: string): number {
+    return this.listeners.get(type)?.length ?? 0
+  }
+
+  fire(type: string, data?: string): void {
+    for (const listener of this.listeners.get(type) ?? []) {
+      listener({ data } as MessageEvent)
+    }
+  }
+
+  open(): void {
+    this.readyState = 1
+    this.fire('open')
+  }
+}
+
+type Call = { url: string; init: RequestInit }
+
+function fakeServer(answers: Record<string, () => Response>): {
+  fetch: typeof fetch
+  calls: Call[]
+} {
+  const calls: Call[] = []
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    calls.push({ url, init })
+    const channel = decodeURIComponent(url.replace('/api/invoke/', ''))
+    const answer = answers[channel]
+    if (!answer)
+      return new Response(JSON.stringify({ error: `No handler for ${channel}` }), { status: 404 })
+    return answer()
+  }) as unknown as typeof fetch
+  return { fetch: fetchImpl, calls }
+}
+
+const json =
+  (body: unknown, status = 200) =>
+  () =>
+    new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+type TestApi = {
+  api: ReturnType<typeof createServerApi>
+  calls: Call[]
+  source: () => FakeEventSource
+  visibility: EventTarget & { visibilityState: DocumentVisibilityState }
+}
+
+function makeApi(
+  answers: Record<string, () => Response>,
+  extra: Partial<ServerApiOptions> = {}
+): TestApi {
+  FakeEventSource.instances = []
+  const server = fakeServer(answers)
+  const visibility = new EventTarget() as EventTarget & { visibilityState: DocumentVisibilityState }
+  visibility.visibilityState = 'visible'
+  const api = createServerApi({
+    fetch: server.fetch,
+    createEventSource: (url) => new FakeEventSource(url),
+    document: visibility as unknown as ServerApiOptions['document'],
+    clientId: 'client-1',
+    reconnectDelayMs: () => 5,
+    ...extra
+  })
+  return { api, calls: server.calls, source: () => FakeEventSource.instances.at(-1)!, visibility }
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
+describe('server client: image URLs', () => {
+  it('rewrites nais-image URLs that start a string, at any depth', () => {
+    expect(toMediaUrl('nais-image://local/?path=C%3A%5Ca.png')).toBe('/media?path=C%3A%5Ca.png')
+    expect(toMediaUrl('nais-image://local/?thumb=image&id=3&v=x')).toBe(
+      '/media?thumb=image&id=3&v=x'
+    )
+    expect(toMediaUrl('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA')
+
+    const parsed = parseServerJson(
+      JSON.stringify({
+        items: [
+          {
+            thumbnailUrl: 'nais-image://local/?thumb=image&id=1&v=a',
+            filePath: 'C:\\images\\a.png',
+            prompt: 'see nais-image://local/?path=x for details',
+            nested: { list: ['nais-image://local/?path=y', 3, null, true] }
+          }
+        ],
+        nais: 'nais-image://local/'
+      })
+    )
+    expect(parsed).toEqual({
+      items: [
+        {
+          thumbnailUrl: '/media?thumb=image&id=1&v=a',
+          // file paths go back to the server unchanged
+          filePath: 'C:\\images\\a.png',
+          // user text that only contains the prefix is untouched
+          prompt: 'see nais-image://local/?path=x for details',
+          nested: { list: ['/media?path=y', 3, null, true] }
+        }
+      ],
+      nais: '/media'
+    })
+  })
+
+  it('builds /media URLs in imageUrl() only in the server build', async () => {
+    const { imageUrl } = await import('../src/renderer/src/lib/constants')
+    expect(imageUrl('C:\\x\\a b.png')).toBe('nais-image://local/?path=C%3A%5Cx%5Ca%20b.png')
+    vi.stubEnv('VITE_NAIS_RUNTIME', 'server')
+    expect(imageUrl('C:\\x\\a b.png')).toBe('/media?path=C%3A%5Cx%5Ca%20b.png')
+    expect(imageUrl('data:image/png;base64,AA')).toBe('data:image/png;base64,AA')
+    expect(imageUrl('blob:http://x/1')).toBe('blob:http://x/1')
+  })
+
+  it('makes 32-character hex client ids', () => {
+    const id = randomClientId()
+    expect(id).toMatch(/^[0-9a-f]{32}$/)
+    expect(randomClientId()).not.toBe(id)
+  })
+})
+
+describe('server client: invoke', () => {
+  it('posts the request as JSON with the client id and returns the result', async () => {
+    const { api, calls } = makeApi({
+      'settings:get': json({ result: { value: 'nais-image://local/?path=p' } }),
+      'queue:cancel': json({}),
+      'queue:status': json({ result: { items: [], running: false, delayMs: 0 } }),
+      'test:null': json({ result: null })
+    })
+    expect(api.runtime).toBe('server')
+    await expect(api.invoke('settings:get', { key: 'k' })).resolves.toEqual({
+      value: '/media?path=p'
+    })
+    expect(calls[0].url).toBe('/api/invoke/settings%3Aget')
+    expect(calls[0].init.method).toBe('POST')
+    expect(calls[0].init.headers).toEqual({
+      'content-type': 'application/json',
+      'x-nais-client': 'client-1'
+    })
+    expect(calls[0].init.body).toBe('{"key":"k"}')
+
+    // {} = the handler returned undefined; undefined requests send an empty body
+    await expect(api.invoke('queue:cancel', { ids: [] })).resolves.toBeUndefined()
+    await expect(api.invoke('queue:status', undefined)).resolves.toEqual({
+      items: [],
+      running: false,
+      delayMs: 0
+    })
+    expect(calls[2].init.body).toBe('')
+    await expect(
+      (api.invoke as (channel: string, req: unknown) => Promise<unknown>)('test:null', undefined)
+    ).resolves.toBeNull()
+  })
+
+  it('turns server errors into rejected promises with the server message', async () => {
+    const { api } = makeApi({
+      'settings:get': json({ error: 'database is locked' }, 500),
+      'app:version': () => new Response('<html>bad gateway</html>', { status: 502 })
+    })
+    await expect(api.invoke('settings:get', { key: 'k' })).rejects.toThrow('database is locked')
+    await expect(api.invoke('app:version', undefined)).rejects.toThrow('app:version: HTTP 502')
+  })
+
+  it('answers window channels in the browser without calling the server', async () => {
+    const { api, calls } = makeApi({})
+    expect(isLocalChannel('window:control')).toBe(true)
+    expect(isLocalChannel('images:copy')).toBe(false)
+    await expect(api.invoke('window:getZoom', undefined)).resolves.toEqual({ factor: 1 })
+    await expect(api.invoke('window:zoom', { command: 'in' })).resolves.toEqual({ factor: 1 })
+    await expect(api.invoke('window:control', { action: 'close' })).resolves.toBeUndefined()
+    await expect(api.invoke('window:setBackground', { color: '#000' })).resolves.toBeUndefined()
+    expect(calls).toHaveLength(0)
+  })
+})
+
+describe('server client: events', () => {
+  it('shares one EventSource for this client and parses payloads', async () => {
+    const { api, source } = makeApi({})
+    expect(FakeEventSource.instances).toHaveLength(1)
+    expect(source().url).toBe('/api/events?client=client-1')
+
+    const progress = vi.fn()
+    const progressAgain = vi.fn()
+    const off = api.on('generation:progress', progress)
+    api.on('generation:progress', progressAgain)
+    const scenes = vi.fn()
+    api.on('scenes:reservationsChanged', scenes)
+    expect(FakeEventSource.instances).toHaveLength(1)
+    expect(source().listenerCount('generation:progress')).toBe(1)
+
+    source().fire('generation:progress', '{"id":"a","stepIx":1,"totalSteps":2}')
+    source().fire('scenes:changed', '{"sceneId":1,"filePath":"x"}')
+    source().fire('scenes:reservationsChanged', '')
+    expect(progress).toHaveBeenCalledWith({ id: 'a', stepIx: 1, totalSteps: 2 })
+    expect(progressAgain).toHaveBeenCalledTimes(1)
+    expect(scenes).toHaveBeenCalledWith(undefined)
+
+    off()
+    source().fire('generation:progress', '{"id":"b","stepIx":2,"totalSteps":2}')
+    expect(progress).toHaveBeenCalledTimes(1)
+    expect(progressAgain).toHaveBeenCalledTimes(2)
+  })
+
+  it('re-reads queue and balance after a reconnect, not on the first connect', async () => {
+    const { api, calls, source } = makeApi({
+      'queue:status': json({ result: { items: [], running: true, delayMs: 600 } }),
+      'nai:balance': json({ result: { anlas: 1234, tier: 3 } })
+    })
+    const queue = vi.fn()
+    const balance = vi.fn()
+    api.on('queue:changed', queue)
+    api.on('anlas:balance', balance)
+
+    source().open()
+    await Promise.resolve()
+    expect(calls).toHaveLength(0)
+
+    // the browser reconnected by itself (stream dropped, then open again)
+    source().readyState = 0
+    source().fire('error')
+    source().open()
+    await vi.waitFor(() => expect(balance).toHaveBeenCalled())
+    expect(queue).toHaveBeenCalledWith({ items: [], running: true, delayMs: 600 })
+    expect(balance).toHaveBeenCalledWith({ anlas: 1234, tier: 3 })
+    expect(calls.map((call) => call.url)).toEqual([
+      '/api/invoke/queue%3Astatus',
+      '/api/invoke/nai%3Abalance'
+    ])
+    // the browser kept retrying itself: no extra EventSource
+    expect(FakeEventSource.instances).toHaveLength(1)
+  })
+
+  it('reconnects with a new EventSource when the browser gives up, keeping listeners', async () => {
+    const { api, source } = makeApi({
+      'queue:status': json({ result: { items: [], running: false, delayMs: 0 } }),
+      'nai:balance': json({ result: { anlas: null, tier: null } })
+    })
+    const queue = vi.fn()
+    const balance = vi.fn()
+    api.on('queue:changed', queue)
+    api.on('anlas:balance', balance)
+    const first = source()
+    first.open()
+    first.readyState = 2
+    first.fire('error')
+    expect(first.closed).toBe(true)
+    await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(2))
+    const second = source()
+    expect(second.listenerCount('queue:changed')).toBe(1)
+
+    second.open()
+    await vi.waitFor(() => expect(queue).toHaveBeenCalledTimes(1))
+    // no account: nothing to replay as anlas:balance
+    expect(balance).not.toHaveBeenCalled()
+    second.fire('queue:changed', '{"items":[],"running":true,"delayMs":0}')
+    expect(queue).toHaveBeenLastCalledWith({ items: [], running: true, delayMs: 0 })
+    // events on the old source are ignored
+    first.fire('error')
+    expect(FakeEventSource.instances).toHaveLength(2)
+  })
+
+  it('re-reads state when the tab becomes visible, asking for the balance at most once a minute', async () => {
+    let time = 0
+    const { api, calls, visibility, source } = makeApi(
+      {
+        'queue:status': json({ result: { items: [], running: false, delayMs: 0 } }),
+        'nai:balance': json({ result: { anlas: 5, tier: 1 } })
+      },
+      { now: () => time }
+    )
+    const queue = vi.fn()
+    api.on('queue:changed', queue)
+    source().open()
+
+    visibility.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    time = 30_000
+    visibility.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(queue).toHaveBeenCalledTimes(2))
+    expect(calls.map((call) => call.url).filter((url) => url.includes('balance'))).toHaveLength(1)
+    time = 61_000
+    visibility.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(calls).toHaveLength(5))
+
+    // hidden → nothing; visible with a closed stream → a new connection
+    visibility.visibilityState = 'hidden'
+    visibility.dispatchEvent(new Event('visibilitychange'))
+    expect(calls).toHaveLength(5)
+    source().close()
+    visibility.visibilityState = 'visible'
+    visibility.dispatchEvent(new Event('visibilitychange'))
+    expect(FakeEventSource.instances).toHaveLength(2)
+  })
+})

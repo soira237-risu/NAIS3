@@ -42,6 +42,9 @@ export const UC_PRESET_OPTIONS: { value: UcPresetIndex; label: string }[] = [
 
 export function imageUrl(filePath: string): string {
   if (filePath.startsWith('data:') || filePath.startsWith('blob:')) return filePath
+  // 서버 웹 클라이언트는 같은 출처의 /media가 nais-image 프로토콜을 대신한다 (src/server/http/media.ts)
+  if (import.meta.env.VITE_NAIS_RUNTIME === 'server')
+    return `/media?path=${encodeURIComponent(filePath)}`
   return `nais-image://local/?path=${encodeURIComponent(filePath)}`
 }
 

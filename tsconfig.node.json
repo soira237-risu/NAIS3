@@ -4,6 +4,7 @@
     "electron.vite.config.*",
     "vite.web.config.*",
     "vite.server.config.*",
+    "vite.server-client.config.*",
     "src/dev-web/**/*",
     "src/main/**/*",
     "src/preload/**/*",
