@@ -1,0 +1,71 @@
+# NAIS3 server on a NAS. Values come from .env next to this file (copy .env.example).
+#
+#   docker compose pull && docker compose up -d     (or ./nas-deploy.sh, which also checks)
+#
+# The port is opened on 127.0.0.1 only. Other devices reach the server through
+# `tailscale serve` on the NAS, which adds HTTPS; the app has no login of its own, so never
+# publish the port on the LAN or the internet.
+#
+# The image is built by GitHub Actions (.github/workflows/docker.yml) from the `web` branch and
+# tagged `latest` and with the commit SHA. Set NAIS3_TAG to a SHA to pin or roll back.
+name: nais3
+
+services:
+  nais3:
+    image: ghcr.io/soira237-risu/nais3:${NAIS3_TAG:-latest}
+    container_name: nais3
+    restart: unless-stopped
+
+    # Owner of both data folders (NAS user and its group). The image runs as any uid.
+    user: '${PUID:-1026}:${PGID:-100}'
+
+    ports:
+      - '127.0.0.1:${NAIS3_HOST_PORT:-8585}:8080'
+
+    volumes:
+      # Database, backups, library, references, temporary files (app/, tmp/)
+      - ${NAIS3_DATA_DIR:?set NAIS3_DATA_DIR in .env}:/data
+      # Generated images (written under NAIS3/ and NAIS3_scene/)
+      - ${NAIS3_PICTURES_DIR:?set NAIS3_PICTURES_DIR in .env}:/data/pictures
+
+    # Required. Without a limit a large generation or backup can take memory from every other
+    # service on the NAS. Raise it together with --max-old-space-size in NODE_OPTIONS.
+    mem_limit: ${NAIS3_MEM_LIMIT:-768m}
+
+    # The server writes only to /data; /tmp is a small scratch space
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+    # Same check as the image's HEALTHCHECK: GET /healthz, 200 once the database is open
+    healthcheck:
+      test: ['CMD', 'node', '/app/healthcheck.cjs']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+    # docker stop sends SIGTERM; the server closes HTTP and the database within a few seconds
+    stop_grace_period: 20s
+
+    environment:
+      TZ: ${TZ:-Asia/Seoul}
+      # Host names the server answers to (the tailnet name `tailscale serve` uses). Empty
+      # accepts any Host; set it to block DNS-rebinding attacks.
+      NAIS_ALLOWED_HOSTS: ${NAIS_ALLOWED_HOSTS:-}
+      # Encrypts the stored NovelAI tokens. Empty stores them as base64 plaintext.
+      NAIS_SECRET_KEY: ${NAIS_SECRET_KEY:-}
+      NAIS_LOCALE: ${NAIS_LOCALE:-ko}
+      # V8 heap limit (MB). Keep it about half of mem_limit: sharp/libvips image buffers and the
+      # tokenizer workers live outside this heap.
+      NODE_OPTIONS: ${NODE_OPTIONS:---max-old-space-size=384}
+
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '3'
