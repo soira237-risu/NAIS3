@@ -1002,7 +1002,30 @@ export const KO = {
   'ui.mobileTabs': '화면 전환',
   'ui.mobileWideScreenNotice':
     '이 화면은 넓은 화면에 맞춰져 있습니다. 폰에서는 일부를 옆으로 밀어 봐야 할 수 있으니 태블릿이나 PC에서 쓰는 것을 권장합니다.',
-  'ui.mobileWebUnavailable': '웹 페이지는 데스크톱 앱에서만 열 수 있습니다.'
+  'ui.mobileWebUnavailable': '웹 페이지는 데스크톱 앱에서만 열 수 있습니다.',
+  'ui.serverAccountStorage':
+    '토큰은 이 서버의 데이터 폴더에 저장되며, 서버에 NAIS_SECRET_KEY가 설정되어 있으면 그 키로 암호화됩니다. V5 게이지가 0%가 되면 다음 Opus 계정으로 자동 전환합니다.',
+  'ui.serverTokenPlaintextStorageWarning':
+    '서버에 NAIS_SECRET_KEY가 설정되지 않아, 추가하는 토큰이 암호화되지 않은 채(base64 인코딩만) 서버에 저장됩니다. 서버 환경 변수에 NAIS_SECRET_KEY를 넣고 다시 시작하면 다음 저장부터 암호화됩니다.',
+  'ui.serverTokenStoreLocked':
+    '저장된 NAI 토큰을 해독할 수 없습니다. 서버의 NAIS_SECRET_KEY가 토큰을 저장할 때와 다릅니다(바뀌었거나 빠졌습니다). 원래 키로 서버를 다시 시작하거나, 잠긴 토큰을 삭제하고 토큰을 다시 등록하세요.',
+  'ui.serverClearLockedNaiTokensConfirm':
+    '지금 읽을 수 없는 저장된 NAI 토큰을 모두 삭제합니다. NAIS_SECRET_KEY만 바뀐 것이라면 삭제하지 말고 원래 키로 서버를 다시 시작하세요. 삭제 후에는 토큰을 다시 등록해야 합니다.',
+  'ui.serverOnboardingTokenPrivacy':
+    '토큰은 이 서버에 저장되며 NovelAI 요청에만 쓰입니다. 서버에 NAIS_SECRET_KEY가 설정되어 있으면 그 키로 암호화합니다.',
+  'ui.serverClipboardUnavailable':
+    '이 연결에서는 브라우저가 클립보드에 이미지를 쓸 수 없습니다. HTTPS 주소로 접속했는지 확인하세요.',
+  'ui.serverClipboardPermissionDenied':
+    '브라우저가 클립보드 쓰기를 허용하지 않았습니다. 사이트 권한에서 클립보드를 허용한 뒤 다시 시도하세요.',
+  'ui.serverClipboardCopyFailed': '이미지를 클립보드에 복사하지 못했습니다: {0}',
+  'ui.serverNotificationUnsupported':
+    '이 브라우저에서는 알림을 쓸 수 없습니다. HTTPS 주소로 접속해야 하며, iPhone·iPad는 홈 화면에 추가한 경우에만 알림을 받을 수 있습니다.',
+  'ui.serverNotificationBlocked':
+    '브라우저에서 이 사이트의 알림이 차단되어 있습니다. 사이트 권한에서 알림을 허용해야 완료 알림을 받을 수 있습니다.',
+  'ui.serverRestartingTitle': '서버를 다시 시작하는 중',
+  'ui.serverRestartingMessage': '서버가 다시 켜지면 자동으로 다시 연결하고 화면을 새로 불러옵니다.',
+  'ui.serverRestartedTitle': '서버가 다시 시작되었습니다',
+  'ui.serverRestartedReloading': '바뀐 데이터로 화면을 다시 불러오는 중…'
 } as const
 
 export type MessageId = keyof typeof KO

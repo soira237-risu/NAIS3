@@ -22,26 +22,58 @@ export interface RunningServer {
   /** Stops the process (SIGTERM; a hard kill on Windows) and waits for it to exit. */
   stop(): Promise<void>
   exited(): boolean
+  /** Resolves with the exit code once the process has exited by itself (or was stopped). */
+  waitForExit(): Promise<number | null>
+  /** Writes a line to the process's stdin (only with `stdin: true`). */
+  send(line: string): void
 }
 
-export async function startServer(dataDir: string, timeoutMs = 30_000): Promise<RunningServer> {
+export interface StartOptions {
+  timeoutMs?: number
+  /** Added to (or, when undefined, removed from) the server's environment */
+  env?: Record<string, string | undefined>
+  /** More modules to preload (`--import`), after the fake NovelAI */
+  preload?: string[]
+  /** Keep stdin open for send() */
+  stdin?: boolean
+}
+
+export async function startServer(
+  dataDir: string,
+  timeoutOrOptions: number | StartOptions = 30_000
+): Promise<RunningServer> {
+  const options =
+    typeof timeoutOrOptions === 'number' ? { timeoutMs: timeoutOrOptions } : timeoutOrOptions
+  const timeoutMs = options.timeoutMs ?? 30_000
   if (!existsSync(SERVER_BUNDLE)) {
     throw new Error(`${SERVER_BUNDLE} is missing — run \`pnpm run build:server\` first`)
   }
   const electron = createRequire(join(root, 'package.json'))('electron') as unknown as string
-  const child: ChildProcess = spawn(electron, ['--import', FAKE_NAI, SERVER_BUNDLE], {
-    cwd: root,
-    env: {
-      ...process.env,
-      ELECTRON_RUN_AS_NODE: '1',
-      NAIS_DATA_DIR: dataDir,
-      NAIS_PORT: '0',
-      NAIS_HOST: '127.0.0.1',
-      // No web client is needed for API tests
-      NAIS_STATIC_DIR: join(dataDir, 'no-client')
-    },
-    stdio: ['ignore', 'pipe', 'pipe']
-  })
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ELECTRON_RUN_AS_NODE: '1',
+    NAIS_DATA_DIR: dataDir,
+    NAIS_PORT: '0',
+    NAIS_HOST: '127.0.0.1',
+    // No web client is needed for API tests
+    NAIS_STATIC_DIR: join(dataDir, 'no-client')
+  }
+  // Only what a test passes reaches the server (a developer's own key must not leak in)
+  delete env['NAIS_SECRET_KEY']
+  for (const [key, value] of Object.entries(options.env ?? {})) {
+    if (value === undefined) delete env[key]
+    else env[key] = value
+  }
+  const preloads = [FAKE_NAI, ...(options.preload ?? []).map((path) => pathToFileURL(path).href)]
+  const child: ChildProcess = spawn(
+    electron,
+    [...preloads.flatMap((module) => ['--import', module]), SERVER_BUNDLE],
+    {
+      cwd: root,
+      env,
+      stdio: [options.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe']
+    }
+  )
   let log = ''
   let exitCode: number | null | undefined
   const exit = new Promise<void>((resolveExit) =>
@@ -83,6 +115,15 @@ export async function startServer(dataDir: string, timeoutMs = 30_000): Promise<
     async stop() {
       if (exitCode === undefined) child.kill('SIGTERM')
       await exit
+    },
+    async waitForExit() {
+      await exit
+      return exitCode ?? null
+    },
+    send(line) {
+      if (!child.stdin) throw new Error('started without stdin: true')
+      child.stdin.write(`${line}
+`)
     }
   }
 }

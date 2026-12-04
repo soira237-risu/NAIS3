@@ -1,6 +1,7 @@
 import type { NaisApi } from '../../../preload/index'
 import type { IpcEventMap, IpcInvokeMap } from '@shared/types'
 import { createFileChannels, type FileIo, type RemoteTransfer } from './file-channels'
+import type { LocalChannelTable } from './local-channels'
 
 // window.nais for the web client of the NAIS3 server (src/server). invoke() is a POST to
 // /api/invoke/<channel>, on() listens on one shared EventSource (/api/events), and image URLs in
@@ -46,7 +47,7 @@ export function isLocalChannel(channel: string): boolean {
   return Object.prototype.hasOwnProperty.call(LOCAL_CHANNELS, channel)
 }
 
-interface EventSourceLike {
+export interface EventSourceLike {
   readonly readyState: number
   addEventListener(type: string, listener: (event: MessageEvent) => void): void
   close(): void
@@ -68,6 +69,12 @@ export interface ServerApiOptions {
   reconnectDelayMs?: (attempt: number) => number
   /** Browser file picker and downloads; without it, file dialogs report a cancel. */
   files?: FileIo
+  /** Channels answered in the page with browser APIs (local-channels.ts) */
+  localChannels?: LocalChannelTable
+  /** Runs before a request goes to the server, still inside the caller's user gesture */
+  beforeInvoke?: (channel: string, request: unknown) => void
+  /** Every new event stream, for server events outside window.nais (server-lifecycle.ts) */
+  onEventSource?: (source: EventSourceLike) => void
 }
 
 const CLOSED = 2
@@ -198,6 +205,7 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
     source?.close()
     const current = options.createEventSource(`/api/events?client=${encodeURIComponent(clientId)}`)
     source = current
+    options.onEventSource?.(current)
     current.addEventListener('open', () => {
       if (source !== current) return
       reconnectAttempt = 0
@@ -234,8 +242,11 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
       channel: C,
       request: IpcInvokeMap[C]['req']
     ): Promise<IpcInvokeMap[C]['res']> {
-      const local = LOCAL_CHANNELS[channel] as
-        ((request: IpcInvokeMap[C]['req']) => IpcInvokeMap[C]['res']) | undefined
+      const local = (options.localChannels?.[channel] ?? LOCAL_CHANNELS[channel]) as
+        | ((
+            request: IpcInvokeMap[C]['req']
+          ) => IpcInvokeMap[C]['res'] | Promise<IpcInvokeMap[C]['res']>)
+        | undefined
       if (local) return local(request)
       const viaFiles = fileChannels?.get(channel)
       if (viaFiles) {
@@ -243,6 +254,7 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
           invokeRemote(channel, req, transfer)
         return (await viaFiles(request, remote)) as IpcInvokeMap[C]['res']
       }
+      options.beforeInvoke?.(channel, request)
       return (await invokeRemote(channel, request)) as IpcInvokeMap[C]['res']
     },
     on<C extends keyof IpcEventMap>(

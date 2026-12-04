@@ -43,8 +43,16 @@ export class EventStreams {
     return (this.clients.get(clientId)?.size ?? 0) > 0
   }
 
-  /** Takes over the response as an event stream for `clientId` (a fresh id if absent). */
-  open(req: IncomingMessage, res: ServerResponse, clientId: string | null): void {
+  /**
+   * Takes over the response as an event stream for `clientId` (a fresh id if absent). `greeting`
+   * is a frame sent to this stream first (the server's boot id, see server.ts).
+   */
+  open(
+    req: IncomingMessage,
+    res: ServerResponse,
+    clientId: string | null,
+    greeting?: string
+  ): void {
     if (this.closed) {
       res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' }).end('shutting down')
       return
@@ -61,6 +69,7 @@ export class EventStreams {
     req.socket.setTimeout(0)
     // Reconnect quickly after a restart or network change; the client re-reads state on reconnect
     res.write('retry: 2000\n: connected\n\n')
+    if (greeting) res.write(greeting)
 
     const streams = this.clients.get(id) ?? new Set<ServerResponse>()
     this.clients.set(id, streams)

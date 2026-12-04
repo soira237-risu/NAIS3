@@ -282,9 +282,12 @@ describe('server http: events', () => {
 
     hub.allClients.send('queue:changed', { items: [], running: false, delayMs: 0 })
     hub.emitBroadcast('test:empty', [])
-    await a.waitFor(2)
-    await b.waitFor(2)
+    await a.waitFor(3)
+    await b.waitFor(3)
+    // Every stream starts with the server's boot id
+    const hello = { event: 'nais:hello', data: JSON.stringify({ bootId: server.bootId }) }
     expect(a.frames).toEqual([
+      hello,
       { event: 'queue:changed', data: '{"items":[],"running":false,"delayMs":0}' },
       { event: 'test:empty', data: '' }
     ])
@@ -292,10 +295,10 @@ describe('server http: events', () => {
 
     const reply = await post(base, 'test:progress', { step: 3 }, { 'x-nais-client': 'client-a' })
     expect(await reply.json()).toEqual({ result: false })
-    await a.waitFor(3)
+    await a.waitFor(4)
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(a.frames.at(-1)).toEqual({ event: 'test:progress', data: '{"step":3}' })
-    expect(b.frames).toHaveLength(2)
+    expect(b.frames).toHaveLength(3)
 
     // A caller without a stream: its sender reports destroyed and nothing is sent anywhere
     const orphan = await post(base, 'test:progress', { step: 4 }, { 'x-nais-client': 'client-z' })
@@ -425,12 +428,40 @@ describe('server http: static files and health', () => {
   })
 
   it('reports healthy only once db:status answers with an open database', async () => {
-    const { hub, base } = await start()
+    const { hub, base, server } = await start()
     expect((await fetch(`${base}/healthz`)).status).toBe(503)
     hub.registerHandler('db:status', () => ({ version: 20, path: 'x' }))
     const healthy = await fetch(`${base}/healthz`)
     expect(healthy.status).toBe(200)
-    expect(await healthy.json()).toEqual({ ok: true, dbVersion: 20 })
+    expect(await healthy.json()).toEqual({ ok: true, dbVersion: 20, bootId: server.bootId })
+  })
+
+  it('tells clients which process answers, and announces a restart to every stream', async () => {
+    const { base, server } = await start({ bootId: 'boot-1' })
+    expect(server.bootId).toBe('boot-1')
+    expect(((await (await fetch(`${base}/healthz`)).json()) as { bootId?: string }).bootId).toBe(
+      'boot-1'
+    )
+    const a = await openEvents(base, 'client-a')
+    const b = await openEvents(base)
+    await a.waitFor(1)
+    await b.waitFor(1)
+    server.announceRestart()
+    await a.waitFor(2)
+    await b.waitFor(2)
+    for (const stream of [a, b]) {
+      expect(stream.frames).toEqual([
+        { event: 'nais:hello', data: '{"bootId":"boot-1"}' },
+        { event: 'nais:restarting', data: '{"bootId":"boot-1"}' }
+      ])
+    }
+    await server.close()
+    await a.ended
+    await b.ended
+    // A server started later has a new id of its own
+    const other = await start()
+    expect(other.server.bootId).not.toBe('boot-1')
+    expect(other.server.bootId).toMatch(/^[0-9a-f-]{36}$/)
   })
 })
 

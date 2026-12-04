@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { cn } from '../lib/utils'
-import { isWebRuntime } from '../lib/compact'
+import { hasDesktopShell, isWebRuntime } from '../lib/compact'
 import { useT } from '../lib/i18n'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLayoutStore } from '../stores/layout-store'
@@ -46,6 +46,8 @@ function UpdateButton(): React.JSX.Element | null {
   const version = useUpdateStore((s) => s.version)
   const start = useUpdateStore((s) => s.start)
 
+  // 서버·브라우저는 자동 업데이트가 없다 (서버는 컨테이너 이미지로 갱신)
+  if (!hasDesktopShell()) return null
   if (status === 'available') {
     return (
       <BarButton

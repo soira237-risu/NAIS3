@@ -31,6 +31,7 @@ import nais3Logo from '../assets/nais3-logo.svg'
 import { importBackup } from '../lib/backup-import'
 import { useBoolSetting, useSaveDir, useSetting } from '../lib/setting-hooks'
 import { playChime } from '../lib/completion-alert'
+import { hasDesktopShell, isServerRuntime } from '../lib/compact'
 import { useLanguageStore, useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
 import { THEME_PRESETS } from '../lib/theme-presets'
@@ -255,7 +256,7 @@ function PageToggles(): React.JSX.Element {
   const setPageHidden = useLayoutStore((s) => s.setPageHidden)
   return (
     <div className="flex gap-1">
-      {TOGGLABLE_PAGES.map((p) => {
+      {TOGGLABLE_PAGES.filter((p) => p.id !== 'websearch' || hasDesktopShell()).map((p) => {
         const on = !hiddenPages.includes(p.id)
         return (
           <button
@@ -576,17 +577,20 @@ function SaveDirRow({
         >
           {dir}
         </div>
-        <Button
-          variant="default"
-          className="gap-1"
-          onClick={async () => {
-            const r = await window.nais.invoke('settings:pickSaveDir', { target })
-            if (r.dir) refresh()
-          }}
-        >
-          <FolderOpen size={14} /> {t('ui.change')}
-        </Button>
-        {!isDefault && (
+        {/* 폴더 선택 창은 Electron에만 있다. 서버의 저장 위치는 데이터 볼륨이 정한다 */}
+        {hasDesktopShell() && (
+          <Button
+            variant="default"
+            className="gap-1"
+            onClick={async () => {
+              const r = await window.nais.invoke('settings:pickSaveDir', { target })
+              if (r.dir) refresh()
+            }}
+          >
+            <FolderOpen size={14} /> {t('ui.change')}
+          </Button>
+        )}
+        {hasDesktopShell() && !isDefault && (
           <Button
             variant="ghost"
             title={t('ui.resetToDefaultFolder')}
@@ -935,7 +939,9 @@ function AccountSection(): React.JSX.Element {
         <p className="mt-0.5 text-[11.5px] text-faint">
           {window.nais.runtime === 'browser'
             ? t('ui.browserAccountStorage')
-            : t('ui.tokensAreEncryptedWithTheOsKeychainWhenTheV5GaugeReaches0TheNextfc0344e')}
+            : isServerRuntime()
+              ? t('ui.serverAccountStorage')
+              : t('ui.tokensAreEncryptedWithTheOsKeychainWhenTheV5GaugeReaches0TheNextfc0344e')}
         </p>
       </div>
 
@@ -978,7 +984,11 @@ function AccountSection(): React.JSX.Element {
         </Button>
       </div>
       {plaintextStorage && !locked && (
-        <p className="text-[11.5px] text-danger-ink">{t('ui.naiTokenPlaintextStorageWarning')}</p>
+        <p className="text-[11.5px] text-danger-ink">
+          {isServerRuntime()
+            ? t('ui.serverTokenPlaintextStorageWarning')
+            : t('ui.naiTokenPlaintextStorageWarning')}
+        </p>
       )}
       {status === 'ok' && <span className="text-[12px] text-accent-ink">{message}</span>}
       {status === 'fail' && <span className="text-[12px] text-danger-ink">{message}</span>}
@@ -1174,8 +1184,8 @@ function AboutSection(): React.JSX.Element {
       <p className="mt-1">NovelAI Image Studio 3</p>
       <p className="font-mono text-[11.5px] text-faint">{t('ui.versionValue', version || '…')}</p>
 
-      {/* 업데이트 상태 */}
-      <div className="mt-1">
+      {/* 업데이트 상태 — 자동 업데이트는 Electron에만 있다 */}
+      <div className={hasDesktopShell() ? 'mt-1' : 'hidden'}>
         {updateStatus === 'available' ? (
           <Button variant="accent" className="gap-1.5" onClick={startUpdate}>
             <Download size={14} /> {t('ui.updateToVersionValue', updateVersion ?? '')}
