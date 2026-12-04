@@ -1023,5 +1023,29 @@ export const EN = {
   'ui.mobileTabs': 'Switch screens',
   'ui.mobileWideScreenNotice':
     'This screen is designed for wide displays. On a phone you may need to scroll sideways, so a tablet or PC is recommended.',
-  'ui.mobileWebUnavailable': 'Web pages can only be opened in the desktop app.'
+  'ui.mobileWebUnavailable': 'Web pages can only be opened in the desktop app.',
+  'ui.serverAccountStorage':
+    "Tokens are stored in this server's data folder and encrypted with the server's NAIS_SECRET_KEY when one is set. When the V5 gauge reaches 0%, the next Opus account is used automatically.",
+  'ui.serverTokenPlaintextStorageWarning':
+    'NAIS_SECRET_KEY is not set on the server, so tokens you add will be saved on the server without encryption (base64 only). Set NAIS_SECRET_KEY in the server environment and restart it to encrypt them from the next save on.',
+  'ui.serverTokenStoreLocked':
+    "Saved NAI tokens cannot be decrypted: the server's NAIS_SECRET_KEY differs from the one they were saved with (it was changed or removed). Restart the server with the original key, or delete the locked tokens and add your tokens again.",
+  'ui.serverClearLockedNaiTokensConfirm':
+    'This deletes all saved NAI tokens that cannot currently be read. If only NAIS_SECRET_KEY changed, restart the server with the original key instead; after deleting you will need to add your tokens again.',
+  'ui.serverOnboardingTokenPrivacy':
+    'The token is stored on this server and used only for NovelAI requests. The server encrypts it with its NAIS_SECRET_KEY when one is set.',
+  'ui.serverClipboardUnavailable':
+    'The browser cannot write images to the clipboard on this connection. Make sure you opened the HTTPS address.',
+  'ui.serverClipboardPermissionDenied':
+    "The browser did not allow writing to the clipboard. Allow clipboard access in the site's permissions and try again.",
+  'ui.serverClipboardCopyFailed': 'Could not copy the image to the clipboard: {0}',
+  'ui.serverNotificationUnsupported':
+    'Notifications are not available in this browser. They need the HTTPS address, and on iPhone and iPad only work after adding the app to the Home Screen.',
+  'ui.serverNotificationBlocked':
+    "Notifications from this site are blocked in the browser. Allow notifications in the site's permissions to get completion notifications.",
+  'ui.serverRestartingTitle': 'Restarting the server',
+  'ui.serverRestartingMessage':
+    'The page reconnects and reloads by itself once the server is back.',
+  'ui.serverRestartedTitle': 'The server has restarted',
+  'ui.serverRestartedReloading': 'Reloading the page with the updated data…'
 } as const satisfies MessageCatalog

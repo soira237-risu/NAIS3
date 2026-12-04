@@ -986,5 +986,27 @@ export const ZH_CN = {
   'ui.mobileTabs': '切换页面',
   'ui.mobileWideScreenNotice':
     '此页面为宽屏设计。在手机上可能需要横向滚动查看，建议使用平板或电脑。',
-  'ui.mobileWebUnavailable': '网页只能在桌面应用中打开。'
+  'ui.mobileWebUnavailable': '网页只能在桌面应用中打开。',
+  'ui.serverAccountStorage':
+    '令牌保存在此服务器的数据文件夹中；如果服务器设置了 NAIS_SECRET_KEY，会用它加密。V5 额度到 0% 时会自动切换到下一个 Opus 账户。',
+  'ui.serverTokenPlaintextStorageWarning':
+    '服务器未设置 NAIS_SECRET_KEY，添加的令牌将不加密（仅 base64 编码）保存在服务器上。在服务器环境变量中设置 NAIS_SECRET_KEY 并重新启动后，从下次保存起会加密。',
+  'ui.serverTokenStoreLocked':
+    '无法解密已保存的 NAI 令牌：服务器的 NAIS_SECRET_KEY 与保存令牌时不同（已更改或被移除）。请使用原来的密钥重新启动服务器，或删除锁定的令牌后重新添加。',
+  'ui.serverClearLockedNaiTokensConfirm':
+    '这将删除所有当前无法读取的已保存 NAI 令牌。如果只是 NAIS_SECRET_KEY 变了，请改用原来的密钥重新启动服务器；删除后需要重新添加令牌。',
+  'ui.serverOnboardingTokenPrivacy':
+    '令牌保存在此服务器上，只用于 NovelAI 请求。服务器设置了 NAIS_SECRET_KEY 时会用它加密。',
+  'ui.serverClipboardUnavailable':
+    '在此连接下浏览器无法将图像写入剪贴板。请确认使用的是 HTTPS 地址。',
+  'ui.serverClipboardPermissionDenied': '浏览器不允许写入剪贴板。请在网站权限中允许剪贴板后重试。',
+  'ui.serverClipboardCopyFailed': '无法将图像复制到剪贴板：{0}',
+  'ui.serverNotificationUnsupported':
+    '此浏览器无法使用通知。需要通过 HTTPS 地址访问；iPhone 和 iPad 只有添加到主屏幕后才能接收通知。',
+  'ui.serverNotificationBlocked':
+    '浏览器已阻止此网站的通知。请在网站权限中允许通知，才能收到完成通知。',
+  'ui.serverRestartingTitle': '正在重新启动服务器',
+  'ui.serverRestartingMessage': '服务器恢复后会自动重新连接并重新加载页面。',
+  'ui.serverRestartedTitle': '服务器已重新启动',
+  'ui.serverRestartedReloading': '正在用更新后的数据重新加载页面…'
 } satisfies MessageCatalog
