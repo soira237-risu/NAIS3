@@ -1,0 +1,30 @@
+# Build context for deploy/Dockerfile. The image is built from source in the
+# repository: dependencies come from pnpm-lock.yaml inside the build, and the
+# bundles are built there, so local installs and outputs never enter it.
+**/node_modules
+out
+dist
+release
+*.tsbuildinfo
+.vite
+.cache
+.eslintcache
+coverage
+*.log
+
+# Not used by the server or web client build
+.git
+.github
+.vscode
+.idea
+docs
+tests
+release-notes
+build
+*.md
+!src/**/*.md
+
+# Never send local secrets
+.env
+.env.*
+deploy/.env
