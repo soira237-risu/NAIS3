@@ -3,9 +3,11 @@
   "include": [
     "electron.vite.config.*",
     "vite.web.config.*",
+    "vite.server.config.*",
     "src/dev-web/**/*",
     "src/main/**/*",
     "src/preload/**/*",
+    "src/server/**/*",
     "src/shared/**/*"
   ],
   "compilerOptions": {
