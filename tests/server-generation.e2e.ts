@@ -119,6 +119,22 @@ describe('generation flow on the server with a fake NovelAI', () => {
     expect((await history()).total).toBe(0)
   })
 
+  it('keeps the worker-backed channels working with the fake preloaded', async () => {
+    // The preload runs in worker threads too; it must not break them (tokenizer, tag search)
+    const tokens = await invoke<{ counts: number[] }>(server.base, 'tokens:count', {
+      texts: ['1girl, red ribbon'],
+      model: 'nai-diffusion-5-curated'
+    })
+    expect(tokens.counts[0]).toBeGreaterThan(0)
+    const tags = await invoke<{ items: { tag: string }[] }>(server.base, 'tags:search', {
+      query: 'girl',
+      limit: 5
+    })
+    expect(Array.isArray(tags.items)).toBe(true)
+    // Only the main thread answers and records; workers started above opened no control server
+    expect(server.output().match(/\[fake-nai\] control /g)).toHaveLength(1)
+  })
+
   it('rejects an invalid token and registers a valid one', async () => {
     const invalid = await invoke<{ valid: boolean; error?: string }>(
       server.base,

@@ -20,6 +20,10 @@
 //   POST /fail              { path?, status, count?, retryAfter?, body? } — the next `count`
 //                           matching requests answer `status` (path matches by suffix)
 //   GET|POST /config        { frames, frameDelayMs, anlasFixed, anlasPurchased, tier, ... }
+// `--import` also runs in the server's worker threads (tags, tokenizer). There the fake only
+// blocks NovelAI hosts (image.novelai.net included) and opens no control server, so the main
+// thread alone answers and records.
+//
 // Its address is printed as `[fake-nai] control http://127.0.0.1:<port>` and, when
 // NAIS_FAKE_NAI_CONTROL_FILE is set, written to that file. NAIS_FAKE_NAI_CONTROL_PORT picks the
 // port (default: any free one).
@@ -27,6 +31,7 @@ import { writeFileSync } from 'node:fs'
 import http from 'node:http'
 import https from 'node:https'
 import { createRequire } from 'node:module'
+import { isMainThread } from 'node:worker_threads'
 import { deflateSync } from 'node:zlib'
 
 const require = createRequire(import.meta.url)
@@ -433,7 +438,7 @@ function blocked(host) {
 
 globalThis.fetch = async function fakeNaiFetch(input, init) {
   const url = new URL(input instanceof Request ? input.url : String(input))
-  if (url.hostname === FAKE_HOST) {
+  if (url.hostname === FAKE_HOST && isMainThread) {
     const request = new Request(input, init)
     const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
     if (signal?.aborted) throw abortError()
@@ -469,48 +474,54 @@ async function readJson(req) {
   return text ? JSON.parse(text) : {}
 }
 
-const control = http.createServer((req, res) => {
-  const send = (status, body) => {
-    res.writeHead(status, { 'content-type': 'application/json' })
-    res.end(JSON.stringify(body))
-  }
-  void (async () => {
-    const path = new URL(req.url ?? '/', 'http://control').pathname
-    if (req.method === 'GET' && path === '/requests') return send(200, requests)
-    if (req.method === 'POST' && path === '/reset') {
-      requests = []
-      failures = []
-      config = { ...DEFAULT_CONFIG }
-      return send(200, { ok: true })
+function startControlServer() {
+  const control = http.createServer((req, res) => {
+    const send = (status, body) => {
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(body))
     }
-    if (req.method === 'POST' && path === '/fail') {
-      const body = await readJson(req)
-      const status = Number(body.status)
-      if (!Number.isInteger(status) || status < 400)
-        return send(400, { error: 'status must be >= 400' })
-      failures.push({
-        path: body.path,
-        status,
-        count: Math.max(1, Number(body.count) || 1),
-        retryAfter: body.retryAfter,
-        body: body.body
-      })
-      return send(200, { failures })
+    void (async () => {
+      const path = new URL(req.url ?? '/', 'http://control').pathname
+      if (req.method === 'GET' && path === '/requests') return send(200, requests)
+      if (req.method === 'POST' && path === '/reset') {
+        requests = []
+        failures = []
+        config = { ...DEFAULT_CONFIG }
+        return send(200, { ok: true })
+      }
+      if (req.method === 'POST' && path === '/fail') {
+        const body = await readJson(req)
+        const status = Number(body.status)
+        if (!Number.isInteger(status) || status < 400)
+          return send(400, { error: 'status must be >= 400' })
+        failures.push({
+          path: body.path,
+          status,
+          count: Math.max(1, Number(body.count) || 1),
+          retryAfter: body.retryAfter,
+          body: body.body
+        })
+        return send(200, { failures })
+      }
+      if (path === '/config') {
+        if (req.method === 'POST') config = { ...config, ...(await readJson(req)) }
+        return send(200, config)
+      }
+      send(404, { error: 'not found' })
+    })().catch((error) => send(500, { error: String(error) }))
+  })
+  control.listen(Number(process.env.NAIS_FAKE_NAI_CONTROL_PORT || 0), '127.0.0.1', () => {
+    const address = `http://127.0.0.1:${control.address().port}`
+    console.info(`[fake-nai] control ${address}`)
+    if (process.env.NAIS_FAKE_NAI_CONTROL_FILE) {
+      writeFileSync(process.env.NAIS_FAKE_NAI_CONTROL_FILE, address)
     }
-    if (path === '/config') {
-      if (req.method === 'POST') config = { ...config, ...(await readJson(req)) }
-      return send(200, config)
-    }
-    send(404, { error: 'not found' })
-  })().catch((error) => send(500, { error: String(error) }))
-})
-control.listen(Number(process.env.NAIS_FAKE_NAI_CONTROL_PORT || 0), '127.0.0.1', () => {
-  const address = `http://127.0.0.1:${control.address().port}`
-  console.info(`[fake-nai] control ${address}`)
-  if (process.env.NAIS_FAKE_NAI_CONTROL_FILE) {
-    writeFileSync(process.env.NAIS_FAKE_NAI_CONTROL_FILE, address)
-  }
-})
-// The control server alone must not keep a stopping server process alive
-control.unref()
-console.info(`[fake-nai] answering ${FAKE_HOST}; other *.novelai.net hosts are blocked`)
+  })
+  // The control server alone must not keep a stopping server process alive
+  control.unref()
+}
+
+if (isMainThread) {
+  startControlServer()
+  console.info(`[fake-nai] answering ${FAKE_HOST}; other *.novelai.net hosts are blocked`)
+}
