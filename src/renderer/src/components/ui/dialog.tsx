@@ -37,6 +37,8 @@ export function DialogContent({
       <DialogPrimitive.Content
         className={cn(
           'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-[460px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-2xl outline-none',
+          // 폰 폭: 높이가 정해지지 않은 대화상자도 화면 안에 두고 안에서 스크롤한다
+          'max-md:max-h-[calc(100dvh-2rem)] max-md:overflow-y-auto',
           className
         )}
         {...props}

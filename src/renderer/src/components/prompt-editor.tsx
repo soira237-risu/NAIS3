@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
 import { caretCoords } from '../lib/caret'
+import { isCompactViewport } from '../lib/compact'
+import { placeSuggestionPopup, visibleViewport } from '../lib/popup-position'
 import {
   suggestionTokenAtCursor,
   suggestionTokenEnd,
@@ -123,7 +125,11 @@ export const PromptEditor = memo(function PromptEditor({
   const caretMovePendingRef = useRef(false)
   // 완성 직후 값 교체로 커서가 잠시 끝으로 튀는 동안은 커서 추천을 쉰다
   const completingRef = useRef(false)
-  const [popupPos, setPopupPos] = useState<{ left: number; top: number } | null>(null)
+  const [popupPos, setPopupPos] = useState<{
+    left: number
+    top: number
+    maxWidth: number
+  } | null>(null)
 
   useEffect(
     () => () => {
@@ -255,14 +261,20 @@ export const PromptEditor = memo(function PromptEditor({
     if (!ta) return
     const caret = caretCoords(ta, ta.selectionStart)
     const rect = ta.getBoundingClientRect()
-    const estimatedHeight = Math.min(itemCount, 8) * 27 + 10
-    let left = rect.left + caret.left - ta.scrollLeft
-    let top = rect.top + caret.top - ta.scrollTop + caret.height + 4
-    left = Math.max(8, Math.min(left, window.innerWidth - 288))
-    if (top + estimatedHeight > window.innerHeight - 8) {
-      top = rect.top + caret.top - ta.scrollTop - estimatedHeight - 4
-    }
-    setPopupPos({ left, top })
+    // 폰 폭에서는 항목을 터치하기 좋게 40px로 키운다 (아래 버튼의 max-md:min-h-10)
+    const estimatedHeight = Math.min(itemCount, 8) * (isCompactViewport() ? 40 : 27) + 10
+    // 보이는 영역(가상 키보드 위) 안에서 커서 아래, 자리가 없으면 위
+    setPopupPos(
+      placeSuggestionPopup(
+        {
+          left: rect.left + caret.left - ta.scrollLeft,
+          top: rect.top + caret.top - ta.scrollTop,
+          height: caret.height
+        },
+        estimatedHeight,
+        visibleViewport()
+      )
+    )
   }
 
   // 팝업은 뷰포트 고정 좌표라, 사이드바 폭 조절·창 크기 변경·스크롤로 textarea가 움직이면
@@ -281,11 +293,17 @@ export const PromptEditor = memo(function PromptEditor({
     window.addEventListener('resize', follow)
     // capture — 패널 등 조상 요소의 스크롤도 받는다 (scroll은 버블링하지 않음)
     window.addEventListener('scroll', follow, true)
+    // 폰의 가상 키보드는 window가 아니라 보이는 영역(visualViewport)만 바꾼다
+    const visual = window.visualViewport
+    visual?.addEventListener('resize', follow)
+    visual?.addEventListener('scroll', follow)
     return () => {
       cancelAnimationFrame(frame)
       observer.disconnect()
       window.removeEventListener('resize', follow)
       window.removeEventListener('scroll', follow, true)
+      visual?.removeEventListener('resize', follow)
+      visual?.removeEventListener('scroll', follow)
     }
   }, [suggestionCount])
 
@@ -684,13 +702,18 @@ export const PromptEditor = memo(function PromptEditor({
           <div
             data-prompt-suggestions={passive ? 'passive' : 'active'}
             className="fixed z-50 min-w-52 max-w-72 overflow-hidden rounded-md border border-line bg-surface shadow-xl"
-            style={{ left: popupPos.left, top: popupPos.top, pointerEvents: 'auto' }}
+            style={{
+              left: popupPos.left,
+              top: popupPos.top,
+              maxWidth: popupPos.maxWidth,
+              pointerEvents: 'auto'
+            }}
           >
             {suggestions.map((s, i) => (
               <button
                 key={s.kind === 'frag' ? `f:${s.path}` : `t:${s.tag}`}
                 className={cn(
-                  'flex w-full items-center gap-2 px-2.5 py-1 text-left font-mono text-[12px] text-muted hover:bg-surface-2 hover:text-ink',
+                  'flex w-full items-center gap-2 px-2.5 py-1 text-left font-mono text-[12px] text-muted hover:bg-surface-2 hover:text-ink max-md:min-h-10',
                   !passive && i === selected && 'bg-surface-2 text-ink'
                 )}
                 onMouseDown={(e) => {

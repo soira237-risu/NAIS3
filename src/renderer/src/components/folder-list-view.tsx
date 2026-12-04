@@ -1,12 +1,4 @@
-import {
-  closestCenter,
-  DndContext,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-  type DragStartEvent
-} from '@dnd-kit/core'
+import { closestCenter, DndContext, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import {
   rectSortingStrategy,
@@ -20,6 +12,7 @@ import { memo, useState, type CSSProperties } from 'react'
 import { FOLDER_COLORS, type ListFolder } from '@shared/types'
 import { useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
+import { useDragSensors } from '../lib/dnd-sensors'
 import { DIVIDER_KEY, rowKey, type DisplayRow, type FolderListItem } from '../lib/folder-list'
 import {
   ContextMenu,
@@ -80,7 +73,7 @@ function GridItem({
     <div
       ref={sortable.setNodeRef}
       style={dndStyle(sortable, true)}
-      className={cn('touch-none', sortable.isDragging && 'z-20 opacity-70')}
+      className={cn('touch-manipulation', sortable.isDragging && 'z-20 opacity-70')}
       {...(disabled ? {} : sortable.attributes)}
       {...(disabled ? {} : sortable.listeners)}
     >
@@ -439,7 +432,7 @@ export function FolderListView<T extends FolderListItem>({
   renderKey?: unknown
 }): React.JSX.Element {
   const grid = renderTile != null && columns != null
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const sensors = useDragSensors(5)
   // 폴더 드래그 중엔 소속 카드를 임시로 접는다 — "따라오는지 애매한" UX 제거
   const [draggingFolderId, setDraggingFolderId] = useState<number | null>(null)
 

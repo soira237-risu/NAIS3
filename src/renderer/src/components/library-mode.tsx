@@ -1,10 +1,7 @@
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
   useDroppable,
-  useSensor,
-  useSensors,
   type DragEndEvent,
   type DragStartEvent
 } from '@dnd-kit/core'
@@ -31,6 +28,7 @@ import type { LibraryImage, LibraryStack } from '@shared/types'
 import { imageUrl, thumbnailFallback } from '../lib/constants'
 import { useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
+import { useDragSensors } from '../lib/dnd-sensors'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLibraryStore } from '../stores/library-store'
@@ -123,7 +121,7 @@ export function LibraryMode(): React.JSX.Element {
   const sentinelRef = useRef<HTMLDivElement>(null)
 
   // 드래그 재정렬 (5px 이동해야 시작 — 클릭과 구분). DragOverlay 클론 방식은 씬 그리드와 동일
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const sensors = useDragSensors(5)
   const [dragImg, setDragImg] = useState<LibraryImage | null>(null)
   const onDragStart = (e: DragStartEvent): void => {
     setDragImg(images.find((i) => `img-${i.id}` === e.active.id) ?? null)
@@ -642,7 +640,7 @@ function ImageCard({
         {...sortable.attributes}
         {...sortable.listeners}
         className={cn(
-          'group relative cursor-pointer touch-none overflow-hidden rounded-lg border bg-surface-2 transition',
+          'group relative cursor-pointer touch-manipulation overflow-hidden rounded-lg border bg-surface-2 transition',
           editMode && checked ? 'border-accent ring-2 ring-accent/40' : 'border-line'
         )}
         style={{ aspectRatio: CARD_ASPECT[orientation], ...dndStyle(sortable) }}
