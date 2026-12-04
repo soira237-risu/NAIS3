@@ -69,7 +69,7 @@ function ParamsDialogBody({
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[420px] p-5">
+      <DialogContent compactSheet className="max-w-[420px] p-5">
         <DialogTitle className="mb-4">{t('ui.generationParameters')}</DialogTitle>
         <div className="grid gap-4">
           <Row label={t('ui.model')}>

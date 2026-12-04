@@ -40,6 +40,7 @@ import { useResolutionsStore } from '../stores/resolutions-store'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
+import { useCompactLayout } from '../lib/compact'
 import { useDragSensors } from '../lib/dnd-sensors'
 import { ReserveCount } from './reserve-count'
 import { SceneCastDialog } from './scene-cast-dialog'
@@ -96,7 +97,7 @@ function PresetDropdown(): React.JSX.Element {
     <>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <button className="flex h-8 min-w-52 items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-[13px] font-medium hover:bg-surface-2">
+          <button className="flex h-8 min-w-52 items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-[13px] font-medium hover:bg-surface-2 max-md:h-10 max-md:min-w-0 max-md:flex-1 max-md:basis-1/2">
             <span className="min-w-0 flex-1 truncate text-left">
               {active?.name ?? t('ui.preset')}
             </span>
@@ -199,7 +200,7 @@ function CastSelector(): React.JSX.Element {
         <PopoverTrigger asChild>
           <button
             className={cn(
-              'flex h-8 max-w-44 items-center gap-1.5 rounded-md border px-2.5 text-[12.5px] font-medium',
+              'flex h-8 max-w-44 items-center gap-1.5 rounded-md border px-2.5 text-[12.5px] font-medium max-md:h-10',
               !active && 'border-line bg-paper text-muted hover:bg-surface-2'
             )}
             style={
@@ -321,7 +322,7 @@ function IconBtn({
           aria-label={tip}
           aria-pressed={active === undefined ? undefined : active}
           className={cn(
-            'grid size-8 place-items-center rounded-md transition-colors',
+            'grid size-8 place-items-center rounded-md transition-colors max-md:size-10',
             active ? 'bg-accent text-on-accent' : 'text-muted hover:bg-surface-2 hover:text-ink'
           )}
         >
@@ -350,6 +351,8 @@ function SceneGrid(): React.JSX.Element {
   const clearReserveAll = useScenesStore((s) => s.clearReserveAll)
   const reorder = useScenesStore((s) => s.reorder)
   const t = useT()
+  // 폰 폭은 열 수 설정(공유·저장값)을 건드리지 않고 2열로 본다
+  const compact = useCompactLayout()
 
   // 스크롤 위치 복원 — 마운트 직후 + 씬 목록이 늦게 로드된 경우 한 번 더
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -409,11 +412,11 @@ function SceneGrid(): React.JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-surface">
-      {/* 툴바 — 한 행: 프리셋 드롭다운 + 아이콘(툴팁) */}
-      <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
+      {/* 툴바 — 한 행: 프리셋 드롭다운 + 아이콘(툴팁). 폰 폭에서는 두 줄로 접는다 */}
+      <div className="flex items-center gap-1 border-b border-line px-2 py-1.5 max-md:flex-wrap">
         <PresetDropdown />
         <CastSelector />
-        <div className="mx-1 h-5 w-px bg-line" />
+        <div className="mx-1 h-5 w-px bg-line max-md:hidden" />
         <IconBtn icon={<FileDown size={16} />} tip={t('ui.exportJson')} onClick={exportJson} />
         <IconBtn icon={<FileUp size={16} />} tip={t('ui.importJson')} onClick={importJson} />
         <IconBtn
@@ -440,7 +443,7 @@ function SceneGrid(): React.JSX.Element {
           tip={t('ui.cancelAllQueued')}
           onClick={() => void clearReserveAll()}
         />
-        <div className="mx-1 h-5 w-px bg-line" />
+        <div className="mx-1 h-5 w-px bg-line max-md:hidden" />
         {/* 카드 비율: 세로/가로/정사각 (해상도와 무관하게 고정) */}
         <IconBtn
           icon={
@@ -473,7 +476,7 @@ function SceneGrid(): React.JSX.Element {
         <div
           role="group"
           aria-label={t('ui.cardColumns')}
-          className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5"
+          className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5 max-md:hidden"
         >
           {[2, 3, 4, 5].map((n) => (
             <button
@@ -528,7 +531,7 @@ function SceneGrid(): React.JSX.Element {
           >
             <div
               className="grid gap-3"
-              style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+              style={{ gridTemplateColumns: `repeat(${compact ? 2 : columns}, minmax(0, 1fr))` }}
             >
               {scenes.map((scene) => (
                 <SceneCard
@@ -632,7 +635,7 @@ function BulkBar(): React.JSX.Element {
       <div className="flex items-center gap-0.5 rounded-full border border-line bg-paper p-0.5">
         <span className="px-1.5 text-[12px] text-muted">{t('ui.queue')}</span>
         <button
-          className="grid size-5 place-items-center rounded-full text-ink hover:bg-surface-2 disabled:opacity-30"
+          className="grid size-5 place-items-center rounded-full text-ink hover:bg-surface-2 disabled:opacity-30 max-md:size-8"
           disabled={disabled}
           title={reserveTip(-1)}
           aria-label={reserveTip(-1)}
@@ -641,7 +644,7 @@ function BulkBar(): React.JSX.Element {
           <Minus size={13} />
         </button>
         <button
-          className="grid size-5 place-items-center rounded-full text-ink hover:bg-surface-2 disabled:opacity-30"
+          className="grid size-5 place-items-center rounded-full text-ink hover:bg-surface-2 disabled:opacity-30 max-md:size-8"
           disabled={disabled}
           title={reserveTip(1)}
           aria-label={reserveTip(1)}
@@ -950,7 +953,7 @@ const SceneCard = memo(function SceneCard({
             <Popover>
               <PopoverTrigger asChild>
                 <button
-                  className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white opacity-0 transition hover:bg-black/70 group-hover:opacity-100"
+                  className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white opacity-0 transition hover:bg-black/70 group-hover:opacity-100 max-md:size-8 max-md:opacity-100"
                   aria-label={t('ui.namedMenu', scene.name)}
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
@@ -988,11 +991,11 @@ const SceneCard = memo(function SceneCard({
 
           {/* 하단 그라디언트 + 이름 + 예약 +/- */}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-2 pb-1.5 pt-6">
-            <div className="pointer-events-auto flex items-end justify-between gap-1">
-              <div className="min-w-0">
+            <div className="pointer-events-auto flex items-end justify-between gap-1 max-md:flex-col max-md:items-start">
+              <div className="min-w-0 max-md:w-full">
                 {editMode ? (
                   <input
-                    className="w-full truncate rounded bg-white/15 px-1 py-0.5 text-[13px] font-medium text-white outline-none placeholder:text-white/50 focus:bg-white/25"
+                    className="w-full truncate rounded bg-white/15 px-1 py-0.5 text-[13px] font-medium text-white outline-none placeholder:text-white/50 focus:bg-white/25 max-md:h-10"
                     value={scene.name}
                     aria-label={t('ui.sceneName')}
                     onClick={(e) => e.stopPropagation()}
@@ -1012,7 +1015,7 @@ const SceneCard = memo(function SceneCard({
                 onPointerDown={(e) => e.stopPropagation()}
               >
                 <button
-                  className="grid size-5 place-items-center rounded-full text-white hover:bg-white/20 disabled:opacity-30"
+                  className="grid size-5 place-items-center rounded-full text-white hover:bg-white/20 disabled:opacity-30 max-md:size-8"
                   disabled={ctxCount === 0}
                   aria-label={t('ui.decreaseSceneQueue', scene.name)}
                   onClick={() => void adjustReserve(scene.id, -1)}
@@ -1022,7 +1025,7 @@ const SceneCard = memo(function SceneCard({
                 <ReserveCount
                   value={ctxCount}
                   className={cn(
-                    'min-w-5 rounded-full px-1 text-center text-[12px] font-medium text-white',
+                    'min-w-5 rounded-full px-1 text-center text-[12px] font-medium text-white max-md:min-w-8 max-md:leading-8',
                     !activeCast && ctxCount > 0 && 'bg-danger text-on-danger'
                   )}
                   style={
@@ -1036,7 +1039,7 @@ const SceneCard = memo(function SceneCard({
                   onCommit={(n) => void setReserve(scene.id, n)}
                 />
                 <button
-                  className="grid size-5 place-items-center rounded-full text-white hover:bg-white/20"
+                  className="grid size-5 place-items-center rounded-full text-white hover:bg-white/20 max-md:size-8"
                   aria-label={t('ui.increaseSceneQueue', scene.name)}
                   onClick={() => void adjustReserve(scene.id, 1)}
                 >

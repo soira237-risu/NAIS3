@@ -27,6 +27,7 @@ export function FragmentEditorDialog(): React.JSX.Element {
     <Dialog open={!!fragment} onOpenChange={(open) => !open && closeEditor()}>
       <DialogContent
         ref={contentRef}
+        compactSheet
         className="flex h-[min(760px,85dvh)] max-w-[960px] flex-col gap-4 p-5"
         onOpenAutoFocus={(e) => {
           returnFocus.current = editorTrigger ?? (document.activeElement as HTMLElement | null)

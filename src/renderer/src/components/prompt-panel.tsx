@@ -31,6 +31,8 @@ import {
   promptTokenLimit
 } from '@shared/nai-models'
 import { sentReferenceCount } from '@shared/precise-reference'
+import { useCompactLayout } from '../lib/compact'
+import { useCompactSheetFocus } from '../lib/compact-sheet'
 import { useT } from '../lib/i18n'
 import { useCharactersStore } from '../stores/characters-store'
 import { useFragmentsStore } from '../stores/fragments-store'
@@ -244,6 +246,11 @@ export function PromptPanel(): React.JSX.Element {
     [blockPaid, estimateInput, subscriptionTier]
   )
 
+  const overlayOpen = charOverlayOpen || fragOverlayOpen || vibeOverlayOpen || crefOverlayOpen
+  const overlayRef = useRef<HTMLDivElement>(null)
+  const compact = useCompactLayout()
+  useCompactSheetFocus(overlayOpen, compact, overlayRef)
+
   // 오버레이는 하나만 열림 — 서로 배타
   const only = (target: 'char' | 'frag' | 'vibe' | 'cref'): void => {
     const map = {
@@ -265,17 +272,23 @@ export function PromptPanel(): React.JSX.Element {
   }
 
   return (
-    <aside className="relative flex h-full w-full flex-col gap-3 rounded-xl border border-line bg-surface p-3">
+    // 폰 폭: 오버레이가 프롬프트 탭 전체를 덮는 시트가 되도록 aside·프롬프트 영역을 기준 상자에서 뺀다
+    <aside className="relative flex h-full w-full flex-col gap-3 rounded-xl border border-line bg-surface p-3 max-md:static">
       {/* 상단 여백을 창 드래그 영역으로 (프롬프트 영역 위) */}
       <div className="drag absolute inset-x-0 top-0 h-3" />
       {/* 오버레이는 프롬프트 영역만 덮는다 — 하단 버튼들은 항상 접근 가능 (NAIS2 2.0.7 교훈)
           셸 하나가 열림/닫힘만 애니메이션하고 내용은 즉시 전환 — 오버레이 간 전환 깜빡임 방지 */}
-      <div ref={promptAreaRef} className="relative flex min-h-0 flex-1 flex-col gap-2">
+      <div
+        ref={promptAreaRef}
+        className="relative flex min-h-0 flex-1 flex-col gap-2 max-md:static"
+      >
         <AnimatePresence>
           {(charOverlayOpen || fragOverlayOpen || vibeOverlayOpen || crefOverlayOpen) && (
             <motion.div
               key="overlay-shell"
-              className="absolute -inset-1 z-10 rounded-lg bg-surface p-1"
+              ref={overlayRef}
+              data-mobile-overlay-sheet={compact ? '' : undefined}
+              className="absolute -inset-1 z-10 rounded-lg bg-surface p-1 max-md:inset-0 max-md:rounded-xl max-md:border max-md:border-line max-md:p-3"
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 10 }}

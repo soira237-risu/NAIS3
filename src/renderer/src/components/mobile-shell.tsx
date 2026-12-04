@@ -19,17 +19,18 @@ import {
 import { useEffect, useId, useRef, useState } from 'react'
 import type { MessageId } from '@shared/i18n'
 import { isTextEntry, isWebRuntime } from '../lib/compact'
+import { keepFocusedFieldVisible } from '../lib/compact-sheet'
 import { useT } from '../lib/i18n'
 import { bindMobileTabFollow, MOBILE_TABS, tabForKey, type MobileTab } from '../lib/mobile-tabs'
 import { cn } from '../lib/utils'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLayoutStore, type CenterMode } from '../stores/layout-store'
 import { useThemeStore, type Theme } from '../stores/theme-store'
-import { DirectorMode } from './director-mode'
 import { HistoryPanel } from './history-panel'
 import { LibraryMode } from './library-mode'
 import { PreviewPane } from './preview-pane'
 import { PromptPanel } from './prompt-panel'
+import { SceneGenerateBar } from './scene-generate-bar'
 import { SceneMode } from './scene-mode'
 
 const TABS: Record<MobileTab, { label: MessageId; icon: LucideIcon }> = {
@@ -121,6 +122,7 @@ export function MobileShell(): React.JSX.Element {
   const baseId = useId()
   const keyboardOpen = useSoftKeyboardOpen()
   useEffect(bindMobileTabFollow, [])
+  useEffect(keepFocusedFieldVisible, [])
 
   const panel = (id: MobileTab, children: React.ReactNode): React.JSX.Element => (
     <section
@@ -303,12 +305,16 @@ function MenuRow({
   )
 }
 
+/** 폰 폭에 맞춘 화면 — 안내 없이 화면 폭 그대로 그린다 */
+const PHONE_READY_MODES: readonly CenterMode[] = ['scene', 'library']
+
 /**
- * 더보기에서 연 화면. 씬·디렉터·라이브러리 내부는 넓은 화면 기준이라 폰 폭에 맞추지 않았다 —
- * 가로로 넘치는 부분은 이 상자 안에서만 스크롤되게 해 페이지 전체가 옆으로 밀리지 않게 하고 안내를 붙인다
+ * 더보기에서 연 화면. 폰 폭에 맞춘 화면(PHONE_READY_MODES)은 그대로 그리고, 넓은 화면 전용인 디렉터와
+ * 데스크톱 전용인 웹은 안내만 보인다(디렉터의 캔버스·마스크 편집은 폰 폭에서 쓸 수 없다)
  */
-function ModeScreen({ mode }: { mode: CenterMode }): React.JSX.Element {
+export function ModeScreen({ mode }: { mode: CenterMode }): React.JSX.Element {
   const t = useT()
+  const fits = PHONE_READY_MODES.includes(mode)
   const setCenterMode = useLayoutStore((s) => s.setCenterMode)
   const backRef = useRef<HTMLButtonElement>(null)
   const label = MODES.find((m) => m.id === mode)?.label
@@ -332,23 +338,21 @@ function ModeScreen({ mode }: { mode: CenterMode }): React.JSX.Element {
         </button>
         {label && <h2 className="truncate text-[14px] font-semibold text-ink">{t(label)}</h2>}
       </div>
-      <p
-        role="note"
-        className="shrink-0 rounded-lg border border-line bg-surface px-3 py-2 text-[12px] leading-snug text-muted"
-      >
-        {t(mode === 'websearch' ? 'ui.mobileWebUnavailable' : 'ui.mobileWideScreenNotice')}
-      </p>
-      {mode !== 'websearch' && (
-        <div className="relative flex min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
-          {mode === 'scene' ? (
-            <SceneMode />
-          ) : mode === 'director' ? (
-            <DirectorMode />
-          ) : mode === 'library' ? (
-            <LibraryMode />
-          ) : null}
+      {!fits && (
+        <p
+          role="note"
+          className="shrink-0 rounded-lg border border-line bg-surface px-3 py-2 text-[12px] leading-snug text-muted"
+        >
+          {t(mode === 'websearch' ? 'ui.mobileWebUnavailable' : 'ui.mobileWideScreenNotice')}
+        </p>
+      )}
+      {fits && (
+        <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          {mode === 'scene' ? <SceneMode /> : <LibraryMode />}
         </div>
       )}
+      {/* 예약한 씬을 이 화면에서 바로 생성 (넓은 화면의 프롬프트 패널 생성 버튼과 같은 동작) */}
+      {mode === 'scene' && <SceneGenerateBar />}
     </div>
   )
 }

@@ -33,6 +33,7 @@ import { useBoolSetting, useSaveDir, useSetting } from '../lib/setting-hooks'
 import { playChime } from '../lib/completion-alert'
 import { hasDesktopShell, isServerRuntime } from '../lib/compact'
 import { useLanguageStore, useT } from '../lib/i18n'
+import { useCompactLayout } from '../lib/compact'
 import { cn } from '../lib/utils'
 import { THEME_PRESETS } from '../lib/theme-presets'
 import { useDirectorStore } from '../stores/director-store'
@@ -1239,31 +1240,34 @@ export function SettingsDialog({
 }): React.JSX.Element {
   const t = useT()
   const [section, setSection] = useState<SectionId>('appearance')
+  const compact = useCompactLayout()
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         aria-describedby={undefined}
+        compactSheet
         className="grid h-[62vh] max-w-[640px] grid-rows-[1fr] gap-0 overflow-hidden p-0"
       >
         <DialogTitle className="sr-only">{t('ui.settings')}</DialogTitle>
         <Tabs
           value={section}
           onValueChange={(v) => setSection(v as SectionId)}
-          className="flex h-full w-full min-h-0 min-w-0 overflow-hidden"
-          orientation="vertical"
+          className="flex h-full w-full min-h-0 min-w-0 overflow-hidden max-md:flex-col"
+          // 폰 폭에서는 섹션 목록이 위쪽 가로 줄이 된다
+          orientation={compact ? 'horizontal' : 'vertical'}
         >
           <nav
             aria-label={t('ui.settings')}
-            className="flex w-40 shrink-0 flex-col border-r border-line bg-surface-2/50 p-2"
+            className="flex w-40 shrink-0 flex-col border-r border-line bg-surface-2/50 p-2 max-md:w-full max-md:border-b max-md:border-r-0"
           >
-            <TabsList className="flex flex-col items-stretch gap-0.5 bg-transparent p-0">
+            <TabsList className="flex flex-col items-stretch gap-0.5 bg-transparent p-0 max-md:grid max-md:grid-cols-3">
               {NAV.map(({ id, label, icon: Icon }) => (
                 <TabsTrigger
                   key={id}
                   value={id}
                   className={cn(
-                    'flex items-center justify-start gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] text-muted transition-colors hover:text-ink',
+                    'flex items-center justify-start gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] text-muted transition-colors hover:text-ink max-md:h-10 max-md:min-w-0 max-md:whitespace-nowrap',
                     'data-[state=active]:bg-surface data-[state=active]:text-ink data-[state=active]:shadow-none'
                   )}
                 >
@@ -1273,14 +1277,14 @@ export function SettingsDialog({
               ))}
             </TabsList>
           </nav>
-          <div className="flex w-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="flex w-0 min-w-0 flex-1 flex-col overflow-hidden max-md:min-h-0 max-md:w-full">
             {/* 헤더 — 섹션명. 우측 상단 X가 이 영역 위에 놓여 본문과 겹치지 않는다 */}
-            <div className="flex shrink-0 items-center border-b border-line px-6 py-3.5">
+            <div className="flex shrink-0 items-center border-b border-line px-6 py-3.5 max-md:px-4">
               <h2 className="text-[14px] font-semibold text-ink">
                 {t(NAV.find((n) => n.id === section)?.label ?? 'ui.settings')}
               </h2>
             </div>
-            <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-6 py-5 no-scrollbar">
+            <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-6 py-5 no-scrollbar max-md:px-4">
               {/* 패딩 박스 안에서 w-full을 중첩하면 flex 폭 계산상 우측 패딩만큼 넘칠 수 있다.
                   단일 minmax 트랙에 탭을 stretch해 실제 content box 폭을 상한으로 삼는다. */}
               <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">

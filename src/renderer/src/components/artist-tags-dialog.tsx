@@ -49,7 +49,7 @@ export function ArtistTagsDialog(): React.JSX.Element {
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
-      <DialogContent className="flex max-h-[85vh] max-w-[680px] flex-col p-0">
+      <DialogContent compactSheet className="flex max-h-[85vh] max-w-[680px] flex-col p-0">
         <DialogTitle className="border-b border-line px-5 py-3.5 text-[15px]">
           {t('ui.artistTagAnalysis')}{' '}
           <span className="text-[12px] font-normal text-faint">
@@ -68,9 +68,9 @@ export function ArtistTagsDialog(): React.JSX.Element {
             <p className="max-w-[80%] text-center text-[13px]">{error}</p>
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 gap-4 overflow-y-auto p-5">
+          <div className="flex min-h-0 flex-1 gap-4 overflow-y-auto p-5 max-md:flex-col max-md:p-4">
             {/* 좌: 이미지 */}
-            <div className="flex w-[42%] shrink-0 flex-col gap-3">
+            <div className="flex w-[42%] shrink-0 flex-col gap-3 max-md:w-full">
               <div className="flex items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-2/40">
                 {imageSrc ? (
                   <img src={imageSrc} className="max-h-[300px] w-full object-contain" alt="" />

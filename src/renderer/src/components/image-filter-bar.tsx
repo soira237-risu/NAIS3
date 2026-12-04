@@ -326,7 +326,7 @@ export function ImageSearchPanel({
             aria-label={t('ui.searchImages')}
             placeholder={t('ui.searchImages')}
             spellCheck={false}
-            className="h-7 w-full rounded-md border border-line bg-paper pl-7 pr-6 text-[12.5px] text-ink outline-none transition-colors placeholder:text-faint focus:border-accent/50 [&::-webkit-search-cancel-button]:hidden"
+            className="h-7 w-full rounded-md border border-line bg-paper pl-7 pr-6 text-[12.5px] text-ink outline-none transition-colors placeholder:text-faint focus:border-accent/50 max-md:h-10 [&::-webkit-search-cancel-button]:hidden"
             onChange={(e) => {
               setDraft(e.target.value)
               if (!composing.current) scheduleQuery(e.target.value)

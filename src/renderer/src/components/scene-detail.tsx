@@ -10,6 +10,7 @@ import { useCharactersStore } from '../stores/characters-store'
 import { askConfirm } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
+import { useCompactLayout } from '../lib/compact'
 import { ImageContextMenu } from './image-context-menu'
 import { Lightbox } from './lightbox'
 import { PromptEditor } from './prompt-editor'
@@ -52,6 +53,8 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   const streaming = generatingSceneId === scene.id
   const sentinelRef = useRef<HTMLDivElement>(null)
   const [cols, setCols] = useState(3)
+  // 폰 폭은 2열로 본다 (열 버튼은 숨김)
+  const compact = useCompactLayout()
   const [lightboxIdx, setLightboxIdx] = useState(-1)
 
   // F1 튐 방지: 스트리밍 마지막 프레임을 붙들었다가 완성본이 로드되면 교체.
@@ -146,18 +149,24 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-surface">
-      {/* 헤더 */}
-      <div className="flex items-center gap-2 border-b border-line px-3 py-2">
-        <Button size="sm" variant="ghost" className="gap-1" onClick={() => select(null)}>
+      {/* 헤더 — 폰 폭: 1줄 목록·이름, 2줄 해상도·생성·예약 */}
+      <div className="flex items-center gap-2 border-b border-line px-3 py-2 max-md:flex-wrap">
+        <Button
+          size="sm"
+          variant="ghost"
+          className="gap-1 max-md:h-10"
+          onClick={() => select(null)}
+        >
           <ArrowLeft size={15} /> {t('ui.sceneList')}
         </Button>
         <input
-          className="min-w-0 flex-1 truncate rounded-md bg-transparent px-2 py-1 text-[15px] font-medium outline-none focus:bg-surface-2"
+          className="min-w-0 flex-1 truncate rounded-md bg-transparent px-2 py-1 text-[15px] font-medium outline-none focus:bg-surface-2 max-md:h-10 max-md:basis-40"
+          aria-label={t('ui.sceneName')}
           value={scene.name}
           onChange={(e) => void update(scene.id, { name: e.target.value })}
         />
         <ResolutionPicker
-          className="w-48"
+          className="w-48 max-md:h-10 max-md:w-auto max-md:min-w-0 max-md:flex-1 max-md:basis-32"
           disabled={!!source}
           width={scene.width}
           height={scene.height}
@@ -167,7 +176,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
         <Button
           size="sm"
           variant="accent"
-          className="gap-1"
+          className="gap-1 max-md:h-10"
           title={t('ui.generate1ImageOfThisSceneNow')}
           onClick={() => void generateOne(scene.id)}
         >
@@ -176,7 +185,8 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
         {/* 예약 +/- — 현재 선택된 출연 기준 (씬 목록 카드와 동일) */}
         <div className="flex items-center gap-0.5 rounded-full bg-surface-2 p-0.5">
           <button
-            className="grid size-6 place-items-center rounded-full text-muted hover:bg-paper disabled:opacity-30"
+            className="grid size-6 place-items-center rounded-full text-muted hover:bg-paper disabled:opacity-30 max-md:size-8"
+            aria-label={t('ui.decreaseSceneQueue', scene.name)}
             disabled={(scene.reserves[activeCastId] ?? 0) === 0}
             onClick={() => void adjustReserve(scene.id, -1)}
           >
@@ -185,7 +195,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           <ReserveCount
             value={scene.reserves[activeCastId] ?? 0}
             className={cn(
-              'min-w-6 rounded-full px-1 text-center text-[13px] font-semibold',
+              'min-w-6 rounded-full px-1 text-center text-[13px] font-semibold max-md:min-w-8 max-md:leading-8',
               !activeCast && (scene.reserves[''] ?? 0) > 0 && 'bg-danger text-on-danger'
             )}
             style={
@@ -201,7 +211,8 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
             onCommit={(n) => void setReserve(scene.id, n)}
           />
           <button
-            className="grid size-6 place-items-center rounded-full text-muted hover:bg-paper"
+            className="grid size-6 place-items-center rounded-full text-muted hover:bg-paper max-md:size-8"
+            aria-label={t('ui.increaseSceneQueue', scene.name)}
             onClick={() => void adjustReserve(scene.id, 1)}
           >
             <Plus size={14} />
@@ -248,7 +259,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           />
         </div>
 
-        <div className="mt-4 mb-2 flex items-center gap-2 text-[12px] text-muted">
+        <div className="mt-4 mb-2 flex items-center gap-2 text-[12px] text-muted max-md:flex-wrap">
           <span className="font-medium text-ink">{t('ui.generatedImages')}</span>
           <span>{t('ui.valueImages', imagesTotal.toLocaleString())}</span>
           <div className="flex-1" />
@@ -256,7 +267,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           <button
             onClick={() => setFavoritesOnly(!favoritesOnly)}
             className={cn(
-              'flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition-colors',
+              'flex h-6 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium transition-colors max-md:h-8',
               favoritesOnly ? 'bg-favorite/90 text-black' : 'bg-surface-2 text-muted hover:text-ink'
             )}
             title={t('ui.showFavoritesOnly')}
@@ -280,12 +291,12 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                 n > 0 ? 'success' : 'info'
               )
             }}
-            className="flex h-6 items-center gap-1 rounded-md bg-surface-2 px-2 text-[11.5px] font-medium text-muted transition-colors hover:text-danger-ink"
+            className="flex h-6 items-center gap-1 rounded-md bg-surface-2 px-2 text-[11.5px] font-medium text-muted transition-colors hover:text-danger-ink max-md:h-8"
             title={t('ui.deleteAllExceptFavorites')}
           >
             <Trash2 size={12} /> {t('ui.declutter')}
           </button>
-          <div className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
+          <div className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5 max-md:hidden">
             {[2, 3, 4, 5].map((n) => (
               <button
                 key={n}
@@ -310,7 +321,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
         ) : (
           <div
             className="grid gap-2"
-            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+            style={{ gridTemplateColumns: `repeat(${compact ? 2 : cols}, minmax(0, 1fr))` }}
           >
             {/* F1: 스트리밍 타일 — 완성본이 로드될 때까지 마지막 프레임을 붙든다 (튐 방지) */}
             {showTile && (
@@ -364,7 +375,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                       'absolute left-1 top-1 grid size-6 place-items-center rounded-full backdrop-blur transition',
                       img.favorite
                         ? 'bg-favorite/90 text-black'
-                        : 'bg-black/40 text-white opacity-0 group-hover:opacity-100'
+                        : 'bg-black/40 text-white opacity-0 group-hover:opacity-100 max-md:opacity-100'
                     )}
                     onClick={() => void toggleFavorite(img.id)}
                     title={t('ui.favorites')}
@@ -372,7 +383,8 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                     <Star size={13} fill={img.favorite ? 'currentColor' : 'none'} />
                   </button>
                   <button
-                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100"
+                    // 폰 폭에서는 숨긴다 — 보이지 않는 채 눌려 바로 지워지지 않게. 길게 누르기 메뉴에서 지운다
+                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100 max-md:hidden"
                     onClick={() => void deleteImage(img.id)}
                     title={t('ui.delete')}
                   >

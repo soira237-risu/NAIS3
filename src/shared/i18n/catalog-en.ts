@@ -1022,7 +1022,7 @@ export const EN = {
   'ui.mobileMore': 'More',
   'ui.mobileTabs': 'Switch screens',
   'ui.mobileWideScreenNotice':
-    'This screen is designed for wide displays. On a phone you may need to scroll sideways, so a tablet or PC is recommended.',
+    'This feature needs a wide screen and is not available on phones. Please open it on a tablet or PC.',
   'ui.mobileWebUnavailable': 'Web pages can only be opened in the desktop app.',
   'ui.serverAccountStorage':
     "Tokens are stored in this server's data folder and encrypted with the server's NAIS_SECRET_KEY when one is set. When the V5 gauge reaches 0%, the next Opus account is used automatically.",

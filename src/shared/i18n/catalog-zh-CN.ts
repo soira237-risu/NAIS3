@@ -984,8 +984,7 @@ export const ZH_CN = {
   'ui.searchSyntaxHint': '用 -词 排除，"引号" 匹配短语，artist: char: seed: model: kind: 指定字段',
   'ui.mobileMore': '更多',
   'ui.mobileTabs': '切换页面',
-  'ui.mobileWideScreenNotice':
-    '此页面为宽屏设计。在手机上可能需要横向滚动查看，建议使用平板或电脑。',
+  'ui.mobileWideScreenNotice': '此功能需要宽屏，无法在手机上使用。请在平板或电脑上打开。',
   'ui.mobileWebUnavailable': '网页只能在桌面应用中打开。',
   'ui.serverAccountStorage':
     '令牌保存在此服务器的数据文件夹中；如果服务器设置了 NAIS_SECRET_KEY，会用它加密。V5 额度到 0% 时会自动切换到下一个 Opus 账户。',

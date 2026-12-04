@@ -59,7 +59,7 @@ export function MetadataDialog(): React.JSX.Element {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && close()}>
       {/* max-h + 내부 스크롤 — 작은 창에서 다이얼로그가 화면을 넘어 버튼이 가려지는 것 방지 */}
-      <DialogContent className="flex max-h-[85vh] max-w-[760px] flex-col p-0">
+      <DialogContent compactSheet className="flex max-h-[85vh] max-w-[760px] flex-col p-0">
         <DialogTitle className="border-b border-line px-5 py-3.5 text-[15px]">
           {t('ui.imageMetadata')}{' '}
           <span className="text-[12px] font-normal text-faint">
@@ -77,9 +77,9 @@ export function MetadataDialog(): React.JSX.Element {
             <p className="text-[13px]">{error}</p>
           </div>
         ) : meta ? (
-          <div className="flex min-h-0 flex-1 gap-4 overflow-y-auto p-5">
+          <div className="flex min-h-0 flex-1 gap-4 overflow-y-auto p-5 max-md:flex-col max-md:p-4">
             {/* 좌: 이미지(상) + 파라미터(하) */}
-            <div className="flex w-[46%] shrink-0 flex-col gap-3">
+            <div className="flex w-[46%] shrink-0 flex-col gap-3 max-md:w-full">
               <div className="flex items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-2/40">
                 {imageSrc ? (
                   <img src={imageSrc} className="max-h-[240px] w-full object-contain" alt="" />

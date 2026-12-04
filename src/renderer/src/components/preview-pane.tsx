@@ -2,6 +2,7 @@ import { ImageIcon, Loader2, Lock, LockOpen } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import nais3Logo from '../assets/nais3-logo.svg'
 import { imageUrl } from '../lib/constants'
+import { useCompactLayout } from '../lib/compact'
 import { useGenerationStore } from '../stores/generation-store'
 import { useMetadataStore } from '../stores/metadata-store'
 import { cn } from '../lib/utils'
@@ -10,6 +11,7 @@ import { useT } from '../lib/i18n'
 import { greetingFor } from '../lib/greeting'
 import { DropOverlay } from './drop-overlay'
 import { ImageContextMenu } from './image-context-menu'
+import { PinchZoom } from './pinch-zoom'
 
 /** 빈 미리보기의 시간대별 인사. 변형은 마운트 때 한 번 고르고, 시간대는 1분마다 다시 판정 */
 function Greeting(): React.JSX.Element {
@@ -71,6 +73,8 @@ export function PreviewPane(): React.JSX.Element {
   const patchRequest = useGenerationStore((s) => s.patchRequest)
   const view = useGenerationStore((s) => s.view)
   const [dragOver, setDragOver] = useState(false)
+  // 폰 폭: 두 손가락 확대·끌어 이동·두 번 탭 (넓은 화면은 그대로 — PinchZoom이 감싸지 않는다)
+  const compact = useCompactLayout()
   useDragEndCleanup(() => setDragOver(false))
 
   // 보고 있는 완성작의 해상도·시드 (하단 반투명 칩) — 파일이 바뀌면 메타데이터 로드
@@ -136,25 +140,30 @@ export function PreviewPane(): React.JSX.Element {
       {src ? (
         // 긴 쪽이 박스 테두리에 닿도록 꽉 채움 (object-contain으로 비율 유지).
         // 완성작(파일)이 표시 중일 때만 우클릭 메뉴 — 스트리밍 미리보기(previewPng)는 파일이 아님
-        !streamShown && viewingFilePath ? (
-          <ImageContextMenu filePath={viewingFilePath}>
+        <PinchZoom
+          enabled={compact}
+          resetKey={!streamShown && viewingFilePath ? viewingFilePath : 'stream'}
+        >
+          {!streamShown && viewingFilePath ? (
+            <ImageContextMenu filePath={viewingFilePath}>
+              <img
+                src={src}
+                className="h-full w-full rounded-md object-contain"
+                draggable={false}
+                // 파일이 밖에서 지워진 경우 깨진 이미지 대신 빈 상태로 (B8)
+                onError={() => view(null)}
+                alt=""
+              />
+            </ImageContextMenu>
+          ) : (
             <img
               src={src}
               className="h-full w-full rounded-md object-contain"
               draggable={false}
-              // 파일이 밖에서 지워진 경우 깨진 이미지 대신 빈 상태로 (B8)
-              onError={() => view(null)}
               alt=""
             />
-          </ImageContextMenu>
-        ) : (
-          <img
-            src={src}
-            className="h-full w-full rounded-md object-contain"
-            draggable={false}
-            alt=""
-          />
-        )
+          )}
+        </PinchZoom>
       ) : generating ? (
         <div className="flex flex-col items-center gap-3 text-muted">
           <Loader2 size={38} className="animate-spin text-accent-ink" strokeWidth={2} />
