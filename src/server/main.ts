@@ -17,7 +17,9 @@ async function startHttp(): Promise<void> {
   const config = readServerConfig(process.env, app.getAppPath())
   const server = createNaisHttpServer({
     staticDir: config.staticDir,
-    allowedHosts: config.allowedHosts
+    allowedHosts: config.allowedHosts,
+    tempDir: app.getPath('temp'),
+    uploadLimit: config.uploadLimit
   })
   http = server
   const address = await server.listen(config.port, config.host)

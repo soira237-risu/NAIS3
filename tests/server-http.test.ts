@@ -496,7 +496,8 @@ describe('server http: config', () => {
       port: 8080,
       host: '127.0.0.1',
       staticDir: join('/app', 'out', 'server-client'),
-      allowedHosts: null
+      allowedHosts: null,
+      uploadLimit: 2048 * 1024 * 1024
     })
     const custom = readServerConfig(
       { NAIS_PORT: '8585', NAIS_HOST: '0.0.0.0', NAIS_ALLOWED_HOSTS: 'a,b' },
@@ -505,5 +506,10 @@ describe('server http: config', () => {
     expect(custom).toMatchObject({ port: 8585, host: '0.0.0.0', allowedHosts: ['a', 'b'] })
     expect(() => readServerConfig({ NAIS_PORT: 'http' }, '/app')).toThrow(/NAIS_PORT/)
     expect(() => readServerConfig({ NAIS_PORT: '70000' }, '/app')).toThrow(/NAIS_PORT/)
+    expect(readServerConfig({ NAIS_UPLOAD_LIMIT_MB: '5' }, '/app').uploadLimit).toBe(
+      5 * 1024 * 1024
+    )
+    expect(() => readServerConfig({ NAIS_UPLOAD_LIMIT_MB: '0' }, '/app')).toThrow(/UPLOAD/)
+    expect(() => readServerConfig({ NAIS_UPLOAD_LIMIT_MB: '1.5' }, '/app')).toThrow(/UPLOAD/)
   })
 })

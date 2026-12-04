@@ -1,9 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { runInDialogScope } from '../electron-shim/dialog'
 import { getHandler, invoke, UnknownChannelError, type IpcSender } from '../electron-shim/hub'
+import type { DownloadInfo, FileSession, FileTransfer } from './file-transfer'
 
 // POST /api/invoke/<channel>: the body is the request value (empty body = undefined) and the
 // answer is `{ "result": value }`, or `{}` when the handler returned undefined, or
 // `{ "error": message }` with 404 (no such channel) / 500 (the handler threw).
+// A request that brings uploads or asks for downloads (see ./file-transfer) runs its handler in a
+// dialog scope; files the handler saved are listed as `"downloads": [{ token, name, size }]`.
 
 export const DEFAULT_BODY_LIMIT = 64 * 1024 * 1024
 const CHANNEL = /^[A-Za-z0-9:._-]{1,128}$/
@@ -74,7 +78,11 @@ export async function handleInvoke(
   req: IncomingMessage,
   res: ServerResponse,
   encodedChannel: string,
-  options: { bodyLimit: number; senderFor: (clientId: string) => IpcSender | undefined }
+  options: {
+    bodyLimit: number
+    senderFor: (clientId: string) => IpcSender | undefined
+    files?: FileTransfer
+  }
 ): Promise<void> {
   let channel: string
   try {
@@ -116,10 +124,22 @@ export async function handleInvoke(
   const clientId = req.headers['x-nais-client']
   const sender = typeof clientId === 'string' ? options.senderFor(clientId) : undefined
 
+  let session: FileSession | null
+  try {
+    session = options.files?.openSession(req, channel) ?? null
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error
+    sendJson(res, error.status, { error: error.message })
+    return
+  }
+
   let result: unknown
   try {
-    result = await invoke(channel, request === undefined ? [] : [request], sender)
+    const call = (): Promise<unknown> =>
+      invoke(channel, request === undefined ? [] : [request], sender)
+    result = await (session ? runInDialogScope(session.scope, call) : call())
   } catch (error) {
+    session?.discard()
     if (error instanceof UnknownChannelError) {
       sendJson(res, 404, { error: error.message })
       return
@@ -129,11 +149,22 @@ export async function handleInvoke(
     return
   }
 
+  let downloads: DownloadInfo[] = []
+  if (session) {
+    try {
+      downloads = await session.finish()
+    } catch (error) {
+      console.error(`NAIS3 server: could not prepare the '${channel}' download:`, error)
+      sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
+      return
+    }
+  }
+
   if (res.destroyed) return
   let text: string
   try {
     // { result: undefined } serializes as {} — the client reads a missing key as undefined
-    text = JSON.stringify({ result })
+    text = JSON.stringify(downloads.length > 0 ? { result, downloads } : { result })
   } catch (error) {
     sendJson(res, 500, {
       error: `Could not serialize the '${channel}' result: ${error instanceof Error ? error.message : String(error)}`

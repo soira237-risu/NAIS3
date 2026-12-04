@@ -2,12 +2,13 @@
 import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { app } from './app'
+import { showOpenDialog, showSaveDialog } from './dialog'
 import { registerHandler, removeHandler, type InvokeHandler } from './hub'
 
 // Desktop integrations with no server counterpart. Calls that would only change the desktop
 // (open a folder, show a toast) do nothing; calls whose result the caller relies on (clipboard,
-// file dialogs) fail or report cancellation instead of pretending to succeed. The client handles
-// those features itself (see the server-client package).
+// file dialogs without uploads) fail or report cancellation instead of pretending to succeed.
+// The client handles those features itself (see the server-client package).
 
 class ServerIpcMain extends EventEmitter {
   handle(channel: string, handler: InvokeHandler): void {
@@ -29,14 +30,10 @@ class ServerIpcMain extends EventEmitter {
 export const ipcMain = new ServerIpcMain()
 
 export const dialog = {
-  // File dialogs are replaced by uploads/downloads in the transport layer; until a request carries
-  // files, the server answers as if the user cancelled
-  async showOpenDialog(): Promise<{ canceled: boolean; filePaths: string[] }> {
-    return { canceled: true, filePaths: [] }
-  },
-  async showSaveDialog(): Promise<{ canceled: boolean; filePath: string }> {
-    return { canceled: true, filePath: '' }
-  },
+  // File dialogs are answered from the request's uploads and download folder (./dialog); a
+  // request that brings neither gets a cancel
+  showOpenDialog,
+  showSaveDialog,
   async showMessageBox(): Promise<{ response: number; checkboxChecked: boolean }> {
     return { response: 0, checkboxChecked: false }
   },

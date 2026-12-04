@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { invoke, onBroadcast } from '../electron-shim/hub'
+import { FileTransfer } from './file-transfer'
 import { DEFAULT_BODY_LIMIT, handleInvoke, sendJson } from './invoke'
 import { serveMedia } from './media'
 import { isHostAllowed, isSameOriginRequest } from './security'
@@ -12,6 +13,8 @@ import { serveStatic } from './static-files'
 //
 //   POST /api/invoke/:channel   ipcRenderer.invoke
 //   GET  /api/events?client=id  ipcRenderer.on (server-sent events)
+//   POST /api/upload            a file for an open dialog (see ./file-transfer)
+//   GET  /api/download/:token   a file a save dialog produced, once
 //   GET  /media?...             the nais-image:// protocol
 //   GET  /healthz               200 once the main process has opened the database
 //   GET  anything else          the built web client
@@ -23,17 +26,23 @@ export interface NaisHttpOptions {
   allowedHosts: string[] | null
   bodyLimit?: number
   keepAliveMs?: number
+  /** Folder for uploads and downloads (`${NAIS_DATA_DIR}/tmp`); null turns file dialogs off. */
+  tempDir?: string | null
+  /** Largest accepted upload in bytes. */
+  uploadLimit?: number
 }
 
 export interface NaisHttpServer {
   readonly server: Server
   readonly events: EventStreams
+  readonly files: FileTransfer | null
   listen(port: number, host: string): Promise<AddressInfo>
   /** Ends event streams, stops accepting requests and closes idle connections. */
   close(): Promise<void>
 }
 
 const INVOKE_PREFIX = '/api/invoke/'
+const DOWNLOAD_PREFIX = '/api/download/'
 
 function splitUrl(raw: string | undefined): { path: string; search: string } {
   const url = raw ?? '/'
@@ -65,6 +74,9 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
   const bodyLimit = options.bodyLimit ?? DEFAULT_BODY_LIMIT
   const events = new EventStreams(options.keepAliveMs)
   const stopBroadcasts = onBroadcast((channel, args) => events.broadcast(channel, args[0]))
+  const files = options.tempDir
+    ? new FileTransfer(options.tempDir, { uploadLimit: options.uploadLimit })
+    : null
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.setHeader('x-content-type-options', 'nosniff')
@@ -86,8 +98,46 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
       await handleInvoke(req, res, path.slice(INVOKE_PREFIX.length), {
         bodyLimit,
         senderFor: (clientId) =>
-          isValidClientId(clientId) ? events.senderFor(clientId) : undefined
+          isValidClientId(clientId) ? events.senderFor(clientId) : undefined,
+        files: files ?? undefined
       })
+      return
+    }
+
+    if (path === '/api/upload') {
+      if (method !== 'POST') {
+        req.resume()
+        return methodNotAllowed(res, 'POST')
+      }
+      if (!isSameOriginRequest(req)) {
+        req.resume()
+        sendJson(res, 403, { error: 'Origin not allowed' })
+        return
+      }
+      if (!files) {
+        req.resume()
+        sendJson(res, 503, { error: 'File uploads are not available' })
+        return
+      }
+      await files.handleUpload(req, res, search)
+      return
+    }
+
+    if (path.startsWith(DOWNLOAD_PREFIX)) {
+      // GET only: a HEAD would use up the one-time token without delivering the file
+      if (method !== 'GET') {
+        req.resume()
+        return methodNotAllowed(res, 'GET')
+      }
+      if (!isSameOriginRequest(req)) {
+        sendJson(res, 403, { error: 'Origin not allowed' })
+        return
+      }
+      if (!files) {
+        sendJson(res, 404, { error: 'Download not found or already used' })
+        return
+      }
+      await files.handleDownload(res, path.slice(DOWNLOAD_PREFIX.length))
       return
     }
 
@@ -128,6 +178,7 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
   return {
     server,
     events,
+    files,
     listen(port, host) {
       return new Promise((resolve, reject) => {
         const onError = (error: Error): void => reject(error)
@@ -141,6 +192,7 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
     close() {
       stopBroadcasts()
       events.closeAll()
+      files?.close()
       return new Promise((resolve) => {
         if (!server.listening) {
           resolve()
