@@ -80,9 +80,13 @@ const STEP_VIEWS: Record<
   tips: { icon: Sparkles, title: 'ui.onboardingTipsTitle', View: TipsStep }
 }
 
-/** 브라우저판은 저장 위치가 다운로드 폴더로 정해져 있어 저장 단계를 뺀다 */
+/**
+ * 브라우저판은 저장 위치가 다운로드 폴더로, 서버판은 서버 볼륨으로 정해져 있어 저장 단계를 뺀다
+ */
 function stepsForRuntime(): readonly Step[] {
-  return window.nais.runtime === 'browser' ? STEPS.filter((s) => s !== 'storage') : STEPS
+  return window.nais.runtime === 'browser' || window.nais.runtime === 'server'
+    ? STEPS.filter((s) => s !== 'storage')
+    : STEPS
 }
 
 /**
