@@ -16,6 +16,8 @@
     "start": "electron-vite preview",
     "dev": "electron-vite dev --watch",
     "dev:web": "vite --config vite.web.config.ts --open",
+    "build:server": "vite build --config vite.server.config.ts",
+    "server:selfcheck": "pnpm run build:server && node scripts/run-server.mjs --selfcheck",
     "build": "pnpm run typecheck && electron-vite build",
     "postinstall": "install-electron && electron-builder install-app-deps",
     "build:unpack": "pnpm run build && electron-builder --dir",
