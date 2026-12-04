@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { invoke, onBroadcast } from '../electron-shim/hub'
 import { DEFAULT_BODY_LIMIT, handleInvoke, sendJson } from './invoke'
 import { serveMedia } from './media'
 import { isHostAllowed, isSameOriginRequest } from './security'
-import { EventStreams, isValidClientId } from './sse'
+import { EventStreams, eventFrame, isValidClientId } from './sse'
 import { serveStatic } from './static-files'
 
 // HTTP transport for the server: the browser client's window.nais talks to the main process
@@ -15,6 +16,15 @@ import { serveStatic } from './static-files'
 //   GET  /media?...             the nais-image:// protocol
 //   GET  /healthz               200 once the main process has opened the database
 //   GET  anything else          the built web client
+//
+// Every event stream starts with `nais:hello` { bootId }, and `nais:restarting` { bootId } is sent
+// to all streams before a restart (announceRestart). /healthz reports the same bootId, so a client
+// can tell a restarted server from the one it was talking to (server-client/server-lifecycle.ts).
+
+/** First event on every stream: which server process this is. */
+export const HELLO_EVENT = 'nais:hello'
+/** Sent to every stream when the process is about to exit for a restart. */
+export const RESTARTING_EVENT = 'nais:restarting'
 
 export interface NaisHttpOptions {
   /** Built web client directory; null serves no static files. */
@@ -23,12 +33,17 @@ export interface NaisHttpOptions {
   allowedHosts: string[] | null
   bodyLimit?: number
   keepAliveMs?: number
+  /** Identifies this server process to clients (a random id when absent). */
+  bootId?: string
 }
 
 export interface NaisHttpServer {
   readonly server: Server
   readonly events: EventStreams
+  readonly bootId: string
   listen(port: number, host: string): Promise<AddressInfo>
+  /** Tells every open stream that this process is about to exit and start again. */
+  announceRestart(): void
   /** Ends event streams, stops accepting requests and closes idle connections. */
   close(): Promise<void>
 }
@@ -48,21 +63,26 @@ function methodNotAllowed(res: ServerResponse, allow: string): void {
   sendJson(res, 405, { error: 'Method not allowed' })
 }
 
-async function healthz(res: ServerResponse): Promise<void> {
+async function healthz(res: ServerResponse, bootId: string): Promise<void> {
   try {
     const status = (await invoke('db:status', [])) as { version?: unknown } | undefined
     if (typeof status?.version === 'number' && status.version > 0) {
-      sendJson(res, 200, { ok: true, dbVersion: status.version })
+      sendJson(res, 200, { ok: true, dbVersion: status.version, bootId })
       return
     }
-    sendJson(res, 503, { ok: false, error: 'database is not open' })
+    sendJson(res, 503, { ok: false, error: 'database is not open', bootId })
   } catch (error) {
-    sendJson(res, 503, { ok: false, error: error instanceof Error ? error.message : String(error) })
+    sendJson(res, 503, {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+      bootId
+    })
   }
 }
 
 export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
   const bodyLimit = options.bodyLimit ?? DEFAULT_BODY_LIMIT
+  const bootId = options.bootId ?? randomUUID()
   const events = new EventStreams(options.keepAliveMs)
   const stopBroadcasts = onBroadcast((channel, args) => events.broadcast(channel, args[0]))
 
@@ -102,7 +122,12 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
         return
       }
       const client = new URLSearchParams(search).get('client')
-      events.open(req, res, isValidClientId(client) ? client : null)
+      events.open(
+        req,
+        res,
+        isValidClientId(client) ? client : null,
+        eventFrame(HELLO_EVENT, { bootId })
+      )
       return
     }
     if (path === '/api' || path.startsWith('/api/')) {
@@ -110,7 +135,7 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
       return
     }
     if (path === '/media') return serveMedia(req, res, search)
-    if (path === '/healthz') return healthz(res)
+    if (path === '/healthz') return healthz(res, bootId)
 
     // The page itself must not be framed by another site
     res.setHeader('x-frame-options', 'DENY')
@@ -128,6 +153,10 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
   return {
     server,
     events,
+    bootId,
+    announceRestart() {
+      events.broadcast(RESTARTING_EVENT, { bootId })
+    },
     listen(port, host) {
       return new Promise((resolve, reject) => {
         const onError = (error: Error): void => reject(error)

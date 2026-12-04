@@ -29,20 +29,28 @@ async function startHttp(): Promise<void> {
   }
 }
 
-/** Stops HTTP first (ends event streams, waits briefly for requests in flight), then quits. */
-function shutdown(): void {
+/**
+ * Ends event streams, stops accepting requests and waits briefly for the ones in flight. Before a
+ * restart the clients are told first, so they wait for the new process instead of retrying blind.
+ */
+async function stopHttp(restarting: boolean): Promise<void> {
   const server = http
   http = undefined
-  if (!server) {
-    app.quit()
-    return
-  }
+  if (!server) return
+  if (restarting) server.announceRestart()
   const timeout = new Promise<void>((resolve) => setTimeout(resolve, 3000).unref())
-  void Promise.race([server.close(), timeout]).finally(() => {
-    server.server.closeAllConnections()
-    app.quit()
-  })
+  await Promise.race([server.close(), timeout])
+  server.server.closeAllConnections()
 }
+
+/** Stops HTTP first, then quits (before-quit/will-quit/quit: the main process closes the DB). */
+function shutdown(): void {
+  void stopHttp(false).finally(() => app.quit())
+}
+
+// app.exit() skips the quit events (the restart after a backup restore uses it; the DB is
+// already closed there), so HTTP is stopped from the exit hook as well
+app.onExit(({ relaunch }) => stopHttp(relaunch))
 
 // Container stop (SIGTERM) and Ctrl+C go through the normal quit path so the database is closed
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

@@ -79,6 +79,8 @@ class ServerApp extends EventEmitter {
   private quitting = false
   private relaunchRequested = false
   private fatalErrorShown = false
+  private exiting = false
+  private readonly exitHooks = new Set<ExitHook>()
 
   constructor() {
     super()
@@ -188,14 +190,75 @@ class ServerApp extends EventEmitter {
     })
   }
 
-  /** Exits immediately without quit events, like Electron's app.exit(). */
+  /**
+   * Server-only: work that must finish before the process exits — the HTTP transport answers the
+   * requests in flight and ends the event streams (telling clients when a restart follows).
+   * Electron's exit() has nothing like it because closing the window does that job there.
+   */
+  onExit(hook: ExitHook): () => void {
+    this.exitHooks.add(hook)
+    return () => {
+      this.exitHooks.delete(hook)
+    }
+  }
+
+  /** Whether relaunch() was called; the process exits with 0 and the supervisor restarts it. */
+  isRelaunchRequested(): boolean {
+    return this.relaunchRequested
+  }
+
+  /**
+   * Exits without quit events, like Electron's app.exit(), after the exit hooks (bounded by
+   * EXIT_HOOK_TIMEOUT_MS). Later calls while exiting are ignored, so the first code wins.
+   */
   exit(code = 0): void {
+    if (this.exiting) return
+    this.exiting = true
     if (this.keepAlive) clearInterval(this.keepAlive)
-    if (this.relaunchRequested) {
+    const relaunch = this.relaunchRequested
+    if (relaunch) {
       console.info('NAIS3 server: restart requested; exiting so the supervisor can start it again')
     }
-    process.exit(code)
+    const hooks = [...this.exitHooks].map((hook) =>
+      Promise.resolve()
+        .then(() => hook({ code, relaunch }))
+        .catch((error: unknown) => console.error('NAIS3 server: exit hook failed:', error))
+    )
+    const timeout = new Promise<void>((resolveTimeout) =>
+      setTimeout(resolveTimeout, EXIT_HOOK_TIMEOUT_MS).unref()
+    )
+    void Promise.race([Promise.all(hooks), timeout]).then(() => finishExit(code, relaunch))
   }
+}
+
+export interface ExitInfo {
+  code: number
+  /** relaunch() was called first: a supervisor is expected to start the server again */
+  relaunch: boolean
+}
+
+export type ExitHook = (info: ExitInfo) => void | Promise<void>
+
+/** Longest wait for exit hooks; a stuck client connection must not keep a restart from happening. */
+const EXIT_HOOK_TIMEOUT_MS = 5000
+
+/**
+ * A parent that started the server with an IPC channel (scripts/run-server.mjs) is told that the
+ * exit is a restart, so it can start the server again as a container's restart policy does.
+ */
+function finishExit(code: number, relaunch: boolean): void {
+  if (relaunch && typeof process.send === 'function' && process.connected) {
+    let done = false
+    const exitNow = (): void => {
+      if (done) return
+      done = true
+      process.exit(code)
+    }
+    setTimeout(exitNow, 1000).unref()
+    process.send({ type: 'nais:relaunch' }, undefined, {}, exitNow)
+    return
+  }
+  process.exit(code)
 }
 
 export const app = new ServerApp()

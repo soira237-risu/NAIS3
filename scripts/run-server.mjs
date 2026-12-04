@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -14,6 +14,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 //
 // --preload <module> loads a module into the server process before the bundle (`--import`),
 // e.g. the fake NovelAI that tests use: --preload tests/support/fake-nai.mjs
+//
+// A restart the app asks for (app.relaunch(), e.g. after restoring a backup) ends the server
+// process with exit code 0 after it tells this script over the IPC channel; the server is then
+// started again, as a container's restart policy does. Any other exit ends this script with the
+// server's exit code. Ctrl+C reaches the server too and it shuts down normally.
 const require = createRequire(import.meta.url)
 const electron = require('electron')
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -40,10 +45,38 @@ if (!env.NAIS_DATA_DIR) {
   console.log(`NAIS_DATA_DIR=${env.NAIS_DATA_DIR}`)
 }
 
-const result = spawnSync(electron, [...runtimeArgs, 'out/server/index.js', ...args], {
-  cwd: root,
-  env,
-  stdio: 'inherit'
-})
-if (result.error) console.error(result.error.message)
-process.exitCode = result.status ?? 1
+let current = null
+
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+function run() {
+  let relaunch = false
+  const child = spawn(electron, [...runtimeArgs, 'out/server/index.js', ...args], {
+    cwd: root,
+    env,
+    stdio: ['inherit', 'inherit', 'inherit', 'ipc']
+  })
+  current = child
+  child.on('message', (message) => {
+    if (message && message.type === 'nais:relaunch') relaunch = true
+  })
+  child.on('error', (error) => {
+    console.error(error.message)
+    process.exitCode = 1
+  })
+  child.on('exit', (code, signal) => {
+    if (relaunch && code === 0) {
+      console.log('run-server: the server asked for a restart; starting it again')
+      run()
+      return
+    }
+    process.exitCode = code ?? (signal ? 1 : 0)
+  })
+}
+
+// Ctrl+C reaches the server as well (same console), which then shuts down by itself — passing it
+// on would make it a second signal. SIGTERM sent to this script alone is passed on. Either way
+// this script stays until the server has exited.
+process.on('SIGINT', () => {})
+process.on('SIGTERM', () => current?.kill('SIGTERM'))
+
+run()
