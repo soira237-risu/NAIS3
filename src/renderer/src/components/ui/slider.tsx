@@ -12,7 +12,9 @@ export function Slider({
     <SliderPrimitive.Root
       className={cn(
         'relative flex w-full touch-none select-none items-center data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50',
-        className
+        className,
+        // 폰 폭: 손가락으로 잡을 수 있게 누르는 영역을 40px 높이로 (보이는 막대는 그대로)
+        'max-md:h-10'
       )}
       {...props}
     >
@@ -22,7 +24,7 @@ export function Slider({
       <SliderPrimitive.Thumb
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
-        className="block size-3.5 rounded-full border border-accent bg-paper shadow transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        className="block size-3.5 rounded-full max-md:size-5 border border-accent bg-paper shadow transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
       />
     </SliderPrimitive.Root>
   )

@@ -19,6 +19,7 @@ import {
 import { useEffect, useId, useRef, useState } from 'react'
 import type { MessageId } from '@shared/i18n'
 import { isTextEntry, isWebRuntime } from '../lib/compact'
+import { keepFocusedFieldVisible } from '../lib/compact-sheet'
 import { useT } from '../lib/i18n'
 import { bindMobileTabFollow, MOBILE_TABS, tabForKey, type MobileTab } from '../lib/mobile-tabs'
 import { cn } from '../lib/utils'
@@ -121,6 +122,7 @@ export function MobileShell(): React.JSX.Element {
   const baseId = useId()
   const keyboardOpen = useSoftKeyboardOpen()
   useEffect(bindMobileTabFollow, [])
+  useEffect(keepFocusedFieldVisible, [])
 
   const panel = (id: MobileTab, children: React.ReactNode): React.JSX.Element => (
     <section

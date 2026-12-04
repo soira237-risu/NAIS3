@@ -83,7 +83,7 @@ export function SceneCastDialog({ onClose }: { onClose: () => void }): React.JSX
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="flex h-[86vh] max-w-4xl flex-col p-0">
+      <DialogContent compactSheet className="flex h-[86vh] max-w-4xl flex-col p-0">
         <div className="shrink-0 border-b border-line px-5 py-3.5">
           <DialogTitle className="text-[15px]">{t('ui.manageCasts.5271e10')}</DialogTitle>
           <p className="mt-1 text-[12px] text-muted">

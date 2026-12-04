@@ -303,7 +303,9 @@ img {
 }
 
 /* 폰 폭에서 작은 버튼의 터치 영역을 최소 40×40px로 넓힌다 — 보이는 크기는 그대로 두고 투명한
-   ::after가 손가락을 받는다. 절대 위치 자식이 있는 버튼은 기준 상자가 바뀌지 않게 건드리지 않는다 */
+   ::after가 손가락을 받는다. 절대 위치 자식이 있는 버튼은 기준 상자가 바뀌지 않게 건드리지 않는다.
+   안에 다른 조작 요소를 품은 상자(dnd-kit 정렬 항목은 role=button인 감싸개다)에는 달지 않는다 —
+   ::after가 그 위를 덮어 안쪽 버튼·스위치·입력칸이 눌리지 않게 된다 */
 @media (width < 48rem) {
   :is(button, [role='button']):not(.absolute, .fixed, .sticky, :has(.absolute, .fixed)) {
     position: relative;
@@ -314,6 +316,18 @@ img {
       .fixed,
       .sticky,
       :not(:has(.absolute, .fixed))
+    ):not(
+      :has(
+        button,
+        a[href],
+        input,
+        textarea,
+        select,
+        [role='button'],
+        [role='switch'],
+        [role='checkbox'],
+        [contenteditable='true']
+      )
     )::after {
     content: '';
     position: absolute;

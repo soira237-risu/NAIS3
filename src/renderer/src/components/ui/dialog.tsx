@@ -1,6 +1,7 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
 import type { ComponentProps } from 'react'
+import { useCompactLayout, useVisualViewportHeight } from '../../lib/compact'
 import { cn } from '../../lib/utils'
 import { hasActiveSelectPopup } from './select'
 
@@ -26,11 +27,32 @@ function isNestedPopupInteraction(target: HTMLElement | null): boolean {
   )
 }
 
+/**
+ * 폰 폭(compact)에서 화면을 꽉 채우는 시트로 바꾸는 클래스. 가운데 정렬용 translate를 없애야 닫기 버튼의
+ * fixed가 화면 기준이 된다(translate도 fixed 자식의 기준 상자를 만든다). 위쪽은 닫기 버튼 줄만큼 비운다.
+ * compact일 때만 붙으므로 넓은 화면의 배치는 그대로다
+ */
+export const COMPACT_SHEET_CLASS =
+  'max-md:left-0 max-md:top-0 max-md:translate-none max-md:h-dvh max-md:max-h-none max-md:w-full max-md:max-w-none max-md:rounded-none max-md:border-0 max-md:overflow-y-auto max-md:overscroll-contain max-md:pt-[calc(env(safe-area-inset-top)+3.25rem)] max-md:pb-[env(safe-area-inset-bottom)]'
+
+/** 시트의 닫기 버튼 — 내용이 스크롤돼도 오른쪽 위에 남고, 손가락 크기(40px)다 */
+const COMPACT_SHEET_CLOSE_CLASS =
+  'max-md:fixed max-md:right-[calc(env(safe-area-inset-right)+0.5rem)] max-md:top-[calc(env(safe-area-inset-top)+0.5rem)] max-md:size-10 max-md:rounded-full max-md:bg-surface-2'
+
 export function DialogContent({
   className,
   children,
+  compactSheet = false,
+  style,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content>) {
+}: ComponentProps<typeof DialogPrimitive.Content> & {
+  /** 폰 폭에서 전체 화면 시트로 연다 (내용이 많은 대화상자) */
+  compactSheet?: boolean
+}) {
+  const compact = useCompactLayout()
+  const sheet = compactSheet && compact
+  // 가상 키보드가 올라오면 보이는 영역에 맞춰 줄인다 — 입력칸이 키보드 뒤로 숨지 않게
+  const sheetHeight = useVisualViewportHeight(sheet)
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
@@ -39,8 +61,11 @@ export function DialogContent({
           'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-[460px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-line bg-surface text-ink shadow-2xl outline-none',
           // 폰 폭: 높이가 정해지지 않은 대화상자도 화면 안에 두고 안에서 스크롤한다
           'max-md:max-h-[calc(100dvh-2rem)] max-md:overflow-y-auto',
-          className
+          className,
+          sheet && COMPACT_SHEET_CLASS
         )}
+        style={sheet && sheetHeight !== null ? { ...style, height: sheetHeight } : style}
+        data-compact-sheet={sheet ? '' : undefined}
         {...props}
         // Let nested popups such as Select close themselves before the dialog
         // sees the same outside interaction as a dismiss request.
@@ -72,7 +97,10 @@ export function DialogContent({
         {children}
         <DialogPrimitive.Close
           aria-label="Close"
-          className="absolute right-2.5 top-2.5 z-10 grid size-7 place-items-center rounded-md bg-surface/90 text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+          className={cn(
+            'absolute right-2.5 top-2.5 z-10 grid size-7 place-items-center rounded-md bg-surface/90 text-muted transition-colors hover:bg-surface-2 hover:text-ink',
+            sheet && COMPACT_SHEET_CLOSE_CLASS
+          )}
         >
           <X size={16} />
         </DialogPrimitive.Close>
