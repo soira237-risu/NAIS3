@@ -60,6 +60,9 @@ services:
       # Encrypts the stored NovelAI tokens. Empty stores them as base64 plaintext.
       NAIS_SECRET_KEY: ${NAIS_SECRET_KEY:-}
       NAIS_LOCALE: ${NAIS_LOCALE:-ko}
+      # Largest file (MB) a browser may upload for an import. A backup is read into memory when
+      # it is restored, so keep this well under mem_limit.
+      NAIS_UPLOAD_LIMIT_MB: ${NAIS_UPLOAD_LIMIT_MB:-512}
       # V8 heap limit (MB). Keep it about half of mem_limit: sharp/libvips image buffers and the
       # tokenizer workers live outside this heap.
       NODE_OPTIONS: ${NODE_OPTIONS:---max-old-space-size=384}
