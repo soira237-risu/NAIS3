@@ -40,6 +40,9 @@ jobs:
       - run: pnpm run typecheck
       # Vitest, then the SQLite integration suite in Electron's Node mode
       - run: pnpm test
+      # The generation flow over HTTP against the built server bundle, with a fake NovelAI
+      # preloaded into the server process (tests/support/fake-nai.mjs). Nothing reaches NovelAI.
+      - run: pnpm run test:server
 
   image:
     name: Image (Node ${{ matrix.node }})
