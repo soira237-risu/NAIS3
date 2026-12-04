@@ -9,7 +9,8 @@
 # NODE_VERSION is the Node major the server runs on (runtime stage). BUILD_NODE_VERSION only runs
 # pnpm and Vite, which need Node >= 22.13 (pnpm 11). Nothing is compiled: better-sqlite3 13 ships
 # N-API binaries and sharp's libvips comes as the @img/sharp-linux-x64 prebuilt package, so a
-# lower or higher runtime Node needs no rebuild. better-sqlite3 13 declares Node >= 22.
+# higher runtime Node needs no rebuild. Node 22 is the lowest that works: better-sqlite3 13
+# declares Node >= 22, and its binary crashes on load under Node 20.
 #
 # Runs as any uid/gid (compose sets user: "1026:100") with a read-only root filesystem: the
 # server writes only to NAIS_DATA_DIR (/data) and the image needs nothing else but /tmp.

@@ -53,7 +53,9 @@ jobs:
       fail-fast: false
       matrix:
         # 22 is the image that gets published. 24 checks that NODE_VERSION can move up.
-        node: ['22', '20', '24']
+        # Node 20 cannot run this lockfile: better-sqlite3 13 requires Node >= 22 and its
+        # binary crashes (SIGSEGV) on load under Node 20.
+        node: ['22', '24']
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/nais3
       PUBLISH: ${{ github.ref == 'refs/heads/web' && matrix.node == '22' }}
