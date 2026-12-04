@@ -1,0 +1,3 @@
+# Files in this folder are copied to a Linux NAS as they are. Keep LF line endings in every
+# checkout (a CRLF nas-deploy.sh fails with "/usr/bin/env: 'bash\r'").
+* text=auto eol=lf
