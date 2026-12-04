@@ -1,4 +1,5 @@
 import type { NaiTokenStoreLockReason } from '@shared/types'
+import { isServerRuntime } from '../lib/compact'
 import { useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
 import { askConfirm } from '../stores/dialog-store'
@@ -25,11 +26,18 @@ export function NaiTokenStoreLockNotice({
 }): React.JSX.Element {
   const t = useT()
 
+  // 서버에서는 OS 키체인 대신 NAIS_SECRET_KEY가 토큰을 연다
+  const server = isServerRuntime()
+
   async function clearLockedTokens(): Promise<void> {
+    const confirm = server
+      ? t('ui.serverClearLockedNaiTokensConfirm')
+      : t('ui.clearLockedNaiTokensConfirm')
+    const plaintextWarning = server
+      ? t('ui.serverTokenPlaintextStorageWarning')
+      : t('ui.naiTokenPlaintextStorageWarning')
     const ok = await askConfirm(t('ui.clearLockedNaiTokens'), {
-      message: plaintextStorage
-        ? `${t('ui.clearLockedNaiTokensConfirm')}\n\n${t('ui.naiTokenPlaintextStorageWarning')}`
-        : t('ui.clearLockedNaiTokensConfirm'),
+      message: plaintextStorage ? `${confirm}\n\n${plaintextWarning}` : confirm,
       confirmLabel: t('ui.delete'),
       danger: true
     })
@@ -48,7 +56,11 @@ export function NaiTokenStoreLockNotice({
       )}
     >
       <p className="min-w-0 flex-1">
-        {reason === 'corrupt' ? t('ui.naiTokenStoreCorrupt') : t('ui.naiTokenStoreLocked')}
+        {reason === 'corrupt'
+          ? t('ui.naiTokenStoreCorrupt')
+          : server
+            ? t('ui.serverTokenStoreLocked')
+            : t('ui.naiTokenStoreLocked')}
       </p>
       <Button size="sm" variant="ghost" onClick={() => void clearLockedTokens()}>
         {t('ui.clearLockedNaiTokens')}

@@ -32,6 +32,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Scene, SceneCast } from '@shared/types'
 import { RESOLUTIONS, imageUrl, thumbnailFallback } from '../lib/constants'
+import { hasDesktopShell } from '../lib/compact'
 import { useT } from '../lib/i18n'
 import { useGenerationStore } from '../stores/generation-store'
 import { loadCasts, useScenesStore } from '../stores/scenes-store'
@@ -968,11 +969,13 @@ const SceneCard = memo(function SceneCard({
                   label={t('ui.duplicate')}
                   onClick={() => void duplicate(scene.id)}
                 />
-                <MenuItem
-                  icon={<FolderOpen size={13} />}
-                  label={t('ui.openFolder')}
-                  onClick={() => void openFolder()}
-                />
+                {hasDesktopShell() && (
+                  <MenuItem
+                    icon={<FolderOpen size={13} />}
+                    label={t('ui.openFolder')}
+                    onClick={() => void openFolder()}
+                  />
+                )}
                 <MenuItem
                   icon={<Trash2 size={13} />}
                   label={t('ui.delete')}
@@ -1051,9 +1054,12 @@ const SceneCard = memo(function SceneCard({
         <ContextMenuItem onSelect={() => void duplicate(scene.id)}>
           <Copy size={13} /> {t('ui.duplicate')}
         </ContextMenuItem>
-        <ContextMenuItem onSelect={() => void openFolder()}>
-          <FolderOpen size={13} className="text-hue-amber" /> {t('ui.openFolder')}
-        </ContextMenuItem>
+        {/* 폴더 열기는 Electron 창에서만 된다 */}
+        {hasDesktopShell() && (
+          <ContextMenuItem onSelect={() => void openFolder()}>
+            <FolderOpen size={13} className="text-hue-amber" /> {t('ui.openFolder')}
+          </ContextMenuItem>
+        )}
         <ContextMenuSeparator />
         <ContextMenuItem danger onSelect={() => void removeScene()}>
           <Trash2 size={13} /> {t('ui.delete')}

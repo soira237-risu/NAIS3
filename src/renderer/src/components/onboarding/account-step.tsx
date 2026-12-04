@@ -1,6 +1,7 @@
 import { ExternalLink, KeyRound } from 'lucide-react'
 import { useCallback, useEffect, useId, useState } from 'react'
 import type { IpcInvokeMap, NaiTokenStoreLockReason } from '@shared/types'
+import { isServerRuntime } from '../../lib/compact'
 import { useT } from '../../lib/i18n'
 import { cn } from '../../lib/utils'
 import { useGenerationStore } from '../../stores/generation-store'
@@ -167,10 +168,14 @@ export function AccountStep({ done, onDone }: StepProps): React.JSX.Element {
       )}
       {plaintextStorage && !lockReason && (
         <p className="mt-2 text-[13px] text-danger-ink">
-          {t('ui.naiTokenPlaintextStorageWarning')}
+          {isServerRuntime()
+            ? t('ui.serverTokenPlaintextStorageWarning')
+            : t('ui.naiTokenPlaintextStorageWarning')}
         </p>
       )}
-      <p className={FOOT_NOTE}>{t('ui.onboardingTokenPrivacy')}</p>
+      <p className={FOOT_NOTE}>
+        {isServerRuntime() ? t('ui.serverOnboardingTokenPrivacy') : t('ui.onboardingTokenPrivacy')}
+      </p>
     </div>
   )
 }

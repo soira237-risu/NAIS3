@@ -2,6 +2,7 @@ import { Globe, Image, LayoutGrid, Library, Wand2, type LucideIcon } from 'lucid
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MessageId } from '@shared/i18n'
 import { cn } from '../lib/utils'
+import { hasDesktopShell } from '../lib/compact'
 import { useT } from '../lib/i18n'
 import { useLayoutStore, type CenterMode } from '../stores/layout-store'
 
@@ -59,7 +60,12 @@ export const PageNav = memo(function PageNav(): React.JSX.Element {
   const t = useT()
   const centerMode = useLayoutStore((s) => s.centerMode)
   const hiddenPages = useLayoutStore((s) => s.hiddenPages)
-  const visible = PAGES.filter((p) => p.id === 'main' || !hiddenPages.includes(p.id))
+  // 웹 탭(<webview>)은 Electron 창에서만 열 수 있다
+  const visible = PAGES.filter(
+    (p) =>
+      p.id === 'main' ||
+      (!hiddenPages.includes(p.id) && (p.id !== 'websearch' || hasDesktopShell()))
+  )
 
   // 클릭 직후 ~ 실제 전환 전까지 pill이 먼저 가 있을 탭. 스토어가 바뀌면(우리 전환이든 단축키든) 버린다
   const [pending, setPending] = useState<{ id: Page; from: Page } | null>(null)

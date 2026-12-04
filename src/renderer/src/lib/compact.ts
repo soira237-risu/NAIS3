@@ -39,6 +39,19 @@ export function isWebRuntime(): boolean {
 }
 
 /**
+ * 파일 탐색기 열기·저장 폴더 선택·웹 탭(<webview>)·자동 업데이트처럼 Electron 창에서만 되는 기능을
+ * 보여 줄지. 브라우저·서버 실행에서는 메인 프로세스가 열 창이 없어 눌러도 아무 일이 없으므로 숨긴다.
+ */
+export function hasDesktopShell(): boolean {
+  return !isWebRuntime()
+}
+
+/** NAIS3 서버에 붙은 웹 클라이언트인지 — 토큰 저장 방식처럼 서버에서만 사실이 다른 안내에 쓴다 */
+export function isServerRuntime(): boolean {
+  return typeof window !== 'undefined' && window.nais?.runtime === 'server'
+}
+
+/**
  * 보이는 영역의 높이(px). iOS Safari는 가상 키보드가 올라와도 레이아웃 높이(100dvh)를 줄이지 않고
  * 보이는 영역만 줄여, 하단에 고정한 입력창·생성 버튼이 키보드 뒤로 숨는다. 그 높이에 앱을 맞추려고 쓴다.
  * 두 손가락 확대는 보이는 영역을 줄이지만 레이아웃은 그대로여야 하므로 배율(scale)을 곱해 되돌린다.

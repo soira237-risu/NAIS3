@@ -12,6 +12,7 @@ import {
   Wand2
 } from 'lucide-react'
 import { toast } from '../stores/toast-store'
+import { hasDesktopShell } from '../lib/compact'
 import { useT } from '../lib/i18n'
 import { openInDirector } from '../stores/director-store'
 import { setI2iSource, useGenerationStore } from '../stores/generation-store'
@@ -79,11 +80,14 @@ export function ImageContextMenu({
         <ContextMenuItem onSelect={() => void window.nais.invoke('images:saveAs', { filePath })}>
           <Download size={13} className="text-hue-emerald" /> {t('ui.saveAs')}
         </ContextMenuItem>
-        <ContextMenuItem
-          onSelect={() => void window.nais.invoke('images:showInFolder', { filePath })}
-        >
-          <FolderOpen size={13} className="text-hue-amber" /> {t('ui.showInFileExplorer')}
-        </ContextMenuItem>
+        {/* 파일 탐색기는 Electron 창에서만 열 수 있다 */}
+        {hasDesktopShell() && (
+          <ContextMenuItem
+            onSelect={() => void window.nais.invoke('images:showInFolder', { filePath })}
+          >
+            <FolderOpen size={13} className="text-hue-amber" /> {t('ui.showInFileExplorer')}
+          </ContextMenuItem>
+        )}
         <ContextMenuSeparator />
         {!hideLibraryAdd && (
           <ContextMenuItem onSelect={() => void addToLibrary([filePath])}>
