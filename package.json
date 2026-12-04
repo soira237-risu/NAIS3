@@ -30,6 +30,7 @@
     "build:linux": "pnpm run build && electron-builder --linux",
     "test": "vitest run && pnpm run test:db",
     "test:db": "node scripts/run-db-tests.mjs",
+    "test:server": "pnpm run build:server && vitest run --config vitest.server.config.ts",
     "i18n:check": "vitest run tests/i18n.test.ts tests/i18n-source.test.ts tests/i18n-renderer.test.ts",
     "test:watch": "vitest"
   },
