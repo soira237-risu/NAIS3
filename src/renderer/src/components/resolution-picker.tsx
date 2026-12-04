@@ -81,7 +81,10 @@ export function ResolutionPicker({
           <ChevronDown size={14} className="shrink-0 text-muted" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-1">
+      <PopoverContent
+        align="start"
+        className="w-[var(--radix-popover-trigger-width)] p-1 max-md:min-w-64"
+      >
         <div className="max-h-72 overflow-y-auto">
           {RESOLUTIONS.map((r) => (
             <button
@@ -137,7 +140,7 @@ export function ResolutionPicker({
             }}
             placeholder={t('ui.width')}
             inputMode="numeric"
-            className="h-7 w-0 flex-1 rounded border border-line bg-paper px-1.5 text-center text-[12px] outline-none focus:border-accent/50"
+            className="h-7 w-0 flex-1 rounded border border-line bg-paper px-1.5 text-center text-[12px] outline-none focus:border-accent/50 max-md:h-10"
           />
           <span className="text-[11px] text-faint">×</span>
           <input
@@ -149,7 +152,7 @@ export function ResolutionPicker({
             placeholder={t('ui.height')}
             inputMode="numeric"
             onKeyDown={(e) => e.key === 'Enter' && doAdd()}
-            className="h-7 w-0 flex-1 rounded border border-line bg-paper px-1.5 text-center text-[12px] outline-none focus:border-accent/50"
+            className="h-7 w-0 flex-1 rounded border border-line bg-paper px-1.5 text-center text-[12px] outline-none focus:border-accent/50 max-md:h-10"
           />
           <button
             title={
@@ -158,7 +161,7 @@ export function ResolutionPicker({
                 : t('ui.add')
             }
             onClick={doAdd}
-            className="grid size-7 shrink-0 place-items-center rounded bg-accent text-on-accent hover:bg-accent-hover"
+            className="grid size-7 shrink-0 place-items-center rounded bg-accent text-on-accent hover:bg-accent-hover max-md:size-10"
           >
             <Plus size={14} />
           </button>

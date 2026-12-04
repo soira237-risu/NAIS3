@@ -31,6 +31,7 @@ import { HistoryPanel } from './history-panel'
 import { LibraryMode } from './library-mode'
 import { PreviewPane } from './preview-pane'
 import { PromptPanel } from './prompt-panel'
+import { SceneGenerateBar } from './scene-generate-bar'
 import { SceneMode } from './scene-mode'
 
 const TABS: Record<MobileTab, { label: MessageId; icon: LucideIcon }> = {
@@ -305,12 +306,16 @@ function MenuRow({
   )
 }
 
+/** 폰 폭에 맞춘 화면 — 안내 없이 화면 폭 그대로 그린다 */
+const PHONE_READY_MODES: readonly CenterMode[] = ['scene']
+
 /**
- * 더보기에서 연 화면. 씬·디렉터·라이브러리 내부는 넓은 화면 기준이라 폰 폭에 맞추지 않았다 —
- * 가로로 넘치는 부분은 이 상자 안에서만 스크롤되게 해 페이지 전체가 옆으로 밀리지 않게 하고 안내를 붙인다
+ * 더보기에서 연 화면. 폰 폭에 맞춘 화면(PHONE_READY_MODES)은 그대로 그리고, 아직 넓은 화면 기준인 화면은
+ * 가로로 넘치는 부분을 이 상자 안에서만 스크롤되게 해 페이지 전체가 옆으로 밀리지 않게 하고 안내를 붙인다
  */
 function ModeScreen({ mode }: { mode: CenterMode }): React.JSX.Element {
   const t = useT()
+  const fits = PHONE_READY_MODES.includes(mode)
   const setCenterMode = useLayoutStore((s) => s.setCenterMode)
   const backRef = useRef<HTMLButtonElement>(null)
   const label = MODES.find((m) => m.id === mode)?.label
@@ -334,14 +339,21 @@ function ModeScreen({ mode }: { mode: CenterMode }): React.JSX.Element {
         </button>
         {label && <h2 className="truncate text-[14px] font-semibold text-ink">{t(label)}</h2>}
       </div>
-      <p
-        role="note"
-        className="shrink-0 rounded-lg border border-line bg-surface px-3 py-2 text-[12px] leading-snug text-muted"
-      >
-        {t(mode === 'websearch' ? 'ui.mobileWebUnavailable' : 'ui.mobileWideScreenNotice')}
-      </p>
+      {!fits && (
+        <p
+          role="note"
+          className="shrink-0 rounded-lg border border-line bg-surface px-3 py-2 text-[12px] leading-snug text-muted"
+        >
+          {t(mode === 'websearch' ? 'ui.mobileWebUnavailable' : 'ui.mobileWideScreenNotice')}
+        </p>
+      )}
       {mode !== 'websearch' && (
-        <div className="relative flex min-h-0 min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
+        <div
+          className={cn(
+            'relative flex min-h-0 min-w-0 flex-1',
+            fits ? 'overflow-hidden' : 'overflow-x-auto overflow-y-hidden'
+          )}
+        >
           {mode === 'scene' ? (
             <SceneMode />
           ) : mode === 'director' ? (
@@ -351,6 +363,8 @@ function ModeScreen({ mode }: { mode: CenterMode }): React.JSX.Element {
           ) : null}
         </div>
       )}
+      {/* 예약한 씬을 이 화면에서 바로 생성 (넓은 화면의 프롬프트 패널 생성 버튼과 같은 동작) */}
+      {mode === 'scene' && <SceneGenerateBar />}
     </div>
   )
 }
