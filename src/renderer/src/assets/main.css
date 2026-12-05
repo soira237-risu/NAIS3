@@ -349,4 +349,18 @@ html[data-runtime] {
     height: max(100%, 40px);
     transform: translate(-50%, -50%);
   }
+
+  /* 가상 키보드가 올라와 있는 동안(lib/soft-keyboard가 <html data-soft-keyboard>를 단다) 프롬프트 탭은
+     글을 쓰는 칸 하나와 생성 줄만 남긴다 — 프리셋·다른 칸·도구 줄까지 남은 높이를 나눠 가지면 쓰는 칸이
+     서너 줄로 줄어든다. 키보드를 내리면 원래대로 돌아온다. 프롬프트 칸 밖(배치 수, 스텝)에 쓰는
+     동안은 접지 않는다 */
+  html[data-soft-keyboard]
+    [data-prompt-panel]:has([data-prompt-field]:focus-within)
+    :is([data-keyboard-fold], [data-prompt-field]:not(:focus-within)) {
+    display: none;
+  }
+  /* 칸 사이 비율(flex-grow 합이 1 미만이면 남는 높이를 다 채우지 않는다)을 버리고 전부 차지한다 */
+  html[data-soft-keyboard] [data-prompt-panel] [data-prompt-field]:focus-within {
+    flex-grow: 1 !important;
+  }
 }

@@ -273,7 +273,10 @@ export function PromptPanel(): React.JSX.Element {
 
   return (
     // 폰 폭: 오버레이가 프롬프트 탭 전체를 덮는 시트가 되도록 aside·프롬프트 영역을 기준 상자에서 뺀다
-    <aside className="relative flex h-full w-full flex-col gap-3 rounded-xl border border-line bg-surface p-3 max-md:static">
+    <aside
+      data-prompt-panel
+      className="relative flex h-full w-full flex-col gap-3 rounded-xl border border-line bg-surface p-3 max-md:static"
+    >
       {/* 상단 여백을 창 드래그 영역으로 (프롬프트 영역 위) */}
       <div className="drag absolute inset-x-0 top-0 h-3" />
       {/* 오버레이는 프롬프트 영역만 덮는다 — 하단 버튼들은 항상 접근 가능 (NAIS2 2.0.7 교훈)
@@ -315,15 +318,21 @@ export function PromptPanel(): React.JSX.Element {
               animate={{ height: SOURCE_BANNER_HEIGHT, opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              data-keyboard-fold
               className="shrink-0 overflow-hidden"
             >
               <SourceBanner />
             </motion.div>
           )}
         </AnimatePresence>
-        {/* 프롬프트 프리셋 — 포지티브 프롬프트 위 */}
-        <PromptPresetBar />
+        {/* 프롬프트 프리셋 — 포지티브 프롬프트 위.
+            data-keyboard-fold·data-prompt-field: 폰에서 가상 키보드가 올라와 있는 동안 글을 쓰는 칸만
+            남기고 나머지를 접는다 (assets/main.css) */}
+        <div data-keyboard-fold className="contents">
+          <PromptPresetBar />
+        </div>
         <div
+          data-prompt-field
           className={'flex min-h-0 flex-col gap-1 ' + (posCollapsed ? 'flex-none' : 'min-h-9')}
           style={
             bothOpen
@@ -371,6 +380,7 @@ export function PromptPanel(): React.JSX.Element {
           </div>
         )}
         <div
+          data-prompt-field
           className={'flex min-h-0 flex-col gap-1 ' + (negCollapsed ? 'flex-none' : 'min-h-9')}
           style={
             bothOpen
@@ -407,7 +417,7 @@ export function PromptPanel(): React.JSX.Element {
       </div>
 
       {/* 도구 행: 캐릭터 / 조각 / 바이브 / 레퍼런스 */}
-      <div className="grid grid-cols-4 gap-1.5">
+      <div data-keyboard-fold className="grid grid-cols-4 gap-1.5">
         <ToolButton
           active={charOverlayOpen}
           icon={<UsersRound size={14} />}
@@ -440,10 +450,14 @@ export function PromptPanel(): React.JSX.Element {
         />
       </div>
 
-      {quickGenerationControlsEnabled && <QuickGenerationControls />}
+      {quickGenerationControlsEnabled && (
+        <div data-keyboard-fold className="contents">
+          <QuickGenerationControls />
+        </div>
+      )}
 
       {!isScene && paidReasons.length > 0 && (
-        <p className="px-1 text-[11.5px] text-danger-ink" role="status">
+        <p data-keyboard-fold className="px-1 text-[11.5px] text-danger-ink" role="status">
           {t('ui.anlasGuardWillBlockValue', formatAnlasPaidReasons(paidReasons, t))}
         </p>
       )}
@@ -798,6 +812,7 @@ function SplitField({
   const t = useT()
   return (
     <div
+      data-prompt-field
       className={'flex min-h-0 flex-col gap-1 ' + (collapsed ? 'flex-none' : 'min-h-9')}
       style={collapsed ? undefined : { flexGrow: grow, flexBasis: 0 }}
     >

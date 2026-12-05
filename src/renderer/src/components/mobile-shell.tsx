@@ -16,12 +16,13 @@ import {
   Wand2,
   type LucideIcon
 } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import type { MessageId } from '@shared/i18n'
-import { isTextEntry, isWebRuntime } from '../lib/compact'
+import { isWebRuntime } from '../lib/compact'
 import { keepFocusedFieldVisible } from '../lib/compact-sheet'
 import { useT } from '../lib/i18n'
 import { bindMobileTabFollow, MOBILE_TABS, tabForKey, type MobileTab } from '../lib/mobile-tabs'
+import { useSoftKeyboard } from '../lib/soft-keyboard'
 import { cn } from '../lib/utils'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLayoutStore, type CenterMode } from '../stores/layout-store'
@@ -120,7 +121,7 @@ export function MobileShell(): React.JSX.Element {
   const tab = useLayoutStore((s) => s.mobileTab)
   const centerMode = useLayoutStore((s) => s.centerMode)
   const baseId = useId()
-  const keyboardOpen = useSoftKeyboardOpen()
+  const keyboardOpen = useSoftKeyboard()
   useEffect(bindMobileTabFollow, [])
   useEffect(keepFocusedFieldVisible, [])
 
@@ -149,7 +150,8 @@ export function MobileShell(): React.JSX.Element {
         {panel('history', <HistoryPanel />)}
         {panel('more', centerMode === 'main' ? <MoreMenu /> : <ModeScreen mode={centerMode} />)}
       </div>
-      {/* 가상 키보드가 올라와 있으면 탭 막대를 접어 입력창 자리를 넓힌다 */}
+      {/* 가상 키보드가 올라와 있으면 탭 막대를 접어 입력창 자리를 넓힌다.
+          프롬프트 탭은 그동안 글을 쓰는 칸과 생성 줄만 남긴다 (assets/main.css의 data-soft-keyboard) */}
       {!keyboardOpen && <MobileTabBar baseId={baseId} />}
     </div>
   )
@@ -355,28 +357,4 @@ export function ModeScreen({ mode }: { mode: CenterMode }): React.JSX.Element {
       {mode === 'scene' && <SceneGenerateBar />}
     </div>
   )
-}
-
-/** 터치 기기에서 글 입력칸에 포커스가 있으면(= 가상 키보드가 올라와 있으면) true */
-function useSoftKeyboardOpen(): boolean {
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    const coarse = window.matchMedia('(pointer: coarse)')
-    let frame = 0
-    const update = (): void => {
-      cancelAnimationFrame(frame)
-      // focusout 직후엔 activeElement가 잠시 body라, 포커스가 옮겨 간 뒤에 판정한다
-      frame = requestAnimationFrame(() =>
-        setOpen(coarse.matches && isTextEntry(document.activeElement))
-      )
-    }
-    document.addEventListener('focusin', update)
-    document.addEventListener('focusout', update)
-    return () => {
-      cancelAnimationFrame(frame)
-      document.removeEventListener('focusin', update)
-      document.removeEventListener('focusout', update)
-    }
-  }, [])
-  return open
 }
