@@ -182,6 +182,7 @@ import {
   listCharRefs,
   listVibes,
   renameRefFolder,
+  refImagePreview,
   reorderRefs,
   updateRefImage
 } from './refs/repo'
@@ -1068,6 +1069,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     deleteRefImage('vibe', id)
   })
   handle('vibes:duplicate', ({ id }) => ({ id: duplicateRefImage('vibe', id) }))
+  handle('vibes:image', async ({ id }) => ({ image: await refImagePreview('vibe', id) }))
   handle('vibes:reorder', ({ order }) => {
     reorderRefs('vibe', order)
   })
@@ -1100,6 +1102,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     deleteRefImage('charref', id)
   })
   handle('crefs:duplicate', ({ id }) => ({ id: duplicateRefImage('charref', id) }))
+  handle('crefs:image', async ({ id }) => ({ image: await refImagePreview('charref', id) }))
   handle('crefs:reorder', ({ order }) => {
     reorderRefs('charref', order)
   })

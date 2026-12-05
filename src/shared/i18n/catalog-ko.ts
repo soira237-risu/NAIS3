@@ -1026,7 +1026,11 @@ export const KO = {
   'ui.serverRestartingMessage': '서버가 다시 켜지면 자동으로 다시 연결하고 화면을 새로 불러옵니다.',
   'ui.serverRestartedTitle': '서버가 다시 시작되었습니다',
   'ui.serverRestartedReloading': '바뀐 데이터로 화면을 다시 불러오는 중…',
-  'ui.pressBackAgainToLeave': '뒤로 가기를 한 번 더 누르면 앱에서 나갑니다.'
+  'ui.pressBackAgainToLeave': '뒤로 가기를 한 번 더 누르면 앱에서 나갑니다.',
+  'ui.mobileUsageDetails': 'V5 게이지와 Anlas 자세히',
+  'ui.mobileAnlasThisGeneration': '이번 생성',
+  'ui.mobileAnlasPaidBecauseValue': 'Anlas가 드는 이유: {0}',
+  'ui.viewReferenceImage': '이미지 크게 보기'
 } as const
 
 export type MessageId = keyof typeof KO

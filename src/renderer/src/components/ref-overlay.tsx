@@ -34,6 +34,7 @@ import { REFERENCE_TYPE_LABELS, refsStoreFor } from '../stores/refs-store'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { DropOverlay } from './drop-overlay'
 import { FolderListView } from './folder-list-view'
+import { RefImageViewer } from './ref-image-viewer'
 import { Button } from './ui/button'
 import { ToolbarIconButton, ToolbarIconGroup } from './ui/toolbar-icon-button'
 import { ContextMenuItem, ContextMenuSeparator } from './ui/context-menu'
@@ -69,6 +70,13 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
   const [search, setSearch] = useState('')
   const [expandedId, setExpandedId] = useState<number | null>(null)
   const [preview, setPreview] = useState<{ src: string; top: number; left: number } | null>(null)
+  // 크게 보기 — 썸네일·펼친 이미지를 누르면 연다 (폰에는 호버 미리보기가 없다)
+  const [viewing, setViewing] = useState<{ id: number; opener: HTMLElement } | null>(null)
+  const viewingItem = viewing === null ? undefined : items.find((i) => i.id === viewing.id)
+  const openViewer = (id: number, opener: HTMLElement): void => {
+    setPreview(null)
+    setViewing({ id, opener })
+  }
 
   // 이미지 드롭 — 외부 파일 또는 히스토리·씬 썸네일(내부 드래그 nais/file-path)
   const [dragOver, setDragOver] = useState(false)
@@ -139,7 +147,9 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
     setSelected(new Set())
   }
 
-  const showPreview = (e: React.MouseEvent, thumb: string): void => {
+  const showPreview = (e: React.PointerEvent, thumb: string): void => {
+    // 터치의 탭도 pointerenter를 내지만 떠날 때가 없어 미리보기가 남는다 — 마우스에서만
+    if (e.pointerType !== 'mouse') return
     const card = (e.currentTarget as HTMLElement).closest('[data-ref-card]')
     if (!card) return
     const rect = card.getBoundingClientRect()
@@ -199,13 +209,21 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
       >
         <Switch checked={item.enabled} onCheckedChange={(v) => update(item.id, { enabled: v })} />
         {item.thumbnail ? (
-          <img
-            src={`data:image/webp;base64,${item.thumbnail}`}
-            className="size-7 shrink-0 rounded object-cover"
-            alt=""
-            onMouseEnter={(e) => showPreview(e, item.thumbnail)}
-            onMouseLeave={() => setPreview(null)}
-          />
+          <button
+            type="button"
+            className="shrink-0 rounded"
+            aria-label={t('ui.viewReferenceImage')}
+            onPointerEnter={(e) => showPreview(e, item.thumbnail)}
+            onPointerLeave={() => setPreview(null)}
+            onClick={(e) => openViewer(item.id, e.currentTarget)}
+          >
+            <img
+              src={`data:image/webp;base64,${item.thumbnail}`}
+              className="size-7 rounded object-cover max-md:size-9"
+              alt=""
+              draggable={false}
+            />
+          </button>
         ) : (
           <div className="grid size-7 shrink-0 place-items-center rounded bg-surface-2 text-faint">
             <ImagePlus size={14} strokeWidth={1.5} />
@@ -248,11 +266,19 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
     return (
       <div className="flex flex-col gap-2 px-2 pb-2">
         {item.thumbnail && (
-          <img
-            src={`data:image/webp;base64,${item.thumbnail}`}
-            className="max-h-48 w-full rounded-md border border-line object-contain"
-            alt=""
-          />
+          <button
+            type="button"
+            className="w-full rounded-md"
+            aria-label={t('ui.viewReferenceImage')}
+            onClick={(e) => openViewer(item.id, e.currentTarget)}
+          >
+            <img
+              src={`data:image/webp;base64,${item.thumbnail}`}
+              className="max-h-48 w-full rounded-md border border-line object-contain"
+              alt=""
+              draggable={false}
+            />
+          </button>
         )}
         <div className="flex gap-1.5">
           <Input
@@ -465,6 +491,18 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
             setBulkParamsOpen(false)
           }}
           onClose={() => setBulkParamsOpen(false)}
+        />
+      )}
+
+      {viewingItem && (
+        <RefImageViewer
+          key={viewingItem.id}
+          kind={kind}
+          id={viewingItem.id}
+          thumbnail={viewingItem.thumbnail}
+          name={viewingItem.name}
+          returnFocus={viewing?.opener}
+          onClose={() => setViewing(null)}
         />
       )}
 

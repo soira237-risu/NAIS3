@@ -440,6 +440,32 @@ export function duplicateRefImage(kind: Kind, id: number): number {
   return Number(info.lastInsertRowid)
 }
 
+/** 크게 보기용 미리보기의 긴 변 — 목록 썸네일(192px 정사각 잘라내기)로는 원본 구도를 알 수 없다 */
+const REF_PREVIEW_MAX_SIDE = 1600
+
+/**
+ * 레퍼런스 원본을 크게 보기 위한 미리보기 (base64 webp, 긴 변 REF_PREVIEW_MAX_SIDE 이하로 축소).
+ * 원본 파일이 없는 항목(메타데이터에서 복원한 인코딩 전용 바이브)이나 읽기·변환 실패는 null.
+ */
+export async function refImagePreview(kind: Kind, id: number): Promise<string | null> {
+  if (!Number.isInteger(id)) return null
+  const row = getDb().prepare(`SELECT file_path FROM ${TABLES[kind].items} WHERE id = ?`).get(id) as
+    { file_path: string } | undefined
+  if (!row || isEncodedOnlyVibe(row.file_path)) return null
+  try {
+    const preview = await sharp(readFileSync(row.file_path))
+      .resize(REF_PREVIEW_MAX_SIDE, REF_PREVIEW_MAX_SIDE, {
+        fit: 'inside',
+        withoutEnlargement: true
+      })
+      .webp({ quality: 86 })
+      .toBuffer()
+    return preview.toString('base64')
+  } catch {
+    return null
+  }
+}
+
 export function deleteRefImage(kind: Kind, id: number): void {
   const db = getDb()
   const row = db.prepare(`SELECT file_path FROM ${TABLES[kind].items} WHERE id = ?`).get(id) as

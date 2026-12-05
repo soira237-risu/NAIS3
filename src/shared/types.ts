@@ -908,6 +908,8 @@ export interface IpcInvokeMap {
   }
   'vibes:delete': { req: { id: number }; res: void }
   'vibes:duplicate': { req: { id: number }; res: { id: number } }
+  /** 크게 보기용 원본 미리보기 (base64 webp, 긴 변 1600px 이하). 원본이 없으면 null */
+  'vibes:image': { req: { id: number }; res: { image: string | null } }
   'vibes:reorder': { req: { order: CharacterOrderEntry[] }; res: void }
   'vibes:folderCreate': { req: { name: string }; res: { id: number } }
   'vibes:folderRename': { req: { id: number; name: string }; res: void }
@@ -939,6 +941,7 @@ export interface IpcInvokeMap {
   }
   'crefs:delete': { req: { id: number }; res: void }
   'crefs:duplicate': { req: { id: number }; res: { id: number } }
+  'crefs:image': { req: { id: number }; res: { image: string | null } }
   'crefs:reorder': { req: { order: CharacterOrderEntry[] }; res: void }
   'crefs:folderCreate': { req: { name: string }; res: { id: number } }
   'crefs:folderRename': { req: { id: number; name: string }; res: void }

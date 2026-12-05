@@ -779,6 +779,8 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   }
   if (channel.startsWith('frags:folder')) return folderDispatch(channel, request, 'fragment')
 
+  // 브라우저 작업 공간은 원본 이미지를 썸네일 자리에 그대로 두므로 따로 줄 미리보기가 없다
+  if (channel === 'vibes:image' || channel === 'crefs:image') return { image: null }
   if (channel.startsWith('vibes:') || channel.startsWith('crefs:'))
     return refsDispatch(channel, request)
   if (channel === 'tags:search') return gateway('tags', request)

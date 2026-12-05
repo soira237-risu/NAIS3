@@ -1,7 +1,6 @@
 import {
   ChevronLeft,
   ChevronRight,
-  Coins,
   Ellipsis,
   Globe,
   History,
@@ -29,6 +28,7 @@ import { useLayoutStore, type CenterMode } from '../stores/layout-store'
 import { useThemeStore, type Theme } from '../stores/theme-store'
 import { HistoryPanel } from './history-panel'
 import { LibraryMode } from './library-mode'
+import { MobileUsageButton } from './mobile-usage'
 import { PreviewPane } from './preview-pane'
 import { PromptPanel } from './prompt-panel'
 import { SceneGenerateBar } from './scene-generate-bar'
@@ -60,13 +60,13 @@ const isGenerating = (s: ReturnType<typeof useGenerationStore.getState>): boolea
 
 /**
  * 폰 폭(compact) 상단 바 — 넓은 화면의 타이틀 바 대신. 창 컨트롤·드래그 영역 없이 지금 화면 이름과
- * Anlas 잔액만 두고, 생성 중에는 아래 가장자리에 진행 막대를 그린다(어느 탭에서든 보이게)
+ * V5 게이지·Anlas 잔액·이번 생성 예상 소모(mobile-usage.tsx)만 두고, 생성 중에는 아래 가장자리에
+ * 진행 막대를 그린다(어느 탭에서든 보이게)
  */
 export function MobileTopBar(): React.JSX.Element {
   const t = useT()
   const tab = useLayoutStore((s) => s.mobileTab)
   const centerMode = useLayoutStore((s) => s.centerMode)
-  const balance = useGenerationStore((s) => s.anlasBalance)
   const generating = useGenerationStore(isGenerating)
   const progress = useGenerationStore((s) => s.progress)
   const mode = tab === 'more' ? MODES.find((m) => m.id === centerMode) : undefined
@@ -80,15 +80,7 @@ export function MobileTopBar(): React.JSX.Element {
     <header className="relative flex h-11 shrink-0 select-none items-center gap-2 bg-paper px-4">
       <span className="text-[13px] font-semibold tracking-[0.12em] text-faint">NAIS3</span>
       <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">{title}</h1>
-      {balance !== null && (
-        <span
-          className="flex items-center gap-1 rounded-md bg-surface-2 px-2 py-0.5 font-mono text-[11.5px] text-muted"
-          title={t('ui.anlasBalanceUpdatesAfterEachGeneration')}
-        >
-          <Coins size={12} className="text-anlas" />
-          {balance.toLocaleString()}
-        </span>
-      )}
+      <MobileUsageButton />
       {generating && (
         <div
           role="progressbar"

@@ -1048,5 +1048,9 @@ export const EN = {
     'The page reconnects and reloads by itself once the server is back.',
   'ui.serverRestartedTitle': 'The server has restarted',
   'ui.serverRestartedReloading': 'Reloading the page with the updated data…',
-  'ui.pressBackAgainToLeave': 'Press back again to leave the app.'
+  'ui.pressBackAgainToLeave': 'Press back again to leave the app.',
+  'ui.mobileUsageDetails': 'V5 gauge and Anlas details',
+  'ui.mobileAnlasThisGeneration': 'This generation',
+  'ui.mobileAnlasPaidBecauseValue': 'Costs Anlas because: {0}',
+  'ui.viewReferenceImage': 'View image larger'
 } as const satisfies MessageCatalog
