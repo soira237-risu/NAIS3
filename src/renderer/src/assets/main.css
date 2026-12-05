@@ -294,6 +294,18 @@ img {
   -webkit-touch-callout: none;
 }
 
+/* 브라우저·서버 실행: 목록을 맨 위에서 더 끌어도 페이지가 새로 고쳐지지 않게 하고(Android Chrome의
+   당겨서 새로 고침), 두 손가락·두 번 탭으로 화면 전체가 확대되지 않게 한다. 이미지 확대는
+   pinch-zoom.tsx가 제 영역에서 따로 처리하고, 글자 크기는 설정의 UI 크기로 조절한다.
+   Chrome은 예전에 body의 값만 뷰포트에 옮겼으므로 둘 다에 건다 */
+html[data-runtime],
+html[data-runtime] body {
+  overscroll-behavior: none;
+}
+html[data-runtime] {
+  touch-action: pan-x pan-y;
+}
+
 /* hover가 없는 기기(터치)에서는 hover에서만 보이던 버튼을 항상 보인다.
    unlayered라 Tailwind 유틸리티 레이어의 opacity-0을 이긴다 */
 @media (hover: none) {

@@ -173,10 +173,11 @@ export function HistoryPanel(): React.JSX.Element {
                       />
                     )}
                     <KindBadge kind={item.kind} />
-                    {/* 호버 삭제 — 기록만 삭제 (파일 보존) */}
+                    {/* 호버 삭제 — 기록만 삭제 (파일 보존). 터치 화면에는 호버가 없어 늘 보이게 되는데, 확인 없이
+                        지우는 버튼이 썸네일 위에 있으면 잘못 누르기 쉽다 — 숨기고 길게 누르기 메뉴의 삭제를 쓴다 */}
                     <span
                       role="button"
-                      className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100"
+                      className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100 [@media(hover:none)]:hidden"
                       title={t('ui.removeFromHistoryFilePreserved')}
                       onClick={(e) => {
                         e.stopPropagation()

@@ -471,7 +471,7 @@ export function PromptPanel(): React.JSX.Element {
           </Button>
           {/* 숫자 직접 입력 가능 */}
           <input
-            className="w-8 bg-transparent text-center font-mono text-[13px] text-ink outline-none max-md:h-full max-md:w-10"
+            className="w-8 bg-transparent text-center font-mono text-[13px] text-ink outline-none max-md:h-10 max-md:w-10"
             value={batchCount}
             aria-label={t('ui.batchCount')}
             inputMode="numeric"
