@@ -6,6 +6,7 @@ import { createBrowserFileIo } from './file-channels'
 import { browserLocalChannels } from './local-channels'
 import { createServerApi } from './server-api'
 import { createServerLifecycle } from './server-lifecycle'
+import { openIndexedDbThumbCache } from './thumb-cache'
 
 // Loaded by main.tsx in the web client build (VITE_NAIS_RUNTIME === 'server') before the app
 // renders: window.nais talks to the NAIS3 server this page was served from.
@@ -30,7 +31,9 @@ window.nais = createServerApi({
   files: createBrowserFileIo(document),
   localChannels: local.channels,
   beforeInvoke: local.beforeInvoke,
-  onEventSource: (source) => lifecycle.attach(source)
+  onEventSource: (source) => lifecycle.attach(source),
+  // Card thumbnails stay in the browser between page loads instead of coming with every list
+  thumbCache: openIndexedDbThumbCache()
 })
 
 // The browser's back button walks back through the app instead of leaving it on the first press

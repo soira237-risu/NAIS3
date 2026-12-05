@@ -1,7 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 // The HTTP transport on a real port (0 = any free one), with fake handlers and a fake image
@@ -69,6 +71,28 @@ function raw(
           headers: res.headers,
           body: Buffer.concat(chunks).toString('utf-8')
         })
+      )
+      res.on('error', reject)
+    })
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
+/** raw() with the body as bytes and no decoding, for compressed answers. */
+function rawBytes(
+  port: number,
+  method: string,
+  path: string,
+  headers: Record<string, string> = {},
+  body?: string | Buffer
+): Promise<Omit<RawResponse, 'body'> & { body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ host: '127.0.0.1', port, method, path, headers }, (res) => {
+      const chunks: Buffer[] = []
+      res.on('data', (chunk: Buffer) => chunks.push(chunk))
+      res.on('end', () =>
+        resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks) })
       )
       res.on('error', reject)
     })
@@ -373,6 +397,80 @@ describe('server http: media', () => {
     expect((await fetch(`${base}/media?path=expired`)).status).toBe(410)
   })
 
+  it('lets the browser keep original files and answers 304 while they are unchanged', async () => {
+    const { hub, base, port } = await start()
+    let reads = 0
+    hub.registerProtocolHandler('nais-image', (request) => {
+      const url = new URL(request.url)
+      if (url.searchParams.has('thumb')) {
+        return new Response(new Uint8Array([1]), {
+          headers: {
+            'content-type': 'image/webp',
+            'cache-control': 'max-age=31536000, immutable',
+            etag: '"thumb"'
+          }
+        })
+      }
+      if (url.searchParams.get('path') === 'memory') {
+        // in-memory images (auto-save off) have no validator: nothing is promised about them
+        return new Response(new Uint8Array([9]), { headers: { 'content-type': 'image/png' } })
+      }
+      reads++
+      return new Response(new TextEncoder().encode('image-bytes'), {
+        headers: {
+          'content-type': 'image/png',
+          etag: '"b-19a"',
+          'last-modified': 'Thu, 01 Jan 2026 00:00:00 GMT',
+          'content-length': '11'
+        }
+      })
+    })
+
+    const first = await raw(port, 'GET', '/media?path=a.png')
+    expect(first.status).toBe(200)
+    expect(first.body).toBe('image-bytes')
+    expect(first.headers['etag']).toBe('"b-19a"')
+    expect(first.headers['cache-control']).toBe('private, no-cache')
+
+    const again = await raw(port, 'GET', '/media?path=a.png', { 'if-none-match': '"b-19a"' })
+    expect(again.status).toBe(304)
+    expect(again.body).toBe('')
+    expect(again.headers['etag']).toBe('"b-19a"')
+    expect(again.headers['cache-control']).toBe('private, no-cache')
+    expect(again.headers['last-modified']).toBe('Thu, 01 Jan 2026 00:00:00 GMT')
+    expect(again.headers['content-length']).toBeUndefined()
+
+    const stale = await raw(port, 'GET', '/media?path=a.png', { 'if-none-match': '"old"' })
+    expect(stale.status).toBe(200)
+    expect(stale.body).toBe('image-bytes')
+    expect(reads).toBe(3)
+
+    // The thumbnail's own rule is kept; an answer without a validator gets no caching rule
+    const thumb = await fetch(`${base}/media?thumb=image&id=1&v=x`)
+    expect(thumb.headers.get('cache-control')).toBe('max-age=31536000, immutable')
+    const memory = await raw(port, 'GET', '/media?path=memory')
+    expect(memory.status).toBe(200)
+    expect(memory.headers['cache-control']).toBeUndefined()
+  })
+
+  it('serves real files through net.fetch with a working revalidation round trip', async () => {
+    const { hub, port } = await start()
+    const net = await import('../src/server/electron-shim/net')
+    const file = join(workDir, 'original.png')
+    writeFileSync(file, Buffer.from('png-data'))
+    hub.registerProtocolHandler('nais-image', () => net.net.fetch(pathToFileURL(file).toString()))
+    const first = await raw(port, 'GET', '/media?path=original.png')
+    expect(first.status).toBe(200)
+    expect(first.body).toBe('png-data')
+    const etag = String(first.headers['etag'])
+    const again = await raw(port, 'GET', '/media?path=original.png', { 'if-none-match': etag })
+    expect(again.status).toBe(304)
+    writeFileSync(file, Buffer.from('png-data-changed'))
+    const changed = await raw(port, 'GET', '/media?path=original.png', { 'if-none-match': etag })
+    expect(changed.status).toBe(200)
+    expect(changed.body).toBe('png-data-changed')
+  })
+
   it('answers 503 before the protocol is registered and 500 when the handler throws', async () => {
     const { hub, base } = await start()
     expect((await fetch(`${base}/media?path=x`)).status).toBe(503)
@@ -382,6 +480,184 @@ describe('server http: media', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     expect((await fetch(`${base}/media?path=x`)).status).toBe(500)
     consoleError.mockRestore()
+  })
+})
+
+describe('server http: compression', () => {
+  it('sends the build’s compressed copy the client accepts, and the file itself otherwise', async () => {
+    const dir = join(workDir, 'compressed-client')
+    mkdirSync(join(dir, 'assets'), { recursive: true })
+    const script = 'console.log("a fairly repetitive script");\n'.repeat(200)
+    writeFileSync(join(dir, 'index.html'), '<!doctype html><title>c</title>')
+    writeFileSync(join(dir, 'assets', 'app-1.js'), script)
+    writeFileSync(join(dir, 'assets', 'pic.png'), Buffer.alloc(4096, 1))
+    const { precompressDir } = await import('../src/server/http/compression')
+    const summary = precompressDir(dir)
+    // index.html is below the size worth compressing; the png is not a text format
+    expect(summary.files).toBe(1)
+    expect(existsSync(join(dir, 'assets', 'app-1.js.br'))).toBe(true)
+    expect(existsSync(join(dir, 'assets', 'app-1.js.gz'))).toBe(true)
+    expect(existsSync(join(dir, 'assets', 'pic.png.br'))).toBe(false)
+    expect(existsSync(join(dir, 'index.html.br'))).toBe(false)
+    expect(summary.brotliBytes).toBeLessThan(summary.originalBytes / 10)
+
+    const { port } = await start({ staticDir: dir })
+    const get = (path: string, accept?: string): ReturnType<typeof rawBytes> =>
+      rawBytes(port, 'GET', path, accept === undefined ? {} : { 'accept-encoding': accept })
+
+    const br = await get('/assets/app-1.js', 'gzip, deflate, br')
+    expect(br.headers['content-encoding']).toBe('br')
+    expect(br.headers['vary']).toBe('Accept-Encoding')
+    expect(br.headers['content-type']).toContain('text/javascript')
+    expect(br.headers['cache-control']).toBe('public, max-age=31536000, immutable')
+    expect(Number(br.headers['content-length'])).toBe(br.body.length)
+    expect(brotliDecompressSync(br.body).toString()).toBe(script)
+
+    const gz = await get('/assets/app-1.js', 'gzip')
+    expect(gz.headers['content-encoding']).toBe('gzip')
+    expect(gunzipSync(gz.body).toString()).toBe(script)
+
+    const refusedBr = await get('/assets/app-1.js', 'br;q=0, gzip;q=0.5')
+    expect(refusedBr.headers['content-encoding']).toBe('gzip')
+
+    for (const accept of [undefined, 'identity', 'br;q=0, gzip;q=0']) {
+      const plain = await get('/assets/app-1.js', accept)
+      expect(plain.headers['content-encoding'], accept).toBeUndefined()
+      expect(plain.body.toString(), accept).toBe(script)
+      expect(plain.headers['vary'], accept).toBe('Accept-Encoding')
+    }
+
+    const head = await rawBytes(port, 'HEAD', '/assets/app-1.js', { 'accept-encoding': 'br' })
+    expect(head.headers['content-encoding']).toBe('br')
+    expect(head.body.length).toBe(0)
+
+    const png = await get('/assets/pic.png', 'br')
+    expect(png.headers['content-encoding']).toBeUndefined()
+    expect(png.headers['vary']).toBeUndefined()
+    expect(png.body.length).toBe(4096)
+  })
+
+  it('compresses large invoke answers for clients that accept it', async () => {
+    const { hub, port } = await start()
+    const big = {
+      rows: Array.from({ length: 300 }, (_, i) => ({ id: i, prompt: 'long hair, smile' }))
+    }
+    hub.registerHandler('test:big', () => big)
+    hub.registerHandler('test:small', () => ({ ok: true }))
+    const call = (channel: string, accept?: string): ReturnType<typeof rawBytes> =>
+      rawBytes(
+        port,
+        'POST',
+        `/api/invoke/${channel}`,
+        {
+          'content-type': 'application/json',
+          ...(accept === undefined ? {} : { 'accept-encoding': accept })
+        },
+        ''
+      )
+
+    const br = await call('test:big', 'gzip, br')
+    expect(br.status).toBe(200)
+    expect(br.headers['content-encoding']).toBe('br')
+    expect(br.headers['vary']).toBe('Accept-Encoding')
+    expect(br.headers['cache-control']).toBe('no-store')
+    expect(Number(br.headers['content-length'])).toBe(br.body.length)
+    expect(JSON.parse(brotliDecompressSync(br.body).toString())).toEqual({ result: big })
+
+    const gz = await call('test:big', 'gzip')
+    expect(JSON.parse(gunzipSync(gz.body).toString())).toEqual({ result: big })
+
+    const plain = await call('test:big')
+    expect(plain.headers['content-encoding']).toBeUndefined()
+    expect(JSON.parse(plain.body.toString())).toEqual({ result: big })
+
+    const small = await call('test:small', 'br')
+    expect(small.headers['content-encoding']).toBeUndefined()
+    expect(JSON.parse(small.body.toString())).toEqual({ result: { ok: true } })
+  })
+
+  it('reads Accept-Encoding weights', async () => {
+    const { acceptedEncodings } = await import('../src/server/http/compression')
+    expect(acceptedEncodings('gzip, deflate, br, zstd')).toEqual(['br', 'gzip'])
+    expect(acceptedEncodings('gzip')).toEqual(['gzip'])
+    expect(acceptedEncodings('BR;Q=0.1')).toEqual(['br'])
+    expect(acceptedEncodings('*')).toEqual(['br', 'gzip'])
+    expect(acceptedEncodings('*;q=0, gzip')).toEqual(['gzip'])
+    expect(acceptedEncodings('br;q=0')).toEqual([])
+    expect(acceptedEncodings('br;q=abc')).toEqual([])
+    expect(acceptedEncodings(undefined)).toEqual([])
+    expect(acceptedEncodings('')).toEqual([])
+    expect(acceptedEncodings(['gzip', 'br'])).toEqual(['br', 'gzip'])
+  })
+})
+
+describe('server http: card thumbnails as references', () => {
+  const thumb = (seed: string): string => Buffer.from(seed.repeat(300)).toString('base64')
+  type CardList = { folders: unknown[]; items: { id: number; name: string; thumbnail: string }[] }
+  const list = (): CardList => ({
+    folders: [],
+    items: [
+      { id: 1, name: 'a', thumbnail: thumb('a') },
+      { id: 2, name: 'b', thumbnail: thumb('b') },
+      { id: 3, name: 'none', thumbnail: '' }
+    ]
+  })
+
+  it('answers a card list with references only when asked, and the thumbnails by hash', async () => {
+    const { hub, base, port } = await start()
+    hub.registerHandler('chars:list', list)
+    hub.registerHandler('frags:list', list)
+
+    const inline = await post(base, 'chars:list', undefined)
+    expect(inline.headers.get('x-nais-thumb-refs')).toBeNull()
+    expect(((await inline.json()) as { result: unknown }).result).toEqual(list())
+
+    const referenced = await post(base, 'chars:list', undefined, { 'x-nais-thumb-refs': '1' })
+    expect(referenced.headers.get('x-nais-thumb-refs')).toBe('1')
+    const items = ((await referenced.json()) as { result: CardList }).result.items
+    expect(items.map((item) => item.thumbnail.slice(0, 11))).toEqual([
+      'nais-thumb:',
+      'nais-thumb:',
+      ''
+    ])
+    const hashes = items.slice(0, 2).map((item) => item.thumbnail.slice(11))
+
+    // Other channels ignore the header
+    const other = await post(base, 'frags:list', undefined, { 'x-nais-thumb-refs': '1' })
+    expect(other.headers.get('x-nais-thumb-refs')).toBeNull()
+    expect(((await other.json()) as { result: unknown }).result).toEqual(list())
+
+    const thumbs = await fetch(`${base}/api/thumbs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ channel: 'chars:list', hashes: [...hashes, '0'.repeat(32)] })
+    })
+    expect(thumbs.status).toBe(200)
+    expect(await thumbs.json()).toEqual({
+      thumbs: { [hashes[0]]: thumb('a'), [hashes[1]]: thumb('b') }
+    })
+
+    const bad = async (body: unknown, headers: Record<string, string> = {}): Promise<number> =>
+      (
+        await raw(
+          port,
+          'POST',
+          '/api/thumbs',
+          { 'content-type': 'application/json', ...headers },
+          JSON.stringify(body)
+        )
+      ).status
+    expect(await bad({ channel: 'frags:list', hashes: [] })).toBe(400)
+    expect(await bad({ channel: 'settings:get', hashes: [] })).toBe(400)
+    expect(await bad({ channel: 'chars:list', hashes: ['../x'] })).toBe(400)
+    expect(await bad({ channel: 'chars:list', hashes: 'x' })).toBe(400)
+    expect(
+      await bad({ channel: 'chars:list', hashes: [] }, { origin: 'https://evil.example' })
+    ).toBe(403)
+    expect(
+      (await raw(port, 'POST', '/api/thumbs', { 'content-type': 'text/plain' }, '{}')).status
+    ).toBe(415)
+    expect((await raw(port, 'GET', '/api/thumbs')).status).toBe(405)
   })
 })
 

@@ -47,6 +47,8 @@ export interface DownloadInfo {
 export interface RemoteTransfer {
   headers?: Record<string, string>
   onBody?: (body: Record<string, unknown>) => void
+  /** The HTTP answer, before its body is read (response headers) */
+  onResponse?: (response: Response) => void
 }
 
 export type RemoteInvoke = (request: unknown, transfer?: RemoteTransfer) => Promise<unknown>

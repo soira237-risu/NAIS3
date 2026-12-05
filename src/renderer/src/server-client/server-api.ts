@@ -2,6 +2,13 @@ import type { NaisApi } from '../../../preload/index'
 import type { IpcEventMap, IpcInvokeMap } from '@shared/types'
 import { createFileChannels, type FileIo, type RemoteTransfer } from './file-channels'
 import type { LocalChannelTable } from './local-channels'
+import {
+  resolveThumbRefs,
+  THUMB_CHANNELS,
+  THUMB_REFS_HEADER,
+  ThumbRefsError,
+  type ThumbCache
+} from './thumb-cache'
 
 // window.nais for the web client of the NAIS3 server (src/server). invoke() is a POST to
 // /api/invoke/<channel>, on() listens on one shared EventSource (/api/events), and image URLs in
@@ -75,6 +82,11 @@ export interface ServerApiOptions {
   beforeInvoke?: (channel: string, request: unknown) => void
   /** Every new event stream, for server events outside window.nais (server-lifecycle.ts) */
   onEventSource?: (source: EventSourceLike) => void
+  /**
+   * Where card thumbnails are kept between page loads (thumb-cache.ts). Without one, or when it
+   * resolves to null, card lists come with their thumbnails inline.
+   */
+  thumbCache?: ThumbCache | null | Promise<ThumbCache | null>
 }
 
 const CLOSED = 2
@@ -120,6 +132,7 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
       },
       body: request === undefined ? '' : JSON.stringify(request)
     })
+    transfer?.onResponse?.(response)
     const text = await response.text()
     let body: { result?: unknown; error?: unknown } | null = null
     try {
@@ -135,6 +148,47 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
     transfer?.onBody?.(body)
     // { result: undefined } arrives as {}
     return body.result
+  }
+
+  async function fetchThumbs(channel: string, hashes: string[]): Promise<Record<string, string>> {
+    const response = await options.fetch('/api/thumbs', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-nais-client': clientId },
+      body: JSON.stringify({ channel, hashes })
+    })
+    if (!response.ok) throw new Error(`thumbnails: HTTP ${response.status}`)
+    const body = (await response.json()) as { thumbs?: Record<string, string> }
+    return body.thumbs ?? {}
+  }
+
+  /**
+   * A card list with its thumbnails as references, filled in from the browser's copies
+   * (thumb-cache.ts). Anything going wrong after the list arrived falls back to the plain list.
+   */
+  async function invokeCardList(channel: string, request: unknown): Promise<unknown> {
+    let cache: ThumbCache | null = null
+    try {
+      cache = (await options.thumbCache) ?? null
+    } catch {
+      cache = null
+    }
+    if (!cache) return invokeRemote(channel, request)
+    let referenced = false
+    const result = await invokeRemote(channel, request, {
+      headers: { [THUMB_REFS_HEADER]: '1' },
+      onResponse: (response) => {
+        referenced = response.headers.get(THUMB_REFS_HEADER) === '1'
+      }
+    })
+    if (!referenced) return result
+    try {
+      return await resolveThumbRefs(channel, result, cache, fetchThumbs)
+    } catch (error) {
+      if (!(error instanceof ThumbRefsError)) {
+        console.warn(`nais ${channel}: kept thumbnails unavailable, loading the full list:`, error)
+      }
+      return invokeRemote(channel, request)
+    }
   }
 
   function emit(channel: string, payload: unknown): void {
@@ -255,6 +309,9 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
         return (await viaFiles(request, remote)) as IpcInvokeMap[C]['res']
       }
       options.beforeInvoke?.(channel, request)
+      if (options.thumbCache && THUMB_CHANNELS.has(channel)) {
+        return (await invokeCardList(channel, request)) as IpcInvokeMap[C]['res']
+      }
       return (await invokeRemote(channel, request)) as IpcInvokeMap[C]['res']
     },
     on<C extends keyof IpcEventMap>(

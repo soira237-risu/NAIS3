@@ -1,7 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { runInDialogScope } from '../electron-shim/dialog'
 import { getHandler, invoke, UnknownChannelError, type IpcSender } from '../electron-shim/hub'
+import { sendCompressedJson } from './compression'
 import type { DownloadInfo, FileSession, FileTransfer } from './file-transfer'
+import {
+  isThumbHash,
+  MAX_THUMB_HASHES,
+  pickThumbs,
+  THUMB_CHANNELS,
+  THUMB_REFS_HEADER,
+  withThumbRefs
+} from './thumb-refs'
 
 // POST /api/invoke/<channel>: the body is the request value (empty body = undefined) and the
 // answer is `{ "result": value }`, or `{}` when the handler returned undefined, or
@@ -161,6 +170,12 @@ export async function handleInvoke(
   }
 
   if (res.destroyed) return
+  // Card lists: thumbnails the client already keeps go out as references (./thumb-refs)
+  const extraHeaders: Record<string, string> = {}
+  if (req.headers[THUMB_REFS_HEADER] === '1' && THUMB_CHANNELS.has(channel)) {
+    result = withThumbRefs(result).result
+    extraHeaders[THUMB_REFS_HEADER] = '1'
+  }
   let text: string
   try {
     // { result: undefined } serializes as {} — the client reads a missing key as undefined
@@ -171,10 +186,53 @@ export async function handleInvoke(
     })
     return
   }
-  res.writeHead(200, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': String(Buffer.byteLength(text)),
-    'cache-control': 'no-store'
-  })
-  res.end(text)
+  await sendCompressedJson(req, res, 200, text, extraHeaders)
+}
+
+/**
+ * POST /api/thumbs { channel, hashes }: the thumbnails a client is missing after a list answered
+ * with references. The list is read again; hashes no longer in it are left out of the answer.
+ */
+export async function handleThumbs(
+  req: IncomingMessage,
+  res: ServerResponse,
+  bodyLimit: number
+): Promise<void> {
+  if (!isJsonContentType(req.headers['content-type'])) {
+    req.resume()
+    sendJson(res, 415, { error: 'Content-Type must be application/json' })
+    return
+  }
+  let request: { channel?: unknown; hashes?: unknown }
+  try {
+    request = JSON.parse((await readBody(req, bodyLimit)).toString('utf-8')) ?? {}
+  } catch (error) {
+    if (error instanceof HttpError) {
+      res.setHeader('connection', 'close')
+      req.resume()
+      sendJson(res, error.status, { error: error.message })
+    } else {
+      sendJson(res, 400, { error: 'Invalid JSON body' })
+    }
+    return
+  }
+  const { channel, hashes } = request
+  if (typeof channel !== 'string' || !THUMB_CHANNELS.has(channel)) {
+    sendJson(res, 400, { error: 'Unknown thumbnail channel' })
+    return
+  }
+  if (!Array.isArray(hashes) || hashes.length > MAX_THUMB_HASHES || !hashes.every(isThumbHash)) {
+    sendJson(res, 400, { error: 'Invalid thumbnail hashes' })
+    return
+  }
+  let result: unknown
+  try {
+    result = await invoke(channel, [])
+  } catch (error) {
+    console.error(`NAIS3 server: '${channel}' failed for thumbnails:`, error)
+    sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
+    return
+  }
+  const thumbs = pickThumbs(result, new Set(hashes))
+  await sendCompressedJson(req, res, 200, JSON.stringify({ thumbs }))
 }

@@ -3,6 +3,7 @@ import { resolve } from 'path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { precompressDir } from './src/server/http/compression'
 
 // Web client for the NAIS3 server (src/server): the unmodified renderer with window.nais backed
 // by HTTP (src/renderer/src/server-client). `vite build` writes out/server-client/, which the
@@ -83,6 +84,28 @@ function serverClientHtml(): Plugin {
   }
 }
 
+/**
+ * Writes brotli and gzip copies of the built text files (scripts, styles, html, manifest) next to
+ * them; the server sends one when the browser accepts it (src/server/http/static-files.ts).
+ */
+function precompress(): Plugin {
+  let outDir = ''
+  return {
+    name: 'nais-server-client:precompress',
+    apply: 'build',
+    configResolved(config) {
+      outDir = config.build.outDir
+    },
+    closeBundle() {
+      const result = precompressDir(outDir)
+      const kb = (bytes: number): string => `${Math.round(bytes / 1024)} kB`
+      this.info(
+        `precompressed ${result.files} files: ${kb(result.originalBytes)} -> br ${kb(result.brotliBytes)}, gzip ${kb(result.gzipBytes)}`
+      )
+    }
+  }
+}
+
 export default defineConfig({
   root: resolve('src/renderer'),
   resolve: {
@@ -95,7 +118,7 @@ export default defineConfig({
   define: {
     'import.meta.env.VITE_NAIS_RUNTIME': JSON.stringify('server')
   },
-  plugins: [serverClientHtml(), react(), tailwindcss()],
+  plugins: [serverClientHtml(), react(), tailwindcss(), precompress()],
   publicDir: PWA_DIR,
   build: {
     outDir: resolve('out/server-client'),

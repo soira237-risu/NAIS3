@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import { invoke, onBroadcast } from '../electron-shim/hub'
 import { FileTransfer } from './file-transfer'
-import { DEFAULT_BODY_LIMIT, handleInvoke, sendJson } from './invoke'
+import { DEFAULT_BODY_LIMIT, handleInvoke, handleThumbs, sendJson } from './invoke'
 import { serveMedia } from './media'
 import { isHostAllowed, isSameOriginRequest } from './security'
 import { EventStreams, eventFrame, isValidClientId } from './sse'
@@ -14,6 +14,7 @@ import { serveStatic } from './static-files'
 //
 //   POST /api/invoke/:channel   ipcRenderer.invoke
 //   GET  /api/events?client=id  ipcRenderer.on (server-sent events)
+//   POST /api/thumbs            card thumbnails a client is missing (see ./thumb-refs)
 //   POST /api/upload            a file for an open dialog (see ./file-transfer)
 //   GET  /api/download/:token   a file a save dialog produced, once
 //   GET  /media?...             the nais-image:// protocol
@@ -58,6 +59,9 @@ export interface NaisHttpServer {
 
 const INVOKE_PREFIX = '/api/invoke/'
 const DOWNLOAD_PREFIX = '/api/download/'
+const THUMBS_PATH = '/api/thumbs'
+/** A request lists at most MAX_THUMB_HASHES hashes of 34 bytes each */
+const THUMBS_BODY_LIMIT = 1024 * 1024
 
 function splitUrl(raw: string | undefined): { path: string; search: string } {
   const url = raw ?? '/'
@@ -121,6 +125,20 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
           isValidClientId(clientId) ? events.senderFor(clientId) : undefined,
         files: files ?? undefined
       })
+      return
+    }
+
+    if (path === THUMBS_PATH) {
+      if (method !== 'POST') {
+        req.resume()
+        return methodNotAllowed(res, 'POST')
+      }
+      if (!isSameOriginRequest(req)) {
+        req.resume()
+        sendJson(res, 403, { error: 'Origin not allowed' })
+        return
+      }
+      await handleThumbs(req, res, THUMBS_BODY_LIMIT)
       return
     }
 
