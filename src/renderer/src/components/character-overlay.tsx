@@ -42,6 +42,7 @@ import { FolderListView } from './folder-list-view'
 import { CharacterPositionEditor, CharacterPositionPanel } from './character-position-editor'
 import { PromptEditor } from './prompt-editor'
 import { ContextMenuItem, ContextMenuSeparator } from './ui/context-menu'
+import { RefImageViewer } from './ref-image-viewer'
 import { Button } from './ui/button'
 import { ToolbarIconButton, ToolbarIconGroup } from './ui/toolbar-icon-button'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
@@ -132,7 +133,13 @@ export function CharacterOverlay(): React.JSX.Element {
     left: number
   } | null>(null)
 
-  const showPreview = (e: React.MouseEvent, src: string): void => {
+  // 크게 보기 — 썸네일을 누르면 연다 (터치에는 호버 미리보기가 없다)
+  const [viewing, setViewing] = useState<{ id: number; opener: HTMLElement } | null>(null)
+  const viewingCard = viewing === null ? undefined : items.find((c) => c.id === viewing.id)
+
+  const showPreview = (e: React.PointerEvent, src: string): void => {
+    // 터치의 탭도 pointerenter를 내지만 떠날 때가 없어 미리보기가 화면 구석에 남는다 — 마우스에서만
+    if (e.pointerType !== 'mouse') return
     const card = (e.currentTarget as HTMLElement).closest('[data-char-card]')
     if (!card) return
     const rect = card.getBoundingClientRect()
@@ -141,7 +148,9 @@ export function CharacterOverlay(): React.JSX.Element {
       8,
       Math.min(rect.top + rect.height / 2 - size / 2, window.innerHeight - size - 8)
     )
-    setHoverPreview({ src, top, left: rect.right + 10 })
+    // 카드 오른쪽 바깥이 창 밖이면 창 안쪽으로 당긴다 (좁은 창에서 잘려 보이지 않게)
+    const left = Math.max(8, Math.min(rect.right + 10, window.innerWidth - size - 8))
+    setHoverPreview({ src, top, left })
   }
 
   const searching = search.trim().length > 0
@@ -306,13 +315,24 @@ export function CharacterOverlay(): React.JSX.Element {
         }}
       />
       {char.thumbnail ? (
-        <img
-          src={`data:image/webp;base64,${char.thumbnail}`}
-          className="size-8 shrink-0 rounded-md object-cover"
-          alt=""
-          onMouseEnter={(e) => showPreview(e, char.thumbnail)}
-          onMouseLeave={() => setHoverPreview(null)}
-        />
+        <button
+          type="button"
+          className="shrink-0 rounded-md"
+          aria-label={t('ui.viewReferenceImage')}
+          onPointerEnter={(e) => showPreview(e, char.thumbnail)}
+          onPointerLeave={() => setHoverPreview(null)}
+          onClick={(e) => {
+            setHoverPreview(null)
+            setViewing({ id: char.id, opener: e.currentTarget })
+          }}
+        >
+          <img
+            src={`data:image/webp;base64,${char.thumbnail}`}
+            className="size-8 rounded-md object-cover"
+            alt=""
+            draggable={false}
+          />
+        </button>
       ) : (
         <div className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-2 text-faint">
           <UserRound size={15} strokeWidth={1.5} />
@@ -687,6 +707,16 @@ export function CharacterOverlay(): React.JSX.Element {
             setBulkPromptOpen(false)
           }}
           onClose={() => setBulkPromptOpen(false)}
+        />
+      )}
+
+      {viewingCard?.thumbnail && (
+        <RefImageViewer
+          key={viewingCard.id}
+          thumbnail={viewingCard.thumbnail}
+          name={viewingCard.name}
+          returnFocus={viewing?.opener}
+          onClose={() => setViewing(null)}
         />
       )}
 

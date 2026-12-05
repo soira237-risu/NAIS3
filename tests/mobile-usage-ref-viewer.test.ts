@@ -2,8 +2,10 @@
 import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CharacterOverlay } from '../src/renderer/src/components/character-overlay'
 import { MobileUsageButton } from '../src/renderer/src/components/mobile-usage'
 import { RefOverlay } from '../src/renderer/src/components/ref-overlay'
+import { useCharactersStore } from '../src/renderer/src/stores/characters-store'
 import { DEFAULT_REQUEST, useGenerationStore } from '../src/renderer/src/stores/generation-store'
 import { useCharRefsStore, useVibesStore } from '../src/renderer/src/stores/refs-store'
 import { useLanguageStore } from '../src/renderer/src/lib/i18n'
@@ -184,5 +186,65 @@ describe('reference image viewer', () => {
       )
     })
     expect(floating()).not.toBeNull()
+  })
+})
+
+describe('character card thumbnails', () => {
+  const thumbButton = (): HTMLButtonElement =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="View image larger"]')!
+  const floating = (): HTMLImageElement | null =>
+    document.querySelector<HTMLImageElement>('img.pointer-events-none.fixed')
+
+  beforeEach(() => {
+    invoke.mockResolvedValue({ counts: [] })
+    useCharactersStore.setState({
+      items: [
+        {
+          id: 5,
+          name: 'Sirius',
+          prompt: 'girl',
+          negativePrompt: '',
+          enabled: true,
+          center: { x: 0.5, y: 0.5 },
+          folderId: null,
+          thumbnail: 'CHAR5'
+        }
+      ],
+      folders: []
+    })
+  })
+
+  it('opens the thumbnail full screen on tap instead of a preview in the corner', async () => {
+    await act(async () => root.render(h(CharacterOverlay)))
+    await act(async () => {
+      thumbButton().dispatchEvent(
+        new PointerEvent('pointerover', { bubbles: true, pointerType: 'touch' })
+      )
+    })
+    expect(floating()).toBeNull()
+    await act(async () => thumbButton().click())
+    const viewer = document.querySelector<HTMLElement>('[data-ref-image-viewer]')!
+    expect(viewer.querySelector('img')!.src).toBe('data:image/webp;base64,CHAR5')
+    expect(viewer.getAttribute('aria-label')).toBe('Sirius')
+    // 캐릭터 카드에는 원본이 없어 받아 오지 않는다
+    expect(invoke.mock.calls.some(([channel]) => String(channel).endsWith(':image'))).toBe(false)
+    await act(async () => viewer.click())
+    expect(document.querySelector('[data-ref-image-viewer]')).toBeNull()
+    expect(document.activeElement).toBe(thumbButton())
+  })
+
+  it('keeps the mouse hover preview inside a narrow window', async () => {
+    vi.stubGlobal('innerWidth', 390)
+    await act(async () => root.render(h(CharacterOverlay)))
+    const card = container.querySelector<HTMLElement>('[data-char-card]')!
+    card.getBoundingClientRect = () =>
+      ({ top: 100, bottom: 140, left: 0, right: 380, width: 380, height: 40 }) as DOMRect
+    await act(async () => {
+      thumbButton().dispatchEvent(
+        new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' })
+      )
+    })
+    // 176px 미리보기가 390px 창 안에 든다
+    expect(floating()!.style.left).toBe(`${390 - 176 - 8}px`)
   })
 })

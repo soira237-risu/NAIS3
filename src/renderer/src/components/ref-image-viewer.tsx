@@ -9,18 +9,18 @@ import { PinchZoom } from './pinch-zoom'
  * 바이브·캐릭터 레퍼런스 이미지를 크게 보는 뷰어. 목록의 썸네일은 192px 정사각으로 잘라 둔 것이라
  * 원본 구도를 알 수 없어, 메인에서 원본을 줄인 미리보기(`vibes:image`·`crefs:image`)를 받아 보인다.
  * 받는 동안과 원본이 없을 때(인코딩 전용 바이브, 브라우저 작업 공간)는 썸네일을 그대로 보인다.
+ * source가 없으면(캐릭터 카드 — 192px 썸네일만 저장한다) 썸네일만 크게 보인다.
  * 폰 폭에서는 두 손가락 확대·두 번 탭 확대(PinchZoom). Esc·배경 누르기·닫기 버튼으로 닫는다.
  */
 export function RefImageViewer({
-  kind,
-  id,
+  source,
   thumbnail,
   name,
   returnFocus,
   onClose
 }: {
-  kind: 'vibe' | 'charref'
-  id: number
+  /** 원본 미리보기를 받아올 항목. 없으면 썸네일만 보인다 */
+  source?: { kind: 'vibe' | 'charref'; id: number }
   /** 목록 썸네일 (base64 webp) */
   thumbnail: string
   name: string
@@ -34,11 +34,13 @@ export function RefImageViewer({
   const t = useT()
   const compact = useCompactLayout()
   const [image, setImage] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(source !== undefined)
   const closeRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     // 항목마다 key로 새로 그리므로(ref-overlay) 처음 상태에서 시작한다
+    if (!source) return
+    const { kind, id } = source
     let cancelled = false
     window.nais
       .invoke(kind === 'vibe' ? 'vibes:image' : 'crefs:image', { id })
@@ -54,7 +56,9 @@ export function RefImageViewer({
     return () => {
       cancelled = true
     }
-  }, [kind, id])
+    // source는 열 때 한 번만 본다 — 같은 항목이면 key가 같아 다시 그리지 않는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source?.kind, source?.id])
 
   // 열면 닫기 버튼으로 포커스를 옮기고, 닫으면 연 버튼(없으면 열기 전 자리)으로 돌려준다
   const returnTo = useRef(returnFocus)

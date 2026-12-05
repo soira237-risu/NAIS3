@@ -158,7 +158,9 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
       8,
       Math.min(rect.top + rect.height / 2 - size / 2, window.innerHeight - size - 8)
     )
-    setPreview({ src: thumb, top, left: rect.right + 10 })
+    // 카드 오른쪽 바깥이 창 밖이면 창 안쪽으로 당긴다 (좁은 창에서 잘려 보이지 않게)
+    const left = Math.max(8, Math.min(rect.right + 10, window.innerWidth - size - 8))
+    setPreview({ src: thumb, top, left })
   }
 
   const renderHeader = (row: { id: number }): React.ReactNode => {
@@ -497,8 +499,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
       {viewingItem && (
         <RefImageViewer
           key={viewingItem.id}
-          kind={kind}
-          id={viewingItem.id}
+          source={{ kind, id: viewingItem.id }}
           thumbnail={viewingItem.thumbnail}
           name={viewingItem.name}
           returnFocus={viewing?.opener}
