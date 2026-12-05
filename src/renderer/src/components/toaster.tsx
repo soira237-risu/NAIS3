@@ -20,7 +20,8 @@ export function Toaster(): React.JSX.Element {
   const dismiss = useToastStore((s) => s.dismiss)
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[200] flex flex-col items-center gap-2">
+    // 폰 폭: 아래쪽은 탭 막대와 생성 버튼 자리라 가리면 누를 수 없다 — 상단 바 바로 아래에 띄운다
+    <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[200] flex flex-col items-center gap-2 max-md:bottom-auto max-md:top-[calc(env(safe-area-inset-top)+3rem)] max-md:px-3">
       <AnimatePresence initial={true}>
         {toasts.map((t) => {
           const Icon = ICON[t.type]

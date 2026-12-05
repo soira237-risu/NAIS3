@@ -1047,5 +1047,6 @@ export const EN = {
   'ui.serverRestartingMessage':
     'The page reconnects and reloads by itself once the server is back.',
   'ui.serverRestartedTitle': 'The server has restarted',
-  'ui.serverRestartedReloading': 'Reloading the page with the updated data…'
+  'ui.serverRestartedReloading': 'Reloading the page with the updated data…',
+  'ui.pressBackAgainToLeave': 'Press back again to leave the app.'
 } as const satisfies MessageCatalog

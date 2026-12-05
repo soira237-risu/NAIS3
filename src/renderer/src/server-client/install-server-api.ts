@@ -1,3 +1,7 @@
+import { t } from '../lib/i18n'
+import { toast } from '../stores/toast-store'
+import { goBackInApp } from './back-actions'
+import { installBackGuard } from './back-guard'
 import { createBrowserFileIo } from './file-channels'
 import { browserLocalChannels } from './local-channels'
 import { createServerApi } from './server-api'
@@ -27,4 +31,11 @@ window.nais = createServerApi({
   localChannels: local.channels,
   beforeInvoke: local.beforeInvoke,
   onEventSource: (source) => lifecycle.attach(source)
+})
+
+// The browser's back button walks back through the app instead of leaving it on the first press
+installBackGuard({
+  target: window,
+  onBack: goBackInApp,
+  onLeaveHint: () => toast(t('ui.pressBackAgainToLeave'))
 })

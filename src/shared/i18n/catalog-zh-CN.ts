@@ -1007,5 +1007,6 @@ export const ZH_CN = {
   'ui.serverRestartingTitle': '正在重新启动服务器',
   'ui.serverRestartingMessage': '服务器恢复后会自动重新连接并重新加载页面。',
   'ui.serverRestartedTitle': '服务器已重新启动',
-  'ui.serverRestartedReloading': '正在用更新后的数据重新加载页面…'
+  'ui.serverRestartedReloading': '正在用更新后的数据重新加载页面…',
+  'ui.pressBackAgainToLeave': '再按一次返回即可离开应用。'
 } satisfies MessageCatalog

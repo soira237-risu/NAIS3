@@ -1025,7 +1025,8 @@ export const KO = {
   'ui.serverRestartingTitle': '서버를 다시 시작하는 중',
   'ui.serverRestartingMessage': '서버가 다시 켜지면 자동으로 다시 연결하고 화면을 새로 불러옵니다.',
   'ui.serverRestartedTitle': '서버가 다시 시작되었습니다',
-  'ui.serverRestartedReloading': '바뀐 데이터로 화면을 다시 불러오는 중…'
+  'ui.serverRestartedReloading': '바뀐 데이터로 화면을 다시 불러오는 중…',
+  'ui.pressBackAgainToLeave': '뒤로 가기를 한 번 더 누르면 앱에서 나갑니다.'
 } as const
 
 export type MessageId = keyof typeof KO
