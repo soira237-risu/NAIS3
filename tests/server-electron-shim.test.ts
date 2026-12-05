@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -205,6 +205,43 @@ describe('server electron shim: protocol and net.fetch', () => {
 
     const missing = await shim.net.fetch(pathToFileURL(join(workDir, 'missing.png')).toString())
     expect(missing.status).toBe(404)
+  })
+
+  it('validates file URLs with an ETag that changes when the file changes', async () => {
+    const { shim } = await loadShim()
+    const net = await import('../src/server/electron-shim/net')
+    const file = join(workDir, 'etag.png')
+    writeFileSync(file, Buffer.from('first'))
+    utimesSync(file, new Date('2026-01-01T00:00:00Z'), new Date('2026-01-01T00:00:00Z'))
+    const url = pathToFileURL(file).toString()
+
+    const full = await shim.net.fetch(url)
+    const etag = full.headers.get('etag')
+    expect(etag).toMatch(/^"[0-9a-f]+-[0-9a-f]+"$/)
+    expect(full.headers.get('last-modified')).toBe('Thu, 01 Jan 2026 00:00:00 GMT')
+    await expect(full.text()).resolves.toBe('first')
+
+    // Same bytes: 304 without a body, whatever form the validator list takes
+    for (const header of [etag!, `W/${etag}`, `"other", ${etag}`, '*']) {
+      const again = await shim.net.fetch(url, { headers: { 'if-none-match': header } })
+      expect(again.status, header).toBe(304)
+      expect(again.body, header).toBeNull()
+      expect(again.headers.get('etag')).toBe(etag)
+    }
+    expect((await shim.net.fetch(url, { headers: { 'if-none-match': '"other"' } })).status).toBe(
+      200
+    )
+
+    // Rewritten in place: a new validator, so the old copy is not reused
+    writeFileSync(file, Buffer.from('second!'))
+    const changed = await shim.net.fetch(url, { headers: { 'if-none-match': etag! } })
+    expect(changed.status).toBe(200)
+    expect(changed.headers.get('etag')).not.toBe(etag)
+    await expect(changed.text()).resolves.toBe('second!')
+
+    expect(net.etagMatches(null, etag!)).toBe(false)
+    expect(net.etagMatches('', etag!)).toBe(false)
+    expect(net.fileEtag(255, 1000.9)).toBe('"ff-3e8"')
   })
 })
 

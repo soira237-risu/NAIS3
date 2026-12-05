@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable, pipeline } from 'node:stream'
 import type { ReadableStream as NodeReadableStream } from 'node:stream/web'
 import { getProtocolHandler } from '../electron-shim/hub'
+import { etagMatches } from '../electron-shim/net'
 
 // GET /media?<query> is the desktop's `nais-image://local/?<query>`: the query is passed through
 // untouched to the main process's own protocol handler, so its checks (images root, memory
@@ -45,6 +46,25 @@ export async function serveMedia(
   // The file fetch advertises ranges, but the request's Range never reaches it (see above);
   // claiming support a full answer does not honour would mislead range-aware clients
   if (response.status !== 206) delete outgoing['accept-ranges']
+
+  // Original files carry an ETag (electron-shim/net.ts) but no caching rule of their own. The
+  // browser may keep them but must ask first; an unchanged file is then a 304 without a body
+  // instead of the whole image again. Thumbnails keep their own immutable rule.
+  const etag = outgoing['etag']
+  if (etag && (response.status === 200 || response.status === 206)) {
+    outgoing['cache-control'] ??= 'private, no-cache'
+    const ifNoneMatch = req.headers['if-none-match']
+    if (etagMatches(typeof ifNoneMatch === 'string' ? ifNoneMatch : undefined, etag)) {
+      if (response.body) void response.body.cancel().catch(() => {})
+      const notModified: Record<string, string> = {
+        etag,
+        'cache-control': outgoing['cache-control']
+      }
+      if (outgoing['last-modified']) notModified['last-modified'] = outgoing['last-modified']
+      res.writeHead(304, notModified).end()
+      return
+    }
+  }
   res.writeHead(response.status, outgoing)
   if (req.method === 'HEAD' || !response.body) {
     if (response.body) void response.body.cancel().catch(() => {})

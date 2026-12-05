@@ -26,6 +26,22 @@ const MIME_TYPES: Record<string, string> = {
 
 type ByteRange = { start: number; end: number }
 
+/**
+ * Validator for a file's current bytes: size and modification time, like most static servers.
+ * A file rewritten in place gets a new one, so a browser never reuses a stale copy.
+ */
+export function fileEtag(size: number, mtimeMs: number): string {
+  return `"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}"`
+}
+
+/** If-None-Match against an ETag: weak comparison, a list, or `*` (RFC 9110 13.1.2). */
+export function etagMatches(ifNoneMatch: string | null | undefined, etag: string): boolean {
+  if (!ifNoneMatch) return false
+  if (ifNoneMatch.trim() === '*') return true
+  const bare = (tag: string): string => tag.trim().replace(/^W\//, '')
+  return ifNoneMatch.split(',').some((tag) => bare(tag) === bare(etag))
+}
+
 /** Parses a single `bytes=` range. null = not satisfiable, undefined = no usable range header. */
 function parseRange(header: string | null, size: number): ByteRange | null | undefined {
   if (!header) return undefined
@@ -50,18 +66,28 @@ function parseRange(header: string | null, size: number): ByteRange | null | und
 async function fetchFile(url: string, init?: RequestInit): Promise<Response> {
   const path = fileURLToPath(url)
   let size: number
+  let mtimeMs: number
   try {
     const info = await stat(path)
     if (!info.isFile()) return new Response('not found', { status: 404 })
     size = info.size
+    mtimeMs = info.mtimeMs
   } catch {
     return new Response('not found', { status: 404 })
   }
+  const etag = fileEtag(size, mtimeMs)
   const headers = new Headers({
     'content-type': MIME_TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream',
-    'accept-ranges': 'bytes'
+    'accept-ranges': 'bytes',
+    etag,
+    'last-modified': new Date(mtimeMs).toUTCString()
   })
-  const range = parseRange(new Headers(init?.headers).get('range'), size)
+  const requestHeaders = new Headers(init?.headers)
+  // The caller already has these bytes: answer without opening the file
+  if (etagMatches(requestHeaders.get('if-none-match'), etag)) {
+    return new Response(null, { status: 304, headers })
+  }
+  const range = parseRange(requestHeaders.get('range'), size)
   if (range === null) {
     headers.set('content-range', `bytes */${size}`)
     return new Response(null, { status: 416, headers })
