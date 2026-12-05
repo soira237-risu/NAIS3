@@ -69,10 +69,16 @@ RUN node -e " \
     " \
  && install -d -o node -g node -m 0755 /data
 
+# MALLOC_ARENA_MAX: glibc gives each thread (tag-search and tokenizer workers, libvips) its own
+# malloc arena and rarely returns their freed memory. Two arenas keep the process smaller under the
+# NAS's tight mem_limit: in a run of three rounds of worker use and 20 thumbnails each on Node 22 /
+# glibc, the peak RSS went from 484 to 399 MB and the RSS after the workers retired from 272 to
+# 186 MB. Compose can override it like any other variable.
 ENV NAIS_DATA_DIR=/data \
     NAIS_HOST=0.0.0.0 \
     NAIS_PORT=8080 \
-    HOME=/tmp
+    HOME=/tmp \
+    MALLOC_ARENA_MAX=2
 
 # Default non-root user; compose overrides it with the NAS owner of the data folders
 USER node
