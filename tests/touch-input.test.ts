@@ -11,7 +11,8 @@ function pointerDown(pointerType: string): void {
 
 const click = (init: { detail?: number; pointerType?: string }): { nativeEvent: Event } => {
   const event = new MouseEvent('click', { detail: init.detail ?? 1 })
-  if (init.pointerType !== undefined) Object.defineProperty(event, 'pointerType', { value: init.pointerType })
+  if (init.pointerType !== undefined)
+    Object.defineProperty(event, 'pointerType', { value: init.pointerType })
   return { nativeEvent: event }
 }
 
@@ -61,4 +62,17 @@ describe('history thumbnail delete button', () => {
     expect(guard).toBeGreaterThan(-1)
     expect(guard).toBeLessThan(block.indexOf('deleteOne('))
   })
+})
+
+describe('dropdown row buttons on phone widths', () => {
+  // 호버 때만 보이던 이름 바꾸기·복제·삭제 버튼: hover를 알리는 폰에서 투명한 채 눌리지 않게 폰 폭에서는 늘 보인다
+  const hoverOnly = /className="[^"]*opacity-0[^"]*group-hover:opacity-100[^"]*"/g
+  for (const file of ['scene-mode.tsx', 'prompt-preset-bar.tsx', 'resolution-picker.tsx']) {
+    it(`${file} shows them on phone widths`, () => {
+      const source = readFileSync(`src/renderer/src/components/${file}`, 'utf8')
+      const classes = source.match(hoverOnly) ?? []
+      expect(classes.length).toBeGreaterThan(0)
+      for (const c of classes) expect(c).toContain('max-md:opacity-100')
+    })
+  }
 })
