@@ -29,7 +29,7 @@ import { imageUrl, thumbnailFallback } from '../lib/constants'
 import { useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
 import { useCompactLayout } from '../lib/compact'
-import { useDragSensors } from '../lib/dnd-sensors'
+import { mouseDragListeners, signalTouchDragStart, useDragSensors } from '../lib/dnd-sensors'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLibraryStore } from '../stores/library-store'
@@ -123,10 +123,12 @@ export function LibraryMode(): React.JSX.Element {
   const [lightboxIdx, setLightboxIdx] = useState(-1)
   const sentinelRef = useRef<HTMLDivElement>(null)
 
-  // 드래그 재정렬 (5px 이동해야 시작 — 클릭과 구분). DragOverlay 클론 방식은 씬 그리드와 동일
+  // 드래그 재정렬 (마우스는 5px 이동해야 시작 — 클릭과 구분. 손가락은 편집 모드에서만 길게 눌러서).
+  // DragOverlay 클론 방식은 씬 그리드와 동일
   const sensors = useDragSensors(5)
   const [dragImg, setDragImg] = useState<LibraryImage | null>(null)
   const onDragStart = (e: DragStartEvent): void => {
+    signalTouchDragStart(e)
     setDragImg(images.find((i) => `img-${i.id}` === e.active.id) ?? null)
   }
   // 편집 모드에서 선택된 이미지를 끌면 선택 전체가 함께 움직인다 (스택 드롭/우클릭 공용)
@@ -650,7 +652,8 @@ function ImageCard({
       <div
         ref={sortable.setNodeRef}
         {...sortable.attributes}
-        {...sortable.listeners}
+        // 손가락 끌기는 편집 모드에서만 — 평소엔 그리드를 스크롤하던 손가락이 이미지를 옮기지 않는다
+        {...(editMode ? sortable.listeners : mouseDragListeners(sortable.listeners))}
         className={cn(
           'group relative cursor-pointer touch-manipulation overflow-hidden rounded-lg border bg-surface-2 transition',
           editMode && checked ? 'border-accent ring-2 ring-accent/40' : 'border-line'

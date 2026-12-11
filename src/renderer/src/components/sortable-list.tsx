@@ -8,9 +8,13 @@ import {
 } from '@dnd-kit/sortable'
 import { useRef, type CSSProperties } from 'react'
 import { cn } from '../lib/utils'
-import { useDragSensors } from '../lib/dnd-sensors'
+import { mouseDragListeners, signalTouchDragStart, useDragSensors } from '../lib/dnd-sensors'
+import { TouchDragHandle } from './touch-drag-handle'
 
-/** 드롭다운 목록용 세로 드래그 정렬 컨테이너 — onReorder에 새 id 순서 전달 */
+/**
+ * 드롭다운 목록용 세로 드래그 정렬 컨테이너 — onReorder에 새 id 순서 전달.
+ * 마우스는 행 어디서든, 손가락은 행 앞의 손잡이에서만 끈다
+ */
 export function SortableList<Id extends number | string>({
   ids,
   onReorder,
@@ -20,7 +24,7 @@ export function SortableList<Id extends number | string>({
   onReorder: (ids: Id[]) => void
   children: React.ReactNode
 }): React.JSX.Element {
-  const sensors = useDragSensors(4)
+  const sensors = useDragSensors(4, 'handle')
   const onDragEnd = (e: DragEndEvent): void => {
     const { active, over } = e
     if (!over || active.id === over.id) return
@@ -35,6 +39,7 @@ export function SortableList<Id extends number | string>({
       collisionDetection={closestCenter}
       // 목록 밖으로 못 끌고 나가게 — 세로만, 컨테이너 안에서만
       modifiers={[restrictToVerticalAxis, restrictToParentElement]}
+      onDragStart={signalTouchDragStart}
       onDragEnd={onDragEnd}
     >
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
@@ -44,8 +49,11 @@ export function SortableList<Id extends number | string>({
   )
 }
 
+// dnd-kit useSortable은 렌더 중 ref/listener props를 JSX에 전달하는 것이 공식 사용 패턴이다.
+/* eslint-disable react-hooks/refs */
 /**
- * 드래그 가능한 행 — 행 전체가 드래그 대상 (4px 이동해야 시작이라 클릭과 충돌 없음).
+ * 드래그 가능한 행 — 마우스는 행 전체가 드래그 대상 (4px 이동해야 시작이라 클릭과 충돌 없음).
+ * 손가락은 맨 앞 손잡이(TouchDragHandle)에서만 끈다 — 스크롤·탭이 순서를 바꾸지 않게.
  * onTap: 드래그가 아니라 "탭"(거의 안 움직인 클릭)일 때 발화. dnd-kit가 native click을
  * 삼키는 경우가 있어, 네이티브 onClick 대신 이 콜백으로 선택을 처리한다 (B9 신뢰성).
  */
@@ -76,7 +84,7 @@ export function SortableRow({
       style={style}
       className={cn('flex touch-manipulation items-center', className)}
       {...sortable.attributes}
-      {...sortable.listeners}
+      {...mouseDragListeners(sortable.listeners)}
       // capture 단계에서 좌표 기록 (dnd 리스너보다 먼저, 덮어쓰지 않음)
       onPointerDownCapture={(e) => {
         downPos.current = { x: e.clientX, y: e.clientY }
@@ -91,7 +99,9 @@ export function SortableRow({
         onTap()
       }}
     >
+      <TouchDragHandle listeners={sortable.listeners} />
       {children}
     </div>
   )
 }
+/* eslint-enable react-hooks/refs */
