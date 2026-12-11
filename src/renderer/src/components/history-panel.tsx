@@ -5,6 +5,7 @@ import { thumbnailFallback } from '../lib/constants'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
 import { KindBadge } from '../lib/kind-icon'
+import { isTouchClick } from '../lib/touch-input'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLayoutStore } from '../stores/layout-store'
 import { askConfirm } from '../stores/dialog-store'
@@ -174,12 +175,15 @@ export function HistoryPanel(): React.JSX.Element {
                     )}
                     <KindBadge kind={item.kind} />
                     {/* 호버 삭제 — 기록만 삭제 (파일 보존). 터치 화면에는 호버가 없어 늘 보이게 되는데, 확인 없이
-                        지우는 버튼이 썸네일 위에 있으면 잘못 누르기 쉽다 — 숨기고 길게 누르기 메뉴의 삭제를 쓴다 */}
+                        지우는 버튼이 썸네일 위에 있으면 잘못 누르기 쉽다 — 숨기고 길게 누르기 메뉴의 삭제를 쓴다.
+                        hover가 있다고 알리는 터치 기기도 있어 폰 폭에서는 늘 숨기고, 손가락 탭은 지우지 않고
+                        썸네일 탭(이미지 열기)으로 넘긴다 */}
                     <span
                       role="button"
-                      className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100 [@media(hover:none)]:hidden"
+                      className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100 max-md:hidden [@media(hover:none)]:hidden"
                       title={t('ui.removeFromHistoryFilePreserved')}
                       onClick={(e) => {
+                        if (isTouchClick(e)) return
                         e.stopPropagation()
                         void deleteOne(item.id, item.filePath)
                       }}
