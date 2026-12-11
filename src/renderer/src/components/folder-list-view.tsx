@@ -12,7 +12,8 @@ import { memo, useState, type CSSProperties } from 'react'
 import { FOLDER_COLORS, type ListFolder } from '@shared/types'
 import { useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
-import { useDragSensors } from '../lib/dnd-sensors'
+import { mouseDragListeners, signalTouchDragStart, useDragSensors } from '../lib/dnd-sensors'
+import { TouchDragHandle } from './touch-drag-handle'
 import { DIVIDER_KEY, rowKey, type DisplayRow, type FolderListItem } from '../lib/folder-list'
 import {
   ContextMenu,
@@ -73,11 +74,18 @@ function GridItem({
     <div
       ref={sortable.setNodeRef}
       style={dndStyle(sortable, true)}
-      className={cn('touch-manipulation', sortable.isDragging && 'z-20 opacity-70')}
+      className={cn('relative touch-manipulation', sortable.isDragging && 'z-20 opacity-70')}
       {...(disabled ? {} : sortable.attributes)}
-      {...(disabled ? {} : sortable.listeners)}
+      {...(disabled ? {} : mouseDragListeners(sortable.listeners))}
     >
       {children}
+      {/* 손가락은 타일 귀퉁이 손잡이로만 끈다 — 그리드를 스크롤하다 타일이 끌려가지 않게 */}
+      {!disabled && (
+        <TouchDragHandle
+          listeners={sortable.listeners}
+          className="absolute left-1 top-1 z-10 size-7 rounded-md bg-black/45 text-white"
+        />
+      )}
     </div>
   )
 }
@@ -120,8 +128,14 @@ function FolderRowInner({
             sortable.isDragging && 'relative z-20 opacity-75'
           )}
           {...(searching || editing ? {} : sortable.attributes)}
-          {...(searching || editing ? {} : sortable.listeners)}
+          {...(searching || editing ? {} : mouseDragListeners(sortable.listeners))}
         >
+          {/* 손가락은 이 손잡이로만 끈다 (마우스는 행 어디서든) */}
+          <TouchDragHandle
+            listeners={sortable.listeners}
+            disabled={searching || editing}
+            className="-ml-1"
+          />
           <button className="text-muted" onClick={() => actions.toggleCollapse(folder.id)}>
             {folder.collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
           </button>
@@ -285,9 +299,14 @@ function ItemRow({
         sortable.isDragging && 'relative z-20 opacity-75'
       )}
       {...(disabled ? {} : sortable.attributes)}
-      {...(disabled ? {} : sortable.listeners)}
+      {...(disabled ? {} : mouseDragListeners(sortable.listeners))}
     >
-      {children}
+      {/* 손가락은 카드 앞 손잡이로만 끈다 — 카드를 스크롤·조작하다 순서가 바뀌지 않게.
+          펼친 동안(disabled)에도 자리를 지켜 카드 폭이 출렁이지 않는다 */}
+      <div className="flex items-stretch">
+        <TouchDragHandle listeners={sortable.listeners} disabled={disabled} className="w-6" />
+        <div className="min-w-0 flex-1">{children}</div>
+      </div>
     </motion.div>
   )
 }
@@ -433,7 +452,7 @@ export function FolderListView<T extends FolderListItem>({
   renderKey?: unknown
 }): React.JSX.Element {
   const grid = renderTile != null && columns != null
-  const sensors = useDragSensors(5)
+  const sensors = useDragSensors(5, 'handle')
   // 폴더 드래그 중엔 소속 카드를 임시로 접는다 — "따라오는지 애매한" UX 제거
   const [draggingFolderId, setDraggingFolderId] = useState<number | null>(null)
 
@@ -450,6 +469,7 @@ export function FolderListView<T extends FolderListItem>({
   }
 
   function handleDragStart(e: DragStartEvent): void {
+    signalTouchDragStart(e)
     const key = String(e.active.id)
     setDraggingFolderId(key.startsWith('f-') ? Number(key.slice(2)) : null)
   }

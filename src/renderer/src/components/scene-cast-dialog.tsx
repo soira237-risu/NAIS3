@@ -276,7 +276,7 @@ function CastRow({
   return (
     <div
       className={cn(
-        'flex w-full items-center gap-2.5 rounded-lg border border-line bg-surface-2/40 px-3 py-2',
+        'flex w-full min-w-0 items-center gap-2.5 rounded-lg border border-line bg-surface-2/40 px-3 py-2',
         editing && 'border-accent/60 ring-1 ring-accent/40'
       )}
     >

@@ -41,7 +41,7 @@ import { askConfirm, askText } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
 import { useCompactLayout } from '../lib/compact'
-import { useDragSensors } from '../lib/dnd-sensors'
+import { mouseDragListeners, signalTouchDragStart, useDragSensors } from '../lib/dnd-sensors'
 import { ReserveCount } from './reserve-count'
 import { SceneCastDialog } from './scene-cast-dialog'
 import { SceneDetail } from './scene-detail'
@@ -364,11 +364,12 @@ function SceneGrid(): React.JSX.Element {
     if (el && savedGridScroll > 0 && el.scrollTop === 0) el.scrollTop = savedGridScroll
   }, [scenes.length])
 
-  // 드래그 재정렬 (5px 이동해야 시작 — 클릭과 구분).
+  // 드래그 재정렬 (마우스는 5px 이동해야 시작 — 클릭과 구분. 손가락은 편집 모드에서만 길게 눌러서).
   // DragOverlay 사용: 드래그 중엔 가벼운 클론이 커서를 따라가고 원본은 숨겨 프레임 저하 방지
   const sensors = useDragSensors(5)
   const [dragScene, setDragScene] = useState<Scene | null>(null)
   const onDragStart = (e: DragStartEvent): void => {
+    signalTouchDragStart(e)
     setDragScene(scenes.find((s) => `scene-${s.id}` === e.active.id) ?? null)
   }
   const onDragEnd = (e: DragEndEvent): void => {
@@ -862,7 +863,8 @@ const SceneCard = memo(function SceneCard({
         <div
           ref={sortable.setNodeRef}
           {...sortable.attributes}
-          {...sortable.listeners}
+          // 손가락 끌기는 편집 모드에서만 — 평소엔 그리드를 스크롤하던 손가락이 카드를 옮기지 않는다
+          {...(editMode ? sortable.listeners : mouseDragListeners(sortable.listeners))}
           className={cn(
             'group relative touch-manipulation overflow-hidden rounded-lg border bg-surface-2 transition',
             editMode && checked ? 'border-accent ring-2 ring-accent/40' : 'border-line',
