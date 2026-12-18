@@ -126,8 +126,11 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
   useSelectAllShortcut(editMode, () => setSelected(new Set(visibleIds)))
   const selectItem = (id: number, e: React.MouseEvent): void =>
     setSelected((prev) => applyClickSelection(prev, visibleIds, id, e, anchorRef))
-  // memo된 카드가 편집 모드/선택 변화에 리렌더되도록
-  const renderKey = useMemo(() => (editMode ? selected : null), [editMode, selected])
+  // memo된 카드가 모델 전환·편집 모드·선택 변화에 리렌더되도록
+  const renderKey = useMemo(
+    () => `${model}:${editMode ? Array.from(selected).join(',') : ''}`,
+    [model, editMode, selected]
+  )
 
   const bulkDelete = async (): Promise<void> => {
     if (
@@ -158,8 +161,11 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
       8,
       Math.min(rect.top + rect.height / 2 - size / 2, window.innerHeight - size - 8)
     )
-    // 카드 오른쪽 바깥이 창 밖이면 창 안쪽으로 당긴다 (좁은 창에서 잘려 보이지 않게)
-    const left = Math.max(8, Math.min(rect.right + 10, window.innerWidth - size - 8))
+    const rightSpace = window.innerWidth - (rect.right + 10)
+    const left =
+      rightSpace >= size + 8
+        ? rect.right + 10
+        : Math.max(8, Math.min(rect.left - size - 10, window.innerWidth - size - 8))
     setPreview({ src: thumb, top, left })
   }
 
@@ -326,19 +332,34 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
         <Button
           size="icon"
           variant="ghost"
-          className="h-7 w-7"
+          className="h-7 w-7 shrink-0"
+          aria-label={t('ui.close')}
           title={t('ui.close')}
           onClick={() => setOverlayOpen(false)}
         >
           <X size={15} />
         </Button>
-        <span className="text-[13px] font-medium">
+        <span className="min-w-0 truncate text-[13px] font-medium">
           {kind === 'vibe' ? t('ui.vibeTransfer') : t('ui.characterReference')}
         </span>
         {enabledCount > 0 && (
-          <span className="rounded-full bg-accent-soft px-1.5 font-mono text-[10.5px] text-accent-ink">
+          <span className="shrink-0 rounded-full bg-accent-soft px-1.5 font-mono text-[10.5px] text-accent-ink">
             {enabledCount}
           </span>
+        )}
+        {enabledCount > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-6 shrink-0 px-2 text-[11px]"
+            onClick={() => {
+              for (const item of items) {
+                if (item.enabled) update(item.id, { enabled: false })
+              }
+            }}
+          >
+            {t('ui.disableAll')}
+          </Button>
         )}
       </div>
 
@@ -421,7 +442,10 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden no-scrollbar">
+      <div
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden no-scrollbar"
+        onScroll={() => setPreview(null)}
+      >
         <FolderListView
           rows={rows}
           searching={searching}
@@ -454,6 +478,9 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
                 }}
               >
                 <Pencil size={13} /> {t('ui.rename')}
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => void duplicate(row.id)}>
+                <Copy size={13} /> {t('ui.duplicate')}
               </ContextMenuItem>
               <ContextMenuSeparator />
               <ContextMenuItem danger onSelect={() => remove(row.id)}>
