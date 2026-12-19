@@ -1,5 +1,5 @@
 import { useReducedMotion } from 'motion/react'
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   clampPan,
   doubleTapTarget,
@@ -76,6 +76,21 @@ function PinchZoomSurface({
   const pointers = useRef(new Map<number, Point>())
   const gesture = useRef<Gesture | null>(null)
   const lastTap = useRef<Tap | null>(null)
+
+  // 끌기·두 손가락 확대로 판정된 손가락 움직임은 이 상자가 다 처리했다고 브라우저에 알린다(touchmove 소비).
+  // touch-action: none만으로는 부족하다 — Chrome은 손을 뗄 때 화면에 안 보이는 관성 스크롤(fling)을 잠시
+  // 돌리고, 그동안 누른 다음 탭을 '관성 멈추기'로 보고 click 없이 삼킨다(라이트박스에서 옆으로 넘긴 직후
+  // 닫기·이전·다음 버튼의 첫 탭이 무시되던 원인). 움직이지 않는 탭·길게 누르기(메뉴)는 소비하지 않는다.
+  // React의 onTouchMove는 passive라 preventDefault가 듣지 않아 네이티브 리스너로 붙인다
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const onTouchMove = (e: TouchEvent): void => {
+      if (e.cancelable && gesture.current?.moved) e.preventDefault()
+    }
+    el.addEventListener('touchmove', onTouchMove, { passive: false })
+    return () => el.removeEventListener('touchmove', onTouchMove)
+  }, [])
 
   const setZoom = (next: ZoomState, animate = false): void => {
     current.current = next
