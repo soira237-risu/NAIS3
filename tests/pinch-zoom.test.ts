@@ -117,3 +117,66 @@ describe('PinchZoom on wide screens', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('PinchZoom touch moves', () => {
+  async function mount(): Promise<{
+    pointer: (type: string, x: number) => Promise<void>
+    touchMove: () => boolean
+    done: () => Promise<void>
+  }> {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    await act(async () =>
+      root.render(h(PinchZoom, { enabled: true, resetKey: 'a' }, h('img', { alt: '' })))
+    )
+    const surface = container.querySelector('[data-pinch-zoom]') as HTMLElement
+    const pointer = (type: string, x: number): Promise<void> =>
+      act(async () => {
+        surface.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            pointerId: 1,
+            pointerType: 'touch',
+            clientX: x,
+            clientY: 0
+          })
+        )
+      })
+    /** 브라우저가 pointermove 다음에 보내는 touchmove — 소비됐는지 돌려준다 */
+    const touchMove = (): boolean => {
+      const e = new Event('touchmove', { bubbles: true, cancelable: true })
+      surface.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    const done = async (): Promise<void> => {
+      await act(async () => root.unmount())
+      container.remove()
+      vi.unstubAllGlobals()
+    }
+    return { pointer, touchMove, done }
+  }
+
+  // 소비하지 않으면 Chrome이 손을 뗀 뒤 안 보이는 관성 스크롤을 돌리고, 그동안의 다음 탭(닫기 버튼 등)을 삼킨다
+  it('consumes the touch moves of a swipe so the browser starts no fling', async () => {
+    const { pointer, touchMove, done } = await mount()
+    await pointer('pointerdown', 100)
+    await pointer('pointermove', 104)
+    expect(touchMove()).toBe(false)
+    await pointer('pointermove', 60)
+    expect(touchMove()).toBe(true)
+    await pointer('pointerup', 20)
+    expect(touchMove()).toBe(false)
+    await done()
+  })
+
+  it('leaves a finger that stays put alone, so taps and long presses still work', async () => {
+    const { pointer, touchMove, done } = await mount()
+    await pointer('pointerdown', 100)
+    await pointer('pointermove', 103)
+    expect(touchMove()).toBe(false)
+    await pointer('pointerup', 103)
+    await done()
+  })
+})
