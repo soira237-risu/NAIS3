@@ -13,7 +13,7 @@ export const ContextMenuRadioGroup = ContextMenuPrimitive.RadioGroup
 export function ContextMenuContent({
   className,
   ...props
-}: ComponentProps<typeof ContextMenuPrimitive.Content>) {
+}: ComponentProps<typeof ContextMenuPrimitive.Content>): React.JSX.Element {
   return (
     <ContextMenuPrimitive.Portal>
       <ContextMenuPrimitive.Content
@@ -32,11 +32,11 @@ export function ContextMenuItem({
   inset,
   danger,
   ...props
-}: ComponentProps<typeof ContextMenuPrimitive.Item> & { inset?: boolean; danger?: boolean }) {
+}: ComponentProps<typeof ContextMenuPrimitive.Item> & { inset?: boolean; danger?: boolean }): React.JSX.Element {
   return (
     <ContextMenuPrimitive.Item
       className={cn(
-        'relative flex cursor-default select-none items-center gap-2 rounded-sm px-3 py-1.5 text-[12.5px] max-md:min-h-10 outline-none transition-colors data-[disabled]:pointer-events-none data-[highlighted]:bg-surface-2',
+        'relative flex cursor-default select-none items-center gap-2 rounded-sm px-3 py-1.5 text-[12.5px] max-md:min-h-10 outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-2',
         inset && 'pl-8',
         danger ? 'text-danger-ink data-[highlighted]:text-danger-ink' : 'text-ink',
         className
@@ -51,11 +51,11 @@ export function ContextMenuCheckboxItem({
   children,
   checked,
   ...props
-}: ComponentProps<typeof ContextMenuPrimitive.CheckboxItem>) {
+}: ComponentProps<typeof ContextMenuPrimitive.CheckboxItem>): React.JSX.Element {
   return (
     <ContextMenuPrimitive.CheckboxItem
       className={cn(
-        'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-3 text-[12.5px] max-md:min-h-10 text-ink outline-none transition-colors data-[disabled]:pointer-events-none data-[highlighted]:bg-surface-2',
+        'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-3 text-[12.5px] max-md:min-h-10 text-ink outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-2',
         className
       )}
       checked={checked}
@@ -75,11 +75,11 @@ export function ContextMenuRadioItem({
   className,
   children,
   ...props
-}: ComponentProps<typeof ContextMenuPrimitive.RadioItem>) {
+}: ComponentProps<typeof ContextMenuPrimitive.RadioItem>): React.JSX.Element {
   return (
     <ContextMenuPrimitive.RadioItem
       className={cn(
-        'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-3 text-[12.5px] max-md:min-h-10 text-ink outline-none transition-colors data-[disabled]:pointer-events-none data-[highlighted]:bg-surface-2',
+        'relative flex cursor-default select-none items-center rounded-sm py-1.5 pl-8 pr-3 text-[12.5px] max-md:min-h-10 text-ink outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-2',
         className
       )}
       {...props}
@@ -99,7 +99,7 @@ export function ContextMenuSubTrigger({
   inset,
   children,
   ...props
-}: ComponentProps<typeof ContextMenuPrimitive.SubTrigger> & { inset?: boolean }) {
+}: ComponentProps<typeof ContextMenuPrimitive.SubTrigger> & { inset?: boolean }): React.JSX.Element {
   return (
     <ContextMenuPrimitive.SubTrigger
       className={cn(
@@ -118,7 +118,7 @@ export function ContextMenuSubTrigger({
 export function ContextMenuSubContent({
   className,
   ...props
-}: ComponentProps<typeof ContextMenuPrimitive.SubContent>) {
+}: ComponentProps<typeof ContextMenuPrimitive.SubContent>): React.JSX.Element {
   return (
     <ContextMenuPrimitive.SubContent
       className={cn(
@@ -133,7 +133,7 @@ export function ContextMenuSubContent({
 export function ContextMenuSeparator({
   className,
   ...props
-}: ComponentProps<typeof ContextMenuPrimitive.Separator>) {
+}: ComponentProps<typeof ContextMenuPrimitive.Separator>): React.JSX.Element {
   return (
     <ContextMenuPrimitive.Separator className={cn('my-1 h-px bg-line', className)} {...props} />
   )

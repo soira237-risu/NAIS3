@@ -100,8 +100,11 @@ export function CharacterOverlay(): React.JSX.Element {
   const move = useCharactersStore((s) => s.move)
   const useCoords = useGenerationStore((s) => s.request.useCoords)
   const model = useGenerationStore((s) => s.request.model)
-  const outputWidth = useGenerationStore((s) => s.request.width)
-  const outputHeight = useGenerationStore((s) => s.request.height)
+  const source = useGenerationStore((s) => s.source)
+  const reqWidth = useGenerationStore((s) => s.request.width)
+  const reqHeight = useGenerationStore((s) => s.request.height)
+  const outputWidth = source ? source.width : reqWidth
+  const outputHeight = source ? source.height : reqHeight
   const patch = useGenerationStore((s) => s.patchRequest)
   const maxCharacters = modelCapabilities(model).maxCharacters
   const tokenLimit = promptTokenLimit(model)
@@ -148,8 +151,11 @@ export function CharacterOverlay(): React.JSX.Element {
       8,
       Math.min(rect.top + rect.height / 2 - size / 2, window.innerHeight - size - 8)
     )
-    // 카드 오른쪽 바깥이 창 밖이면 창 안쪽으로 당긴다 (좁은 창에서 잘려 보이지 않게)
-    const left = Math.max(8, Math.min(rect.right + 10, window.innerWidth - size - 8))
+    const rightSpace = window.innerWidth - (rect.right + 10)
+    const left =
+      rightSpace >= size + 8
+        ? rect.right + 10
+        : Math.max(8, Math.min(rect.left - size - 10, window.innerWidth - size - 8))
     setHoverPreview({ src, top, left })
   }
 
@@ -166,6 +172,7 @@ export function CharacterOverlay(): React.JSX.Element {
   }, [folders, items, searching, search])
 
   const enabledCount = items.filter((c) => c.enabled && c.prompt.trim()).length
+  const anyEnabled = items.some((c) => c.enabled)
   const positionableCharacters = useMemo(
     () => getPositionableCharacters(items, model),
     [items, model]
@@ -309,8 +316,12 @@ export function CharacterOverlay(): React.JSX.Element {
     >
       <Switch
         checked={char.enabled}
+        aria-label={char.name || t('ui.character')}
         onCheckedChange={(v) => {
-          if (v && !canEnableAnotherCharacter(model, enabledCount)) return
+          if (v && !canEnableAnotherCharacter(model, enabledCount)) {
+            toast(t('ui.maxCharactersReached', maxCharacters), 'info')
+            return
+          }
           updateCard(char.id, { enabled: v }, maxCharacters)
         }}
       />
@@ -472,11 +483,11 @@ export function CharacterOverlay(): React.JSX.Element {
             {enabledCount}/{maxCharacters}
           </span>
         )}
-        {enabledCount > 0 && (
+        {anyEnabled && (
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-[11px]"
+            className="h-6 shrink-0 px-2 text-[11px]"
             title={t('ui.disableAllActiveCharacters')}
             onClick={disableAll}
           >
@@ -641,7 +652,10 @@ export function CharacterOverlay(): React.JSX.Element {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden no-scrollbar">
+      <div
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden no-scrollbar"
+        onScroll={() => setHoverPreview(null)}
+      >
         <FolderListView
           rows={rows}
           searching={searching}

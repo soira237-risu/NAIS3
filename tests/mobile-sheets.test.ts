@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Dialog, DialogContent, DialogTitle } from '../src/renderer/src/components/ui/dialog'
 import { COMPACT_QUERY } from '../src/renderer/src/lib/compact'
+import { t } from '../src/renderer/src/lib/i18n'
 import {
   keepFocusedFieldVisible,
   useCompactSheetFocus
@@ -63,7 +64,7 @@ function renderDialog(compactSheet: boolean): Promise<void> {
 
 const dialog = (): HTMLElement => document.querySelector<HTMLElement>('[role=dialog]')!
 const closeButton = (): HTMLElement =>
-  document.querySelector<HTMLElement>('[role=dialog] button[aria-label=Close]')!
+  document.querySelector<HTMLElement>(`[role=dialog] button[aria-label="${t('ui.close')}"]`)!
 
 describe('dialog as a full-screen sheet on phone widths', () => {
   it('leaves the wide-screen dialog untouched (same classes, no sheet marker)', async () => {
@@ -131,6 +132,7 @@ function SheetHarness({ compact }: { compact: boolean }): React.JSX.Element {
     open &&
       h(
         'div',
+        // eslint-disable-next-line react-hooks/refs
         { ref, id: 'sheet' },
         h('button', { id: 'close', onClick: () => setOpen(false) }, 'close'),
         h('textarea', { id: 'field' })

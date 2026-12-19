@@ -244,7 +244,9 @@ describe('character card thumbnails', () => {
         new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' })
       )
     })
-    // 176px 미리보기가 390px 창 안에 든다
-    expect(floating()!.style.left).toBe(`${390 - 176 - 8}px`)
+    // 176px 미리보기가 390px 창 안에 든다 (오른쪽·왼쪽 어디에도 자리가 없으면 왼쪽 끝으로)
+    const left = parseFloat(floating()!.style.left)
+    expect(left).toBeGreaterThanOrEqual(8)
+    expect(left + 176).toBeLessThanOrEqual(390 - 8)
   })
 })

@@ -71,19 +71,39 @@ export function ImageContextMenu({
         </ContextMenuItem>
         <ContextMenuItem
           onSelect={async () => {
-            const { copied } = await window.nais.invoke('images:copy', { filePath })
-            if (copied) toast(t('ui.copiedToClipboard'), 'success')
+            try {
+              const { copied } = await window.nais.invoke('images:copy', { filePath })
+              toast(
+                copied ? t('ui.copiedToClipboard') : t('ui.copyFailed'),
+                copied ? 'success' : 'error'
+              )
+            } catch {
+              toast(t('ui.copyFailed'), 'error')
+            }
           }}
         >
           <Copy size={13} className="text-hue-teal" /> {t('ui.copyImage')}
         </ContextMenuItem>
-        <ContextMenuItem onSelect={() => void window.nais.invoke('images:saveAs', { filePath })}>
+        <ContextMenuItem
+          onSelect={async () => {
+            try {
+              const { saved } = await window.nais.invoke('images:saveAs', { filePath })
+              if (saved) toast(t('ui.saved'), 'success')
+            } catch {
+              toast(t('ui.saveFailed'), 'error')
+            }
+          }}
+        >
           <Download size={13} className="text-hue-emerald" /> {t('ui.saveAs')}
         </ContextMenuItem>
         {/* 파일 탐색기는 Electron 창에서만 열 수 있다 */}
         {hasDesktopShell() && (
           <ContextMenuItem
-            onSelect={() => void window.nais.invoke('images:showInFolder', { filePath })}
+            onSelect={() => {
+              void window.nais.invoke('images:showInFolder', { filePath }).catch(() => {
+                toast(t('ui.noGeneratedImageFolderYet'), 'info')
+              })
+            }}
           >
             <FolderOpen size={13} className="text-hue-amber" /> {t('ui.showInFileExplorer')}
           </ContextMenuItem>
