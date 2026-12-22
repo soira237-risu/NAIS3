@@ -87,7 +87,30 @@ export interface ServerApiOptions {
    * resolves to null, card lists come with their thumbnails inline.
    */
   thumbCache?: ThumbCache | null | Promise<ThumbCache | null>
+  /** Told about every sign that the server can or cannot be reached */
+  connection?: ConnectionSignals
+  /** Shown to the user when a request got no answer (the browser says "Failed to fetch") */
+  unreachableMessage?: () => string
 }
+
+/** What the page learns about the server from its own traffic (connection-status.ts) */
+export interface ConnectionSignals {
+  streamOpened(): void
+  streamFailed(): void
+  requestAnswered(): void
+  requestFailed(): void
+}
+
+/** The request never got an answer from the server (no network, server down, proxy error) */
+export class ServerUnreachableError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = 'ServerUnreachableError'
+  }
+}
+
+/** A proxy in front of the server (tailscale serve) answers these while the server is down */
+const PROXY_DOWN_STATUS = new Set([502, 503, 504])
 
 const CLOSED = 2
 
@@ -102,6 +125,8 @@ export type ServerNaisApi = NaisApi & {
   runtime: 'server'
   /** This page's id: events a handler sends to its caller only (event.sender) reach it. */
   readonly clientId: string
+  /** Opens a new event stream now instead of waiting for the browser's own retry */
+  reconnect(): void
 }
 
 export function createServerApi(options: ServerApiOptions): ServerNaisApi {
@@ -118,28 +143,47 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   let resyncing: Promise<void> | null = null
   let lastBalanceAt = Number.NEGATIVE_INFINITY
 
+  function unreachable(channel: string, cause: unknown): ServerUnreachableError {
+    options.connection?.requestFailed()
+    return new ServerUnreachableError(
+      options.unreachableMessage?.() ??
+        `${channel}: ${cause instanceof Error ? cause.message : String(cause)}`,
+      { cause }
+    )
+  }
+
   async function invokeRemote(
     channel: string,
     request: unknown,
     transfer?: RemoteTransfer
   ): Promise<unknown> {
-    const response = await options.fetch(`/api/invoke/${encodeURIComponent(channel)}`, {
-      method: 'POST',
-      headers: {
-        ...transfer?.headers,
-        'content-type': 'application/json',
-        'x-nais-client': clientId
-      },
-      body: request === undefined ? '' : JSON.stringify(request)
-    })
-    transfer?.onResponse?.(response)
-    const text = await response.text()
+    let response: Response
+    let text: string
+    try {
+      response = await options.fetch(`/api/invoke/${encodeURIComponent(channel)}`, {
+        method: 'POST',
+        headers: {
+          ...transfer?.headers,
+          'content-type': 'application/json',
+          'x-nais-client': clientId
+        },
+        body: request === undefined ? '' : JSON.stringify(request)
+      })
+      transfer?.onResponse?.(response)
+      text = await response.text()
+    } catch (error) {
+      throw unreachable(channel, error)
+    }
     let body: { result?: unknown; error?: unknown } | null = null
     try {
       body = text ? (parseServerJson(text) as { result?: unknown; error?: unknown }) : {}
     } catch {
       body = null
     }
+    if (body === null && PROXY_DOWN_STATUS.has(response.status)) {
+      throw unreachable(channel, new Error(`HTTP ${response.status}`))
+    }
+    options.connection?.requestAnswered()
     if (!response.ok || body === null) {
       const message =
         body && typeof body.error === 'string' ? body.error : `${channel}: HTTP ${response.status}`
@@ -263,12 +307,14 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
     current.addEventListener('open', () => {
       if (source !== current) return
       reconnectAttempt = 0
+      options.connection?.streamOpened()
       // The first open is the page's start; stores load their own state then
       if (opened) void resync()
       opened = true
     })
     current.addEventListener('error', () => {
       if (source !== current) return
+      options.connection?.streamFailed()
       // CONNECTING = the browser retries by itself; CLOSED = it gave up (e.g. server restarting
       // answered with an error status), so retry here with a growing delay
       if (current.readyState !== CLOSED) return
@@ -292,6 +338,7 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   const api: ServerNaisApi = {
     runtime: 'server',
     clientId,
+    reconnect: connect,
     async invoke<C extends InvokeChannel>(
       channel: C,
       request: IpcInvokeMap[C]['req']

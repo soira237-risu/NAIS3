@@ -204,7 +204,7 @@ describe('soft keyboard', () => {
 
 describe('phone-width hit areas', () => {
   const css = readFileSync('src/renderer/src/assets/main.css', 'utf8')
-  const block = css.slice(css.indexOf('@media (width < 48rem)'))
+  const block = css.slice(css.indexOf(':where(html[data-compact])'))
   const afterRule = block.slice(0, block.indexOf('::after {'))
 
   it('does not lay the invisible hit area over containers of other controls', () => {

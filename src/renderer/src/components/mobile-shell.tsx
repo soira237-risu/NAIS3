@@ -17,10 +17,16 @@ import {
 } from 'lucide-react'
 import { useEffect, useId, useRef } from 'react'
 import type { MessageId } from '@shared/i18n'
-import { isWebRuntime } from '../lib/compact'
+import { isWebRuntime, useTabletLayout } from '../lib/compact'
 import { keepFocusedFieldVisible } from '../lib/compact-sheet'
 import { useT } from '../lib/i18n'
-import { bindMobileTabFollow, MOBILE_TABS, tabForKey, type MobileTab } from '../lib/mobile-tabs'
+import {
+  bindMobileTabFollow,
+  MOBILE_TABS,
+  tabForKey,
+  tabletTab,
+  type MobileTab
+} from '../lib/mobile-tabs'
 import { useSoftKeyboard } from '../lib/soft-keyboard'
 import { cn } from '../lib/utils'
 import { useGenerationStore } from '../stores/generation-store'
@@ -31,6 +37,7 @@ import { LibraryMode } from './library-mode'
 import { MobileUsageButton } from './mobile-usage'
 import { PreviewPane } from './preview-pane'
 import { PromptPanel } from './prompt-panel'
+import { ResultActions } from './result-actions'
 import { SceneGenerateBar } from './scene-generate-bar'
 import { SceneMode } from './scene-mode'
 
@@ -70,7 +77,8 @@ export function MobileTopBar(): React.JSX.Element {
   const generating = useGenerationStore(isGenerating)
   const progress = useGenerationStore((s) => s.progress)
   const mode = tab === 'more' ? MODES.find((m) => m.id === centerMode) : undefined
-  const title = t(mode ? mode.label : TABS[tab].label)
+  const tablet = useTabletLayout()
+  const title = t(mode ? mode.label : TABS[tablet ? tabletTab(tab) : tab].label)
   const pct =
     progress && progress.totalSteps > 0
       ? Math.min(100, Math.round((progress.stepIx / progress.totalSteps) * 100))
@@ -111,22 +119,15 @@ export function MobileTopBar(): React.JSX.Element {
  */
 export function MobileShell(): React.JSX.Element {
   const tab = useLayoutStore((s) => s.mobileTab)
-  const centerMode = useLayoutStore((s) => s.centerMode)
   const baseId = useId()
   const keyboardOpen = useSoftKeyboard()
   useEffect(bindMobileTabFollow, [])
   useEffect(keepFocusedFieldVisible, [])
 
   const panel = (id: MobileTab, children: React.ReactNode): React.JSX.Element => (
-    <section
-      id={`${baseId}-${id}-panel`}
-      role="tabpanel"
-      aria-labelledby={`${baseId}-${id}-tab`}
-      hidden={tab !== id}
-      className="absolute inset-0 flex min-w-0 flex-col"
-    >
+    <MobileTabPanel baseId={baseId} id={id} active={tab}>
       {children}
-    </section>
+    </MobileTabPanel>
   )
 
   return (
@@ -135,23 +136,58 @@ export function MobileShell(): React.JSX.Element {
         {panel('prompt', <PromptPanel />)}
         {panel(
           'result',
-          <div className="flex min-h-0 flex-1">
-            <PreviewPane />
+          <div className="flex min-h-0 flex-1 flex-col gap-2">
+            <div className="flex min-h-0 flex-1">
+              <PreviewPane />
+            </div>
+            <ResultActions />
           </div>
         )}
         {panel('history', <HistoryPanel />)}
-        {panel('more', centerMode === 'main' ? <MoreMenu /> : <ModeScreen mode={centerMode} />)}
+        {panel('more', <MoreScreen />)}
       </div>
       {/* 가상 키보드가 올라와 있으면 탭 막대를 접어 입력창 자리를 넓힌다.
           프롬프트 탭은 그동안 글을 쓰는 칸과 생성 줄만 남긴다 (assets/main.css의 data-soft-keyboard) */}
-      {!keyboardOpen && <MobileTabBar baseId={baseId} />}
+      {!keyboardOpen && <MobileTabBar baseId={baseId} tabs={MOBILE_TABS} active={tab} />}
     </div>
   )
 }
 
-function MobileTabBar({ baseId }: { baseId: string }): React.JSX.Element {
+/** 탭 하나의 화면. 안 보이는 탭도 마운트해 둔다 */
+export function MobileTabPanel({
+  baseId,
+  id,
+  active,
+  children
+}: {
+  baseId: string
+  id: MobileTab
+  active: MobileTab
+  children: React.ReactNode
+}): React.JSX.Element {
+  return (
+    <section
+      id={`${baseId}-${id}-panel`}
+      role="tabpanel"
+      aria-labelledby={`${baseId}-${id}-tab`}
+      hidden={active !== id}
+      className="absolute inset-0 flex min-w-0 flex-col"
+    >
+      {children}
+    </section>
+  )
+}
+
+export function MobileTabBar({
+  baseId,
+  tabs,
+  active: tab
+}: {
+  baseId: string
+  tabs: readonly MobileTab[]
+  active: MobileTab
+}): React.JSX.Element {
   const t = useT()
-  const tab = useLayoutStore((s) => s.mobileTab)
   const generating = useGenerationStore(isGenerating)
   const refs = useRef(new Map<MobileTab, HTMLButtonElement>())
 
@@ -166,16 +202,19 @@ function MobileTabBar({ baseId }: { baseId: string }): React.JSX.Element {
     <nav
       role="tablist"
       aria-label={t('ui.mobileTabs')}
-      className="grid shrink-0 grid-cols-4 gap-1 rounded-xl border border-line bg-surface p-1"
+      className={cn(
+        'grid shrink-0 gap-1 rounded-xl border border-line bg-surface p-1',
+        tabs.length === 3 ? 'grid-cols-3' : 'grid-cols-4'
+      )}
       onKeyDown={(e) => {
-        const next = tabForKey(tab, e.key)
+        const next = tabForKey(tab, e.key, tabs)
         if (!next) return
         e.preventDefault()
         select(next)
         refs.current.get(next)?.focus()
       }}
     >
-      {MOBILE_TABS.map((id) => {
+      {tabs.map((id) => {
         const { label, icon: Icon } = TABS[id]
         const active = tab === id
         return (
@@ -211,6 +250,22 @@ function MobileTabBar({ baseId }: { baseId: string }): React.JSX.Element {
       })}
     </nav>
   )
+}
+
+/**
+ * 더보기 탭 — 메뉴 또는 메뉴에서 연 화면. director를 주면 안내 대신 그 화면을 그리고,
+ * 프롬프트 패널(씬 생성 버튼이 있다)이 옆에 보이면 sceneBar를 끈다 (태블릿)
+ */
+export function MoreScreen({
+  director,
+  sceneBar
+}: {
+  director?: React.ReactNode
+  sceneBar?: boolean
+}): React.JSX.Element {
+  const centerMode = useLayoutStore((s) => s.centerMode)
+  if (centerMode === 'main') return <MoreMenu />
+  return <ModeScreen mode={centerMode} director={director} sceneBar={sceneBar} />
 }
 
 /** 더보기 — 씬·디렉터·라이브러리 화면, 색상 모드, 설정 (넓은 화면에서 타이틀 바에 있던 것들) */
@@ -306,9 +361,17 @@ const PHONE_READY_MODES: readonly CenterMode[] = ['scene', 'library']
  * 더보기에서 연 화면. 폰 폭에 맞춘 화면(PHONE_READY_MODES)은 그대로 그리고, 넓은 화면 전용인 디렉터와
  * 데스크톱 전용인 웹은 안내만 보인다(디렉터의 캔버스·마스크 편집은 폰 폭에서 쓸 수 없다)
  */
-export function ModeScreen({ mode }: { mode: CenterMode }): React.JSX.Element {
+export function ModeScreen({
+  mode,
+  director,
+  sceneBar = true
+}: {
+  mode: CenterMode
+  director?: React.ReactNode
+  sceneBar?: boolean
+}): React.JSX.Element {
   const t = useT()
-  const fits = PHONE_READY_MODES.includes(mode)
+  const fits = PHONE_READY_MODES.includes(mode) || (mode === 'director' && director !== undefined)
   const setCenterMode = useLayoutStore((s) => s.setCenterMode)
   const backRef = useRef<HTMLButtonElement>(null)
   const label = MODES.find((m) => m.id === mode)?.label
@@ -342,11 +405,11 @@ export function ModeScreen({ mode }: { mode: CenterMode }): React.JSX.Element {
       )}
       {fits && (
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-          {mode === 'scene' ? <SceneMode /> : <LibraryMode />}
+          {mode === 'scene' ? <SceneMode /> : mode === 'library' ? <LibraryMode /> : director}
         </div>
       )}
       {/* 예약한 씬을 이 화면에서 바로 생성 (넓은 화면의 프롬프트 패널 생성 버튼과 같은 동작) */}
-      {mode === 'scene' && <SceneGenerateBar />}
+      {mode === 'scene' && sceneBar && <SceneGenerateBar />}
     </div>
   )
 }

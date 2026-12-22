@@ -1,32 +1,68 @@
 import { useSyncExternalStore } from 'react'
 
 /**
- * 폰 폭("compact") 판정 — Tailwind 기본 분기 `md`(48rem = 768px)와 같은 경계다.
- * CSS의 `max-md:`와 JS가 같은 순간에 바뀌도록 Tailwind가 만드는 질의(`width < 48rem`)를 그대로 쓴다.
- * Electron 창은 최소 폭이 1080px이라 compact가 될 일이 없으므로 폭만 본다.
+ * 폰 폭 판정 — Tailwind 기본 분기 `md`(48rem = 768px)와 같은 경계다.
+ * Electron 창은 최소 폭이 1080px이라 보통 여기에 들지 않는다.
  */
 export const COMPACT_QUERY = '(width < 48rem)'
 
-function compactMedia(): MediaQueryList | null {
+/**
+ * 태블릿 폭 — 3단 배치가 들어가는 최소 폭(Electron 창의 minWidth 1080px)보다 좁다. 웹에서만 본다:
+ * Electron은 화면 배율을 키우면 CSS 폭이 줄어드는데, 창 단추가 있는 타이틀 바를 없애면 안 된다.
+ */
+export const TABLET_QUERY = '(width < 67.5rem)'
+
+/** 폰 화면 하나, 태블릿은 프롬프트 옆에 폰 화면 하나, 나머지는 3단 배치 */
+type LayoutKind = 'phone' | 'tablet' | 'wide'
+
+function media(query: string): MediaQueryList | null {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    ? window.matchMedia(COMPACT_QUERY)
+    ? window.matchMedia(query)
     : null
 }
 
+function layoutKind(): LayoutKind {
+  if (media(COMPACT_QUERY)?.matches) return 'phone'
+  return isWebRuntime() && media(TABLET_QUERY)?.matches ? 'tablet' : 'wide'
+}
+
+/** 작은 화면용 모양(큰 터치 영역, 한 줄 목록, 꽉 찬 대화상자)을 쓰는 폭인지 — 폰과 태블릿 */
 export function isCompactViewport(): boolean {
-  return compactMedia()?.matches ?? false
+  return layoutKind() !== 'wide'
+}
+
+export function isTabletViewport(): boolean {
+  return layoutKind() === 'tablet'
 }
 
 function subscribe(onChange: () => void): () => void {
-  const media = compactMedia()
-  if (!media) return () => {}
-  media.addEventListener('change', onChange)
-  return () => media.removeEventListener('change', onChange)
+  const queries = [media(COMPACT_QUERY), media(TABLET_QUERY)]
+  for (const query of queries) query?.addEventListener('change', onChange)
+  return () => {
+    for (const query of queries) query?.removeEventListener('change', onChange)
+  }
 }
 
-/** 폭이 768px 미만이면 true. 창 크기·회전이 바뀌면 다시 그린다 */
+/**
+ * <html data-compact>를 폭에 맞춘다. CSS의 `max-md:`와 보정 규칙(assets/main.css)이 미디어 질의 대신 이
+ * 표시를 봐서, 같은 순간에 JS와 함께 바뀌고 태블릿도 폰과 같은 모양을 쓴다. 첫 렌더 전에 부른다
+ */
+export function watchCompactLayout(): () => void {
+  const apply = (): void => {
+    document.documentElement.toggleAttribute('data-compact', isCompactViewport())
+  }
+  apply()
+  return subscribe(apply)
+}
+
+/** 폰·태블릿 폭이면 true. 창 크기·회전이 바뀌면 다시 그린다 */
 export function useCompactLayout(): boolean {
   return useSyncExternalStore(subscribe, isCompactViewport, () => false)
+}
+
+/** 태블릿 폭이면 true — 프롬프트 패널을 늘 보이는 채로 폰 화면을 옆에 둔다 (components/tablet-shell) */
+export function useTabletLayout(): boolean {
+  return useSyncExternalStore(subscribe, isTabletViewport, () => false)
 }
 
 /**

@@ -5,6 +5,7 @@ import {
   parseServerJson,
   randomClientId,
   toMediaUrl,
+  ServerUnreachableError,
   type ServerApiOptions
 } from '../src/renderer/src/server-client/server-api'
 
@@ -321,5 +322,69 @@ describe('server client: events', () => {
     visibility.visibilityState = 'visible'
     visibility.dispatchEvent(new Event('visibilitychange'))
     expect(FakeEventSource.instances).toHaveLength(2)
+  })
+})
+
+describe('server client: an unreachable server', () => {
+  function signals(): { log: string[]; connection: NonNullable<ServerApiOptions['connection']> } {
+    const log: string[] = []
+    return {
+      log,
+      connection: {
+        streamOpened: () => log.push('open'),
+        streamFailed: () => log.push('stream lost'),
+        requestAnswered: () => log.push('answered'),
+        requestFailed: () => log.push('failed')
+      }
+    }
+  }
+
+  it('turns a network failure into a readable error and reports it', async () => {
+    const { log, connection } = signals()
+    const { api } = makeApi(
+      {
+        'queue:status': () => {
+          throw new TypeError('Failed to fetch')
+        }
+      },
+      { connection, unreachableMessage: () => 'server is away' }
+    )
+    const error = await api.invoke('queue:status', undefined).catch((e) => e)
+    expect(error).toBeInstanceOf(ServerUnreachableError)
+    expect(error.message).toBe('server is away')
+    expect(log).toEqual(['failed'])
+  })
+
+  it('treats the error page of a proxy the same way, but not an error of the server', async () => {
+    const { log, connection } = signals()
+    const { api } = makeApi(
+      {
+        'queue:status': () => new Response('<html>bad gateway</html>', { status: 502 }),
+        'settings:get': json({ error: 'handler failed' }, 500)
+      },
+      { connection }
+    )
+    await expect(api.invoke('queue:status', undefined)).rejects.toBeInstanceOf(
+      ServerUnreachableError
+    )
+    await expect(api.invoke('settings:get', { key: 'x' })).rejects.toThrow('handler failed')
+    expect(log).toEqual(['failed', 'answered'])
+  })
+
+  it('reports the event stream and opens a new one on request', () => {
+    const { log, connection } = signals()
+    const { api, source } = makeApi(
+      { 'queue:status': json({ result: { items: [] } }) },
+      { connection }
+    )
+    const first = source()
+    first.open()
+    first.fire('error')
+    expect(log).toEqual(['open', 'stream lost'])
+    api.reconnect()
+    expect(source()).not.toBe(first)
+    expect(first.closed).toBe(true)
+    source().open()
+    expect(log).toEqual(['open', 'stream lost', 'open'])
   })
 })

@@ -4,6 +4,7 @@ import { goBackInApp } from './back-actions'
 import { installBackGuard } from './back-guard'
 import { createBrowserFileIo } from './file-channels'
 import { browserLocalChannels } from './local-channels'
+import { createConnectionStatus } from './connection-status'
 import { createServerApi } from './server-api'
 import { createServerLifecycle } from './server-lifecycle'
 import { openIndexedDbThumbCache } from './thumb-cache'
@@ -24,7 +25,26 @@ const lifecycle = createServerLifecycle({
 
 const local = browserLocalChannels()
 
-window.nais = createServerApi({
+// Loaded now for the same reason as the overlay
+const banner = import('./connection-banner-root')
+
+const connection = createConnectionStatus({
+  probe: async () => (await fetch('/healthz', { cache: 'no-store' })).ok,
+  reconnect: () => api.reconnect(),
+  isHidden: () => document.visibilityState !== 'visible',
+  onChange: () => {
+    void banner.then(({ renderConnectionBanner }) =>
+      renderConnectionBanner(connection.reachable, connection.retry)
+    )
+  }
+})
+window.addEventListener('offline', () => connection.networkLost())
+window.addEventListener('online', () => connection.retry())
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') connection.shown()
+})
+
+const api = createServerApi({
   fetch: (input, init) => fetch(input, init),
   createEventSource: (url) => new EventSource(url),
   document,
@@ -33,8 +53,11 @@ window.nais = createServerApi({
   beforeInvoke: local.beforeInvoke,
   onEventSource: (source) => lifecycle.attach(source),
   // Card thumbnails stay in the browser between page loads instead of coming with every list
-  thumbCache: openIndexedDbThumbCache()
+  thumbCache: openIndexedDbThumbCache(),
+  connection,
+  unreachableMessage: () => t('ui.serverUnreachable')
 })
+window.nais = api
 
 // The browser's back button walks back through the app instead of leaving it on the first press
 installBackGuard({

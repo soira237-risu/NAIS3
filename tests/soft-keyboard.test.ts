@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createSoftKeyboardTracker,
   SOFT_KEYBOARD_MIN_HEIGHT,
+  TABLET_SHORT_HEIGHT,
   useSoftKeyboard,
   watchSoftKeyboard
 } from '../src/renderer/src/lib/soft-keyboard'
@@ -130,6 +131,26 @@ describe('watchSoftKeyboard', () => {
     off()
   })
 
+  it('counts as open on a tablet only when little room is left above the keyboard', async () => {
+    stubPointer(true)
+    // 세워 둔 태블릿: 키보드 위로 넉넉히 남는다
+    const upright = stubVisualViewport(1180)
+    const onChange = vi.fn()
+    let off = watchSoftKeyboard(onChange, TABLET_SHORT_HEIGHT)
+    field().focus()
+    await resize(upright, 860)
+    expect(onChange).not.toHaveBeenCalled()
+    off()
+    // 눕혀 둔 태블릿
+    const lying = stubVisualViewport(768)
+    off = watchSoftKeyboard(onChange, TABLET_SHORT_HEIGHT)
+    await resize(lying, 400)
+    expect(onChange).toHaveBeenLastCalledWith(true)
+    await resize(lying, 768)
+    expect(onChange).toHaveBeenLastCalledWith(false)
+    off()
+  })
+
   it('stays closed on a mouse device however the window is resized', async () => {
     stubPointer(false)
     const vv = stubVisualViewport(844)
@@ -200,11 +221,14 @@ describe('prompt tab while the keyboard is up', () => {
   const panel = readFileSync('src/renderer/src/components/prompt-panel.tsx', 'utf8')
 
   it('folds only at phone width and only while a prompt field has focus', () => {
-    const rule = css.slice(css.indexOf('html[data-soft-keyboard]'))
+    const compactOnly = css.indexOf(':where(html[data-compact])')
+    const start = css.indexOf('&[data-soft-keyboard]')
+    // Nested in the block for phone and tablet width, which runs to the end of the file
+    expect(compactOnly).toBeGreaterThan(-1)
+    expect(start).toBeGreaterThan(compactOnly)
+    expect(css.slice(compactOnly, start)).not.toMatch(/^\}/m)
+    const rule = css.slice(start)
     const selector = rule.slice(0, rule.indexOf('{'))
-    expect(css.lastIndexOf('@media (width < 48rem)', css.indexOf('html[data-soft-keyboard]'))).toBe(
-      css.indexOf('@media (width < 48rem)')
-    )
     expect(selector).toContain('[data-prompt-panel]:has([data-prompt-field]:focus-within)')
     expect(selector).toContain('[data-keyboard-fold]')
     expect(selector).toContain('[data-prompt-field]:not(:focus-within)')

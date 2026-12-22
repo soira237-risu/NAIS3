@@ -3,6 +3,9 @@
 /* WHIMS 디자인 시스템 이식: 다크 변형은 [data-theme='dark'] 기준 */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 /* 낮은 창 높이 (온보딩처럼 세로로 긴 화면을 줄일 때) */
+/* 폰·태블릿 모양. 폭은 JS가 판정해 <html data-compact>를 단다 (lib/compact) — 태블릿은 웹에서만이라
+   미디어 질의로는 나타낼 수 없다. :where라 선택자 우선순위는 미디어 질의일 때와 같다 */
+@custom-variant max-md (&:where([data-compact], [data-compact] *));
 @custom-variant short (@media (max-height: 820px));
 @custom-variant shorter (@media (max-height: 720px));
 
@@ -305,7 +308,7 @@ input {
   -webkit-app-region: no-drag;
 }
 
-/* ── 터치 기기·폰 폭(compact, 768px 미만) 보정 ── */
+/* ── 터치 기기·폰과 태블릿 폭(compact, lib/compact) 보정 ── */
 
 /* iOS: 이미지를 길게 누르면 뜨는 기본 메뉴(저장·공유)가 앱의 컨텍스트 메뉴를 가리지 않게 */
 img {
@@ -332,11 +335,11 @@ html[data-runtime] {
   }
 }
 
-/* 폰 폭에서 작은 버튼의 터치 영역을 최소 40×40px로 넓힌다 — 보이는 크기는 그대로 두고 투명한
+/* 폰·태블릿 폭에서 작은 버튼의 터치 영역을 최소 40×40px로 넓힌다 — 보이는 크기는 그대로 두고 투명한
    ::after가 손가락을 받는다. 절대 위치 자식이 있는 버튼은 기준 상자가 바뀌지 않게 건드리지 않는다.
    안에 다른 조작 요소를 품은 상자(dnd-kit 정렬 항목은 role=button인 감싸개다)에는 달지 않는다 —
    ::after가 그 위를 덮어 안쪽 버튼·스위치·입력칸이 눌리지 않게 된다 */
-@media (width < 48rem) {
+:where(html[data-compact]) {
   :is(button, [role='button']):not(.absolute, .fixed, .sticky, :has(.absolute, .fixed)) {
     position: relative;
   }
@@ -372,13 +375,13 @@ html[data-runtime] {
      글을 쓰는 칸 하나와 생성 줄만 남긴다 — 프리셋·다른 칸·도구 줄까지 남은 높이를 나눠 가지면 쓰는 칸이
      서너 줄로 줄어든다. 키보드를 내리면 원래대로 돌아온다. 프롬프트 칸 밖(배치 수, 스텝)에 쓰는
      동안은 접지 않는다 */
-  html[data-soft-keyboard]
+  &[data-soft-keyboard]
     [data-prompt-panel]:has([data-prompt-field]:focus-within)
     :is([data-keyboard-fold], [data-prompt-field]:not(:focus-within)) {
     display: none;
   }
   /* 칸 사이 비율(flex-grow 합이 1 미만이면 남는 높이를 다 채우지 않는다)을 버리고 전부 차지한다 */
-  html[data-soft-keyboard] [data-prompt-panel] [data-prompt-field]:focus-within {
+  &[data-soft-keyboard] [data-prompt-panel] [data-prompt-field]:focus-within {
     flex-grow: 1 !important;
   }
 }

@@ -1097,5 +1097,8 @@ export const EN = {
   'ui.imageCouldNotBeSavedValue':
     'The generated image could not be saved. Check the free space and folder permissions. ({0})',
   'ui.imageHistoryWriteFailedValue':
-    'The generated image could not be added to History. Check the free space. ({0})'
+    'The generated image could not be added to History. Check the free space. ({0})',
+  'ui.serverConnectionLost': 'Connection lost. Reconnecting…',
+  'ui.serverUnreachable': 'Could not reach the NAIS3 server. Check the network (Tailscale).',
+  'ui.generateAgain': 'Generate again'
 } as const satisfies MessageCatalog

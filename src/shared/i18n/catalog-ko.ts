@@ -1073,7 +1073,11 @@ export const KO = {
   'ui.imageCouldNotBeSavedValue':
     '생성한 이미지를 저장하지 못했습니다. 저장 공간과 폴더 권한을 확인하세요. ({0})',
   'ui.imageHistoryWriteFailedValue':
-    '생성한 이미지를 히스토리에 기록하지 못했습니다. 저장 공간을 확인하세요. ({0})'
+    '생성한 이미지를 히스토리에 기록하지 못했습니다. 저장 공간을 확인하세요. ({0})',
+  'ui.serverConnectionLost': '서버와 끊겨 다시 연결하는 중입니다',
+  'ui.serverUnreachable':
+    'NAIS3 서버에 연결할 수 없어 처리하지 못했습니다. 네트워크(Tailscale)를 확인하세요.',
+  'ui.generateAgain': '다시 생성'
 } as const
 
 export type MessageId = keyof typeof KO

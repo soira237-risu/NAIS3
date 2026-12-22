@@ -23,6 +23,7 @@ import { DirectorMode } from './components/director-mode'
 import { InpaintHost } from './components/inpaint-host'
 import { LibraryMode } from './components/library-mode'
 import { MobileShell, MobileTopBar } from './components/mobile-shell'
+import { TabletShell } from './components/tablet-shell'
 import { ArtistTagsDialog } from './components/artist-tags-dialog'
 import { MetadataDialog } from './components/metadata-dialog'
 import { SidePageHost } from './components/side-page-host'
@@ -55,7 +56,7 @@ import {
   RECEDE_STYLE
 } from './lib/page-turn'
 import { cn } from './lib/utils'
-import { useCompactLayout, useVisualViewportHeight } from './lib/compact'
+import { useCompactLayout, useTabletLayout, useVisualViewportHeight } from './lib/compact'
 import { useWebSearchKeepAlive } from './lib/websearch-keep-alive'
 import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, useLayoutStore } from './stores/layout-store'
 import { useThemeStore } from './stores/theme-store'
@@ -83,8 +84,10 @@ export default function App(): React.JSX.Element {
   const webHidden = useLayoutStore((s) => s.hiddenPages.includes('websearch'))
   // 숨긴 웹 탭은 <webview>를 내리므로, 어떤 경로로든 그 모드에 오면 빈 화면 대신 미리보기를 보여 준다
   const webActive = centerMode === 'websearch' && !webHidden
-  // 폰 폭(768px 미만)에서는 3단 대신 하단 탭 셸 (components/mobile-shell)
+  // 폰 폭(768px 미만)에서는 3단 대신 하단 탭 셸 (components/mobile-shell),
+  // 웹의 태블릿 폭에서는 프롬프트 옆에 그 셸을 둔다 (components/tablet-shell)
   const compact = useCompactLayout()
+  const tablet = useTabletLayout()
   const viewportHeight = useVisualViewportHeight(compact)
   // 웹 검색(<webview>)은 넓은 화면의 가운데 칸에만 있다
   const webMounted = useWebSearchKeepAlive(webActive && !compact)
@@ -178,7 +181,9 @@ export default function App(): React.JSX.Element {
             transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
           >
             <SidePageHost>
-              {compact ? (
+              {tablet ? (
+                <TabletShell />
+              ) : compact ? (
                 <MobileShell />
               ) : (
                 <>
