@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useT } from '../lib/i18n'
 import { useGenerationStore } from '../stores/generation-store'
 import { toast } from '../stores/toast-store'
+import { QueueStrip } from './queue-strip'
 import { Button } from './ui/button'
 
 /**
@@ -35,26 +36,36 @@ export function ResultActions(): React.JSX.Element {
   }
 
   return (
-    <div className="flex shrink-0 gap-2">
-      <Button
-        size="lg"
-        className="gap-2"
-        disabled={!viewingFilePath || saving}
-        onClick={() => void save()}
-      >
-        <Download size={16} aria-hidden /> {t('ui.saveImage')}
-      </Button>
-      {queueCount > 0 ? (
-        <Button variant="danger" size="lg" className="flex-1" onClick={() => void cancelAll()}>
-          <Square size={14} aria-hidden /> {t('ui.cancel')} ({queueCount})
+    <>
+      <QueueStrip attentionOnly />
+      <div className="flex shrink-0 gap-2">
+        <Button
+          size="lg"
+          className="gap-2"
+          disabled={!viewingFilePath || saving}
+          onClick={() => void save()}
+        >
+          <Download size={16} aria-hidden /> {t('ui.saveImage')}
         </Button>
-      ) : (
-        <Button variant="accent" size="lg" className="flex-1 gap-2" onClick={() => void generate()}>
-          <RefreshCw size={15} aria-hidden />
-          {t(viewingFilePath ? 'ui.generateAgain' : 'ui.generate')}
-          {batchCount > 1 && <span className="text-[12px]">{t('ui.valueImages', batchCount)}</span>}
-        </Button>
-      )}
-    </div>
+        {queueCount > 0 ? (
+          <Button variant="danger" size="lg" className="flex-1" onClick={() => void cancelAll()}>
+            <Square size={14} aria-hidden /> {t('ui.cancel')} ({queueCount})
+          </Button>
+        ) : (
+          <Button
+            variant="accent"
+            size="lg"
+            className="flex-1 gap-2"
+            onClick={() => void generate()}
+          >
+            <RefreshCw size={15} aria-hidden />
+            {t(viewingFilePath ? 'ui.generateAgain' : 'ui.generate')}
+            {batchCount > 1 && (
+              <span className="text-[12px]">{t('ui.valueImages', batchCount)}</span>
+            )}
+          </Button>
+        )}
+      </div>
+    </>
   )
 }

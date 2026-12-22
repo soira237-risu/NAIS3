@@ -1,4 +1,4 @@
-import type { QueueItem, QueueItemSummary } from './types'
+import type { QueueItem, QueueItemDetail, QueueItemSummary } from './types'
 
 /** How many finished (done/failed/cancelled) items the queue keeps — enough for renderer diffs and completion UI */
 export const MAX_FINISHED_QUEUE_ITEMS = 50
@@ -19,6 +19,12 @@ export class FinishedQueueLog {
     this.ids.push(id)
     const overflow = this.ids.length - this.keep
     return overflow > 0 ? this.ids.splice(0, overflow) : []
+  }
+
+  /** For an item that is queued again or removed by hand: it no longer counts as finished */
+  forget(ids: readonly string[]): void {
+    const gone = new Set(ids)
+    this.ids = this.ids.filter((id) => !gone.has(id))
   }
 }
 
@@ -45,4 +51,31 @@ export function queueItemSummary(item: QueueItem): QueueItemSummary {
     ...(filePath === undefined ? {} : { filePath }),
     ...(retrying ? { retrying, retryReason } : {})
   }
+}
+
+/** Long enough to tell images apart, short enough to send for hundreds of them */
+const DETAIL_PROMPT_LENGTH = 200
+
+/** What the queue window lists: everything unfinished, and the failures that can be tried again */
+export function queueItemDetails(
+  items: Iterable<QueueItem>,
+  sceneName: (id: number) => string | undefined
+): QueueItemDetail[] {
+  const names = new Map<number, string | undefined>()
+  const details: QueueItemDetail[] = []
+  for (const { id, state, request } of items) {
+    if (state === 'done' || state === 'cancelled') continue
+    const { sceneId } = request
+    if (sceneId !== undefined && !names.has(sceneId)) names.set(sceneId, sceneName(sceneId))
+    const scene = sceneId === undefined ? undefined : names.get(sceneId)
+    details.push({
+      id,
+      prompt: (request.prompt ?? '').trim().slice(0, DETAIL_PROMPT_LENGTH),
+      model: request.model,
+      width: request.width,
+      height: request.height,
+      ...(scene === undefined ? {} : { sceneName: scene })
+    })
+  }
+  return details
 }

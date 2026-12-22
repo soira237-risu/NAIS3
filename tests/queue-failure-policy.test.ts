@@ -82,22 +82,22 @@ describe('queue: no connection', () => {
     expect(halted).toEqual([])
   })
 
-  it('stops after about two minutes and gives everything back instead of failing it', async () => {
+  it('stops after about two minutes and holds everything instead of failing it', async () => {
     let calls = 0
     const started = Date.now()
     const { queue, halted, cancelled } = setup(async () => {
       calls++
       throw offline()
     })
-    const ids = queue.enqueue(REQ, 20)
+    queue.enqueue(REQ, 20)
     await vi.runAllTimersAsync()
 
     expect(calls).toBe(9)
     expect(Date.now() - started).toBeGreaterThan(100_000)
     expect(Date.now() - started).toBeLessThan(150_000)
-    expect(halted).toEqual([{ reason: 'no connection', stopped: 19 }])
-    expect([...cancelled].sort()).toEqual([...ids].sort())
-    expect(new Set(states(queue))).toEqual(new Set(['cancelled']))
+    expect(halted).toEqual([{ reason: 'no connection', stopped: 0, held: 20 }])
+    expect(cancelled).toEqual([])
+    expect(new Set(states(queue))).toEqual(new Set(['held']))
   })
 })
 
@@ -108,12 +108,13 @@ describe('queue: account problems', () => {
       calls++
       throw failure(`http ${status}`, { status })
     })
-    const ids = queue.enqueue(REQ, 10)
+    queue.enqueue(REQ, 10)
     await vi.runAllTimersAsync()
 
     expect(calls).toBe(1)
-    expect(halted).toEqual([{ reason: `http ${status}`, stopped: 9 }])
-    expect([...cancelled].sort()).toEqual([...ids].sort())
+    expect(halted).toEqual([{ reason: `http ${status}`, stopped: 0, held: 10 }])
+    expect(cancelled).toEqual([])
+    expect(new Set(states(queue))).toEqual(new Set(['held']))
   })
 })
 
@@ -144,10 +145,10 @@ describe('queue: NovelAI may have received the request', () => {
     await vi.runAllTimersAsync()
 
     expect(calls).toBe(3)
-    expect(halted).toEqual([{ reason: 'cut off', stopped: 7, repeated: 3 }])
-    // Each reservation comes back exactly once
+    expect(halted).toEqual([{ reason: 'cut off', stopped: 0, held: 7, repeated: 3 }])
     expect(released).toEqual(ids.slice(0, 3))
-    expect(cancelled).toEqual(ids.slice(3))
+    expect(cancelled).toEqual([])
+    expect(states(queue)).toEqual([...Array(3).fill('failed'), ...Array(7).fill('held')])
   })
 
   it('starts counting again after a success or a refused request', async () => {
@@ -228,13 +229,13 @@ describe('queue: context', () => {
       context.haltAfter = 'folder is gone'
       return '/rescued.png'
     })
-    const ids = queue.enqueue(REQ, 3)
+    queue.enqueue(REQ, 3)
     await vi.runAllTimersAsync()
 
     expect(calls).toBe(1)
-    expect(states(queue)).toEqual(['done', 'cancelled', 'cancelled'])
+    expect(states(queue)).toEqual(['done', 'held', 'held'])
     expect(queue.status().items[0].filePath).toBe('/rescued.png')
-    expect(cancelled).toEqual(ids.slice(1))
-    expect(halted).toEqual([{ reason: 'folder is gone', stopped: 2 }])
+    expect(cancelled).toEqual([])
+    expect(halted).toEqual([{ reason: 'folder is gone', stopped: 0, held: 2 }])
   })
 })

@@ -13,7 +13,7 @@ import {
   randomizedGenerationDelayMs
 } from '@shared/generation-delay'
 import { freeBgRemovalFailureMessage } from '@shared/free-bg-removal'
-import { FinishedQueueLog, queueItemSummary } from '@shared/queue-status'
+import { FinishedQueueLog, queueItemDetails, queueItemSummary } from '@shared/queue-status'
 import { emptyWorkspaceCounts } from '@shared/workspace-counts'
 import { isLang, translate, type Lang } from '@shared/i18n'
 import {
@@ -63,7 +63,21 @@ let queueRunning = false
 
 /** Copy for broadcasts/queries — like the desktop queue, the requests are left out */
 function queueSnapshot(): QueueStatus {
-  return { ...queue, items: queue.items.map(queueItemSummary) }
+  return {
+    ...queue,
+    items: queue.items.map((item) => ({
+      ...queueItemSummary(item),
+      ...(item.state === 'failed' ? { retryable: true } : {})
+    }))
+  }
+}
+
+/** Takes failed items out of the queue. Nothing is held here: this queue ends with the page */
+function takeFailedQueueItems(ids: readonly string[]): QueueItem[] {
+  const failed = queue.items.filter((item) => item.state === 'failed' && ids.includes(item.id))
+  finishedQueue.forget(failed.map((item) => item.id))
+  queue.items = queue.items.filter((item) => !failed.includes(item))
+  return failed
 }
 
 /** Records a finished item and drops old finished items past the limit */
@@ -566,6 +580,26 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   }
 
   if (channel === 'queue:status') return queueSnapshot()
+  if (channel === 'queue:details') {
+    const { scenes } = await readBrowserState()
+    return {
+      items: queueItemDetails(queue.items, (id) => scenes.find((scene) => scene.id === id)?.name)
+    }
+  }
+  if (channel === 'queue:resume') return undefined
+  if (channel === 'queue:retry') {
+    for (const { id, request: generation } of takeFailedQueueItems(request.ids as string[])) {
+      queue.items.push({ id, state: 'pending', request: generation })
+    }
+    emit('queue:changed', queueSnapshot())
+    void runQueue()
+    return undefined
+  }
+  if (channel === 'queue:dismiss') {
+    takeFailedQueueItems(request.ids as string[])
+    emit('queue:changed', queueSnapshot())
+    return undefined
+  }
   if (channel === 'queue:enqueue') {
     const state = await readBrowserState()
     const savedDelay = Number(state.settings.gen_delay_ms)
@@ -1274,7 +1308,7 @@ function detachBrowserQueueScenes(sceneIds: readonly number[]): void {
       item.state = 'cancelled'
       markQueueItemFinished(item.id)
       changed = true
-    } else if (item.state === 'generating') {
+    } else if (item.state === 'generating' || item.state === 'failed') {
       item.request = { ...item.request, sceneId: undefined }
       changed = true
     }

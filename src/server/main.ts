@@ -4,11 +4,18 @@
 // Once the handlers are registered (which happens only after the database opened), the HTTP
 // transport starts serving the web client.
 import '../main/index'
+import { finishCurrentImage } from '../main/queue/active-queue'
 import { app } from './electron-shim/app'
 import { whenHandlersRegistered } from './electron-shim/hub'
 import { readServerConfig } from './http/config'
 import { createNaisHttpServer, type NaisHttpServer } from './http/server'
 import { runSelfCheck } from './selfcheck'
+
+/**
+ * An image NovelAI is making is already paid, so a stop waits for it. Normal images take well
+ * under this; `stop_grace_period` in deploy/docker-compose.yml must be longer.
+ */
+const FINISH_IMAGE_TIMEOUT_MS = 45_000
 
 let http: NaisHttpServer | undefined
 
@@ -45,9 +52,14 @@ async function stopHttp(restarting: boolean): Promise<void> {
   server.server.closeAllConnections()
 }
 
-/** Stops HTTP first, then quits (before-quit/will-quit/quit: the main process closes the DB). */
+/**
+ * Lets the image in progress finish while the clients still see it, then stops HTTP and quits
+ * (before-quit/will-quit/quit: the main process closes the DB). The rest of the queue is saved.
+ */
 function shutdown(): void {
-  void stopHttp(false).finally(() => app.quit())
+  void finishCurrentImage(FINISH_IMAGE_TIMEOUT_MS)
+    .then(() => stopHttp(false))
+    .finally(() => app.quit())
 }
 
 // app.exit() skips the quit events (the restart after a backup restore uses it; the DB is

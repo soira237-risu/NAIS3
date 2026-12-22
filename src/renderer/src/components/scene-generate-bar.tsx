@@ -2,6 +2,7 @@ import { Square } from 'lucide-react'
 import { useT } from '../lib/i18n'
 import { useGenerationStore } from '../stores/generation-store'
 import { useScenesStore } from '../stores/scenes-store'
+import { QueueStrip } from './queue-strip'
 import { Button } from './ui/button'
 
 /**
@@ -20,16 +21,17 @@ export function SceneGenerateBar(): React.JSX.Element {
   const cancelAll = useGenerationStore((s) => s.cancelAll)
 
   return (
-    <div className="flex shrink-0">
+    <div className="flex shrink-0 flex-col gap-2">
+      <QueueStrip />
       {queueCount > 0 ? (
-        <Button variant="danger" size="lg" className="flex-1" onClick={() => void cancelAll()}>
+        <Button variant="danger" size="lg" onClick={() => void cancelAll()}>
           <Square size={14} /> {t('ui.cancel')} ({queueCount})
         </Button>
       ) : (
         <Button
           variant="accent"
           size="lg"
-          className="flex-1 gap-2"
+          className="gap-2"
           disabled={reserved === 0}
           title={
             reserved === 0
