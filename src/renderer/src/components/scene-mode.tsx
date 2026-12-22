@@ -43,6 +43,7 @@ import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
 import { useCompactLayout } from '../lib/compact'
 import { mouseDragListeners, signalTouchDragStart, useDragSensors } from '../lib/dnd-sensors'
+import { LazyRow, LazyRows } from './lazy-row'
 import { ReserveCount } from './reserve-count'
 import { SceneCastDialog } from './scene-cast-dialog'
 import { SceneDetail } from './scene-detail'
@@ -575,16 +576,19 @@ function SceneGrid(): React.JSX.Element {
             items={scenes.map((s) => `scene-${s.id}`)}
             strategy={rectSortingStrategy}
           >
-            <div
+            <LazyRows
               className="grid gap-3"
               style={{ gridTemplateColumns: `repeat(${compact ? 2 : columns}, minmax(0, 1fr))` }}
+              restoreScroll={() => savedGridScroll}
             >
               {scenes.map((scene) => (
-                <SceneCard
+                <LazyRow
                   key={scene.id}
-                  scene={scene}
-                  generating={scene.id === generatingSceneId}
-                />
+                  keep={scene.id === dragScene?.id}
+                  placeholder={{ aspectRatio: CARD_ASPECT[cardOrientation] }}
+                >
+                  {() => <SceneCard scene={scene} generating={scene.id === generatingSceneId} />}
+                </LazyRow>
               ))}
               <button
                 onClick={() => void create(t('ui.newScene'))}
@@ -594,7 +598,7 @@ function SceneGrid(): React.JSX.Element {
                 <Plus size={22} />
                 <span className="text-[12px]">{t('ui.addScene')}</span>
               </button>
-            </div>
+            </LazyRows>
           </SortableContext>
           {/* 드래그 중 커서를 따라가는 가벼운 클론 (원본은 숨김) */}
           <DragOverlay dropAnimation={null}>

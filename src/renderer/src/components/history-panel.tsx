@@ -1,6 +1,7 @@
 import { History, Trash2 } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 import { hasActiveSearchFilter } from '@shared/search-query'
+import type { HistoryItem } from '@shared/types'
 import { thumbnailFallback } from '../lib/constants'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
@@ -12,6 +13,7 @@ import { askConfirm } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { ImageContextMenu } from './image-context-menu'
 import { ImageSearchCount, ImageSearchPanel, ImageSearchPill } from './image-filter-bar'
+import { LazyRow, LazyRows } from './lazy-row'
 
 export function HistoryPanel(): React.JSX.Element {
   const t = useT()
@@ -50,14 +52,6 @@ export function HistoryPanel(): React.JSX.Element {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 })
   }, [historyFilter])
-  const setCenterMode = useLayoutStore((s) => s.setCenterMode)
-  const setMobileTab = useLayoutStore((s) => s.setMobileTab)
-
-  const deleteOne = async (id: number, filePath: string): Promise<void> => {
-    await window.nais.invoke('images:delete', { id })
-    if (viewingFilePath === filePath) view(null)
-    void refreshHistory()
-  }
 
   const clearAll = async (): Promise<void> => {
     const ok = await askConfirm(t('ui.clearAllHistory'), {
@@ -139,65 +133,88 @@ export function HistoryPanel(): React.JSX.Element {
             <p className="mt-8 text-center text-[12px] text-faint">{t('ui.nothingYet')}</p>
           ) : (
             // 폰 폭에서는 전체 폭 탭이라 세 칸 격자
-            <div className="grid grid-cols-1 gap-1.5 max-md:grid-cols-3">
+            <LazyRows className="grid grid-cols-1 gap-1.5 max-md:grid-cols-3">
               {history.map((item) => (
-                <ImageContextMenu
-                  key={item.id}
-                  filePath={item.filePath}
-                  onDelete={() => void deleteOne(item.id, item.filePath)}
-                >
-                  <button
-                    className={cn(
-                      'group relative aspect-square overflow-hidden rounded-md border border-line bg-paper transition-all',
-                      viewingFilePath === item.filePath && 'ring-2 ring-accent'
-                    )}
-                    title={`seed ${item.seed ?? '?'}`}
-                    onClick={() => {
-                      view(item.filePath)
-                      setCenterMode('main') // 씬/디렉터 페이지에서도 클릭 시 메인으로 이동해 원본 표시
-                      setMobileTab('result') // 폰 폭: 히스토리 탭에서 결과 탭으로 넘겨 원본 표시
-                    }}
-                  >
-                    {item.thumbnailUrl && (
-                      <img
-                        src={item.thumbnailUrl}
-                        className="size-full object-cover"
-                        loading="lazy"
-                        {...thumbnailFallback(item.filePath)}
-                        // 프리뷰로 드래그해서 메타데이터 열기
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData('nais/file-path', item.filePath)
-                          e.dataTransfer.effectAllowed = 'copy'
-                        }}
-                        alt=""
-                      />
-                    )}
-                    <KindBadge kind={item.kind} />
-                    {/* 호버 삭제 — 기록만 삭제 (파일 보존). 터치 화면에는 호버가 없어 늘 보이게 되는데, 확인 없이
-                        지우는 버튼이 썸네일 위에 있으면 잘못 누르기 쉽다 — 숨기고 길게 누르기 메뉴의 삭제를 쓴다.
-                        hover가 있다고 알리는 터치 기기도 있어 폰 폭에서는 늘 숨기고, 손가락 탭은 지우지 않고
-                        썸네일 탭(이미지 열기)으로 넘긴다 */}
-                    <span
-                      role="button"
-                      className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100 max-md:hidden [@media(hover:none)]:hidden"
-                      title={t('ui.removeFromHistoryFilePreserved')}
-                      onClick={(e) => {
-                        if (isTouchClick(e)) return
-                        e.stopPropagation()
-                        void deleteOne(item.id, item.filePath)
-                      }}
-                    >
-                      <Trash2 size={12} />
-                    </span>
-                  </button>
-                </ImageContextMenu>
+                <LazyRow key={item.id} placeholder={{ aspectRatio: '1 / 1' }}>
+                  {() => <HistoryThumb item={item} viewing={viewingFilePath === item.filePath} />}
+                </LazyRow>
               ))}
               {hasMore && <div ref={sentinelRef} className="h-px" aria-hidden />}
-            </div>
+            </LazyRows>
           )}
         </div>
       </div>
     </aside>
   )
 }
+
+async function deleteOne(id: number, filePath: string): Promise<void> {
+  await window.nais.invoke('images:delete', { id })
+  const { viewingFilePath, view, refreshHistory } = useGenerationStore.getState()
+  if (viewingFilePath === filePath) view(null)
+  void refreshHistory()
+}
+
+/** 히스토리 한 칸. 목록이 갱신되거나 다른 이미지를 골라도 바뀐 칸만 다시 그린다 */
+const HistoryThumb = memo(function HistoryThumb({
+  item,
+  viewing
+}: {
+  item: HistoryItem
+  viewing: boolean
+}): React.JSX.Element {
+  const t = useT()
+  return (
+    <ImageContextMenu
+      filePath={item.filePath}
+      onDelete={() => void deleteOne(item.id, item.filePath)}
+    >
+      <button
+        className={cn(
+          'group relative aspect-square overflow-hidden rounded-md border border-line bg-paper transition-all',
+          viewing && 'ring-2 ring-accent'
+        )}
+        title={`seed ${item.seed ?? '?'}`}
+        onClick={() => {
+          const layout = useLayoutStore.getState()
+          useGenerationStore.getState().view(item.filePath)
+          layout.setCenterMode('main') // 씬/디렉터 페이지에서도 클릭 시 메인으로 이동해 원본 표시
+          layout.setMobileTab('result') // 폰 폭: 히스토리 탭에서 결과 탭으로 넘겨 원본 표시
+        }}
+      >
+        {item.thumbnailUrl && (
+          <img
+            src={item.thumbnailUrl}
+            className="size-full object-cover"
+            loading="lazy"
+            {...thumbnailFallback(item.filePath)}
+            // 프리뷰로 드래그해서 메타데이터 열기
+            draggable
+            onDragStart={(e) => {
+              e.dataTransfer.setData('nais/file-path', item.filePath)
+              e.dataTransfer.effectAllowed = 'copy'
+            }}
+            alt=""
+          />
+        )}
+        <KindBadge kind={item.kind} />
+        {/* 호버 삭제 — 기록만 삭제 (파일 보존). 터치 화면에는 호버가 없어 늘 보이게 되는데, 확인 없이
+            지우는 버튼이 썸네일 위에 있으면 잘못 누르기 쉽다 — 숨기고 길게 누르기 메뉴의 삭제를 쓴다.
+            hover가 있다고 알리는 터치 기기도 있어 폰 폭에서는 늘 숨기고, 손가락 탭은 지우지 않고
+            썸네일 탭(이미지 열기)으로 넘긴다 */}
+        <span
+          role="button"
+          className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100 max-md:hidden [@media(hover:none)]:hidden"
+          title={t('ui.removeFromHistoryFilePreserved')}
+          onClick={(e) => {
+            if (isTouchClick(e)) return
+            e.stopPropagation()
+            void deleteOne(item.id, item.filePath)
+          }}
+        >
+          <Trash2 size={12} />
+        </span>
+      </button>
+    </ImageContextMenu>
+  )
+})

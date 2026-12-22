@@ -5,7 +5,7 @@ import {
   normalizeDelayRandomization,
   randomizedGenerationDelayMs
 } from '../../shared/generation-delay'
-import { FinishedQueueLog, queueItemSnapshot } from '../../shared/queue-status'
+import { FinishedQueueLog, queueItemSnapshot, queueItemSummary } from '../../shared/queue-status'
 import { applyRandomCharacterPrompt } from '../../shared/random-character'
 import type {
   CharacterPromptInput,
@@ -173,9 +173,18 @@ export class GenerationQueue extends EventEmitter {
     if (randomization) this.delayRandomization = normalizeDelayRandomization(randomization)
   }
 
-  status(): QueueStatus {
+  status(): Omit<QueueStatus, 'items'> & { items: QueueItem[] } {
     return {
       items: [...this.items.values()].map(queueItemSnapshot),
+      running: this.running,
+      delayMs: this.delayMs
+    }
+  }
+
+  /** The status without the requests, small enough to broadcast on every change */
+  summary(): QueueStatus {
+    return {
+      items: [...this.items.values()].map(queueItemSummary),
       running: this.running,
       delayMs: this.delayMs
     }
@@ -306,7 +315,7 @@ export class GenerationQueue extends EventEmitter {
   }
 
   private emitChanged(): void {
-    this.emit('changed', this.status())
+    this.emit('changed', this.summary())
   }
 }
 

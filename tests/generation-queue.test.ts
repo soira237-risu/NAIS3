@@ -3,7 +3,8 @@ import type {
   CharacterPromptInput,
   GenerationRequest,
   QueueHalt,
-  QueueItem
+  QueueItem,
+  QueueStatus
 } from '../src/shared/types'
 import { GenerationQueue } from '../src/main/queue/generation-queue'
 import { FinishedQueueLog, MAX_FINISHED_QUEUE_ITEMS } from '../src/shared/queue-status'
@@ -222,6 +223,22 @@ describe('GenerationQueue 재시도', () => {
 })
 
 describe('GenerationQueue broadcast slimming', () => {
+  it('broadcasts what the windows show, without the prompts', async () => {
+    const q = new GenerationQueue(async () => '/done.png')
+    q.setDelayMs(0)
+    const seen: QueueStatus[] = []
+    q.on('changed', (s: QueueStatus) => seen.push(s))
+    const prompt = 'masterpiece, '.repeat(200)
+    const [id] = q.enqueue({ ...REQ, seed: 1, prompt, sceneId: 7 }, 1)
+    await vi.waitFor(() => expect(q.status().running).toBe(false))
+    expect(seen[0].items).toEqual([{ id, state: 'pending', request: { sceneId: 7 } }])
+    expect(seen.at(-1)!.items).toEqual([
+      { id, state: 'done', request: { sceneId: 7 }, filePath: '/done.png' }
+    ])
+    // The generator still gets the whole request
+    expect(q.status().items[0].request.prompt).toBe(prompt)
+  })
+
   const SOURCE = { imageBase64: 'SOURCE', maskBase64: 'MASK', strength: 1, noise: 0 }
 
   it('strips the source image from broadcasts but still passes it to the generate callback', async () => {

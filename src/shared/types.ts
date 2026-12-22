@@ -139,8 +139,17 @@ export interface QueueItem {
   retryReason?: 'busy' | 'offline'
 }
 
+/**
+ * What the windows get about a queue item. The rest of the request (prompts, characters) stays with
+ * the queue: it is sent for every item on every state change, and nothing on screen reads it.
+ */
+export type QueueItemSummary = Pick<
+  QueueItem,
+  'id' | 'state' | 'error' | 'filePath' | 'retrying' | 'retryReason'
+> & { request: Pick<GenerationRequest, 'sceneId'> }
+
 export interface QueueStatus {
-  items: QueueItem[]
+  items: QueueItemSummary[]
   running: boolean
   delayMs: number
 }

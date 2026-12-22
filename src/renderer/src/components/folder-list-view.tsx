@@ -13,6 +13,7 @@ import { FOLDER_COLORS, type ListFolder } from '@shared/types'
 import { useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
 import { mouseDragListeners, signalTouchDragStart, useDragSensors } from '../lib/dnd-sensors'
+import { LazyRow, LazyRows } from './lazy-row'
 import { TouchDragHandle } from './touch-drag-handle'
 import { DIVIDER_KEY, rowKey, type DisplayRow, type FolderListItem } from '../lib/folder-list'
 import {
@@ -34,6 +35,9 @@ import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
  */
 
 const EASE = [0.22, 1, 0.36, 1] as const
+
+/** 접힌 카드의 높이 — 머리줄 2.5rem과 위아래 테두리. 아직 그리지 않은 줄의 자리다 */
+const ROW_HEIGHT = 42
 
 export interface FolderActions {
   rename: (id: number, name: string) => void
@@ -318,18 +322,21 @@ function ItemRow({
   id,
   disabled,
   indent,
+  entering,
   children
 }: {
   id: string
   disabled: boolean
   indent: boolean
+  /** 새로 생긴 줄만 펼쳐지며 나타난다. 스크롤로 다시 그려지는 줄은 제 높이로 바로 선다 */
+  entering: boolean
   children: React.ReactNode
 }): React.JSX.Element {
   const sortable = useSortable({ id, disabled })
   return (
     <motion.div
       ref={sortable.setNodeRef}
-      initial={{ height: 0, opacity: 0 }}
+      initial={entering && { height: 0, opacity: 0 }}
       animate={{ height: 'auto', opacity: 1 }}
       exit={{ height: 0, opacity: 0 }}
       transition={{ duration: 0.16, ease: EASE }}
@@ -376,6 +383,7 @@ function ItemCardRowInner<T extends FolderListItem>({
   item,
   disabled,
   indent,
+  entering,
   expanded,
   renderHeader,
   renderExpanded,
@@ -386,6 +394,7 @@ function ItemCardRowInner<T extends FolderListItem>({
   item: T
   disabled: boolean
   indent: boolean
+  entering: boolean
   expanded: boolean
   renderKey?: unknown
   renderHeader?: (item: T) => React.ReactNode
@@ -416,7 +425,7 @@ function ItemCardRowInner<T extends FolderListItem>({
     </div>
   )
   return (
-    <ItemRow id={rowId} disabled={disabled} indent={indent}>
+    <ItemRow id={rowId} disabled={disabled} indent={indent} entering={entering}>
       {itemContextMenu ? (
         <ContextMenu>
           <ContextMenuTrigger asChild>{card}</ContextMenuTrigger>
@@ -496,6 +505,8 @@ export function FolderListView<T extends FolderListItem>({
   const sensors = useDragSensors(5, 'handle')
   // 폴더 드래그 중엔 소속 카드를 임시로 접는다 — "따라오는지 애매한" UX 제거
   const [draggingFolderId, setDraggingFolderId] = useState<number | null>(null)
+  // 끌고 있는 줄은 자동 스크롤로 제자리가 화면 밖에 나가도 지우지 않는다
+  const [draggingKey, setDraggingKey] = useState<string | null>(null)
 
   const visible = rows.filter((r) => {
     if (r.type === 'folder' || r.type === 'divider') return true
@@ -512,11 +523,17 @@ export function FolderListView<T extends FolderListItem>({
   function handleDragStart(e: DragStartEvent): void {
     signalTouchDragStart(e)
     const key = String(e.active.id)
+    setDraggingKey(key)
     setDraggingFolderId(key.startsWith('f-') ? Number(key.slice(2)) : null)
   }
 
-  function handleDragEnd(e: DragEndEvent): void {
+  function stopDragging(): void {
+    setDraggingKey(null)
     setDraggingFolderId(null)
+  }
+
+  function handleDragEnd(e: DragEndEvent): void {
+    stopDragging()
     const { active, over } = e
     if (!over || active.id === over.id) return
     onMove(String(active.id), String(over.id))
@@ -533,14 +550,15 @@ export function FolderListView<T extends FolderListItem>({
       // 그리드는 x·y 자유 이동, 리스트는 세로축 고정
       modifiers={grid ? [] : [restrictToVerticalAxis]}
       onDragStart={handleDragStart}
-      onDragCancel={() => setDraggingFolderId(null)}
+      onDragCancel={stopDragging}
       onDragEnd={handleDragEnd}
     >
       <SortableContext
         items={visible.map(rowKey)}
         strategy={grid ? rectSortingStrategy : verticalListSortingStrategy}
       >
-        <div
+        <LazyRows
+          rowHeight={grid ? undefined : ROW_HEIGHT}
           className={grid ? 'grid gap-1.5' : 'flex flex-col gap-1'}
           style={grid ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
         >
@@ -562,32 +580,42 @@ export function FolderListView<T extends FolderListItem>({
                   />
                 </div>
               ) : grid ? (
-                <GridTile
-                  key={rowKey(row)}
-                  rowId={rowKey(row)}
-                  item={row.item}
-                  disabled={searching}
-                  renderKey={renderKey}
-                  renderTile={renderTile!}
-                />
+                <LazyRow key={rowKey(row)} keep={draggingKey === rowKey(row)}>
+                  {() => (
+                    <GridTile
+                      rowId={rowKey(row)}
+                      item={row.item}
+                      disabled={searching}
+                      renderKey={renderKey}
+                      renderTile={renderTile!}
+                    />
+                  )}
+                </LazyRow>
               ) : (
-                <ItemCardRow
+                <LazyRow
                   key={rowKey(row)}
-                  rowId={rowKey(row)}
-                  item={row.item}
-                  disabled={searching || expandedId === row.item.id}
-                  indent={!searching && row.item.folderId != null}
-                  expanded={expandedId === row.item.id}
-                  renderKey={renderKey}
-                  renderHeader={renderHeader}
-                  renderExpanded={renderExpanded}
-                  itemContextMenu={itemContextMenu}
-                  itemClassName={itemClassName}
-                />
+                  keep={expandedId === row.item.id || draggingKey === rowKey(row)}
+                >
+                  {(entering) => (
+                    <ItemCardRow
+                      rowId={rowKey(row)}
+                      item={row.item}
+                      disabled={searching || expandedId === row.item.id}
+                      indent={!searching && row.item.folderId != null}
+                      entering={entering}
+                      expanded={expandedId === row.item.id}
+                      renderKey={renderKey}
+                      renderHeader={renderHeader}
+                      renderExpanded={renderExpanded}
+                      itemContextMenu={itemContextMenu}
+                      itemClassName={itemClassName}
+                    />
+                  )}
+                </LazyRow>
               )
             )}
           </AnimatePresence>
-        </div>
+        </LazyRows>
       </SortableContext>
     </DndContext>
   )

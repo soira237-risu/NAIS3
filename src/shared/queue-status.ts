@@ -1,4 +1,4 @@
-import type { QueueItem } from './types'
+import type { QueueItem, QueueItemSummary } from './types'
 
 /** How many finished (done/failed/cancelled) items the queue keeps — enough for renderer diffs and completion UI */
 export const MAX_FINISHED_QUEUE_ITEMS = 50
@@ -32,4 +32,17 @@ export function queueItemSnapshot(item: QueueItem): QueueItem {
   const request = { ...item.request }
   delete request.source
   return { ...item, request }
+}
+
+/** What is broadcast on every state change (see QueueItemSummary) */
+export function queueItemSummary(item: QueueItem): QueueItemSummary {
+  const { id, state, error, filePath, retrying, retryReason, request } = item
+  return {
+    id,
+    state,
+    request: request.sceneId === undefined ? {} : { sceneId: request.sceneId },
+    ...(error === undefined ? {} : { error }),
+    ...(filePath === undefined ? {} : { filePath }),
+    ...(retrying ? { retrying, retryReason } : {})
+  }
 }

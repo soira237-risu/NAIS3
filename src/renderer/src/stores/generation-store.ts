@@ -17,6 +17,7 @@ import {
 } from '@shared/anlas-guard'
 import { queueDoneAlert } from '../lib/completion-alert'
 import { t } from '../lib/i18n'
+import { joinHistoryHead, keepUnchanged } from '../lib/list-merge'
 import { enabledCharacters, randomCharacterCandidates } from './characters-store'
 import { useVibesStore } from './refs-store'
 import { toast } from './toast-store'
@@ -107,6 +108,8 @@ interface GenerationState {
   cancelAll: () => Promise<void>
   /** 첫 페이지부터 지금 보이는 만큼 다시 읽는다 (새 생성·삭제 후) */
   refreshHistory: () => Promise<void>
+  /** 새 이미지가 생긴 뒤 — 펼쳐 둔 목록은 두고 첫 쪽만 읽어 잇는다 */
+  refreshHistoryHead: () => Promise<void>
   /** 다음 페이지 (무한 스크롤) */
   loadMoreHistory: () => Promise<void>
   setHistoryFilter: (filter: ImageSearchFilter) => void
@@ -231,19 +234,26 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
   },
 
   hydrate: async () => {
-    const { value: tier } = await window.nais.invoke('settings:get', { key: 'nai_tier' })
-    if (tier) set({ subscriptionTier: tier })
-    const { value: split } = await window.nais.invoke('settings:get', {
-      key: 'prompt_split_enabled'
-    })
-    set({ promptSplitEnabled: split === '1' })
+    // 서로 기다릴 것이 없는 읽기다 — 하나씩 기다리면 폰에서는 왕복 시간이 그 수만큼 쌓인다
+    const read = (key: string): Promise<{ value: string | null }> =>
+      window.nais.invoke('settings:get', { key })
+    const queueBefore = get().queue
+    const queueRead = window.nais.invoke('queue:status', undefined)
+    const historyRead = get().refreshHistory()
+    // 아래에서 기다리기 전에 실패해도 처리되지 않은 거부로 남지 않게 (기다릴 때 그대로 던진다)
+    queueRead.catch(() => undefined)
+    historyRead.catch(() => undefined)
     const guardKeys = Object.values(ANLAS_GUARD_KEYS)
-    const guardValues = await Promise.all(
-      guardKeys.map((key) => window.nais.invoke('settings:get', { key }))
-    )
+    const [{ value: tier }, { value: split }, { value }, ...guardValues] = await Promise.all([
+      read('nai_tier'),
+      read('prompt_split_enabled'),
+      read('main_params'),
+      ...guardKeys.map(read)
+    ])
+    if (tier) set({ subscriptionTier: tier })
+    set({ promptSplitEnabled: split === '1' })
     const guard = new Map(guardKeys.map((key, i) => [key as string, guardValues[i].value]))
     set({ anlasGuard: readAnlasGuardSettings((key) => guard.get(key)) })
-    const { value } = await window.nais.invoke('settings:get', { key: 'main_params' })
     if (value) {
       try {
         set({ request: withoutTransientSource({ ...DEFAULT_REQUEST, ...JSON.parse(value) }) })
@@ -252,9 +262,10 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
       }
     }
     set({ hydrated: true })
-    const queue = await window.nais.invoke('queue:status', undefined)
-    set({ queue })
-    await get().refreshHistory()
+    const queue = await queueRead
+    // 읽는 사이에 온 'queue:changed'가 더 새것이다
+    if (get().queue === queueBefore) set({ queue })
+    await historyRead
     void window.nais
       .invoke('search:indexStatus', undefined)
       .then((searchIndex) => set({ searchIndex }))
@@ -345,6 +356,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
     // 스크롤해 둔 만큼은 유지한다 — 새 생성마다 60장으로 줄면 보던 자리가 사라진다
     await loadHistoryPage(Math.max(HISTORY_PAGE, get().history.length), true)
   },
+  refreshHistoryHead: loadHistoryHead,
   loadMoreHistory: async () => {
     const { history, historyTotal, historyLoading } = get()
     if (historyLoading || history.length >= historyTotal) return
@@ -460,12 +472,43 @@ async function loadHistoryPage(limit: number, reset: boolean): Promise<void> {
       ...(filter ? { filter } : {})
     })
     if (seq !== historySeq) return
+    if (reset) shownFilter = historyFilter
     // 그사이 새 생성이 앞에 붙으면 offset이 밀려 같은 행이 다시 온다 — id로 거른다
     const seen = new Set(reset ? [] : store.getState().history.map((item) => item.id))
     store.setState({
       history: reset
-        ? res.items
+        ? keepUnchanged(store.getState().history, res.items)
         : [...store.getState().history, ...res.items.filter((i) => !seen.has(i.id))],
+      historyTotal: res.total,
+      historyUnfilteredTotal: res.unfilteredTotal
+    })
+  } finally {
+    if (seq === historySeq) store.setState({ historyLoading: false })
+  }
+}
+
+/** 지금 펼쳐진 히스토리가 어떤 필터의 결과인지 — 필터를 바꾼 직후의 옛 목록에 새 쪽을 잇지 않게 */
+let shownFilter: ImageSearchFilter | null = null
+
+/** 장마다 펼친 목록(수천 장일 수 있다)을 통째로 다시 읽지 않는다. 앞뒤가 맞지 않으면 전부 다시 읽는다 */
+async function loadHistoryHead(): Promise<void> {
+  const store = useGenerationStore
+  const { historyFilter, history, refreshHistory } = store.getState()
+  if (history.length <= HISTORY_PAGE || shownFilter !== historyFilter) return refreshHistory()
+  const seq = ++historySeq
+  store.setState({ historyLoading: true })
+  try {
+    const res = await window.nais.invoke('images:list', {
+      limit: HISTORY_PAGE,
+      offset: 0,
+      ...(hasActiveSearchFilter(historyFilter) ? { filter: historyFilter } : {})
+    })
+    if (seq !== historySeq) return
+    const { history: items, historyTotal: total } = store.getState()
+    const joined = joinHistoryHead({ items, total }, res)
+    if (!joined) return await store.getState().refreshHistory()
+    store.setState({
+      history: joined,
       historyTotal: res.total,
       historyUnfilteredTotal: res.unfilteredTotal
     })
@@ -568,7 +611,7 @@ export function bindGenerationEvents(): () => void {
           ? { previewPng: null, progress: null }
           : { viewingFilePath: newlyDone.filePath, previewPng: null, progress: null }
       )
-      void useGenerationStore.getState().refreshHistory()
+      void useGenerationStore.getState().refreshHistoryHead()
     }
     // 큐가 다 끝나면 고정 해제
     const stillActive = queue.items.some((i) => i.state === 'pending' || i.state === 'generating')
