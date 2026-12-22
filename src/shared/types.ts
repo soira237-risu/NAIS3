@@ -1013,6 +1013,12 @@ export interface IpcInvokeMap {
 /** 메인 → 렌더러 이벤트 채널 */
 export interface IpcEventMap {
   'queue:changed': QueueStatus
+  /**
+   * Events may have been lost (web client only: a phone cuts the event stream while the page is in
+   * the background). Whatever is kept up to date by events alone must be read again. The current
+   * 'queue:changed' follows.
+   */
+  'events:missed': Record<string, never>
   'queue:halted': QueueHalt
   /** 생성 완료 등으로 잔액이 갱신될 때 */
   'anlas:balance': {

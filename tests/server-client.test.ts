@@ -325,6 +325,132 @@ describe('server client: events', () => {
   })
 })
 
+describe('server client: back from the background', () => {
+  const idle = { items: [], running: false, delayMs: 0 }
+  const answers = {
+    'queue:status': json({ result: idle }),
+    'nai:balance': json({ result: { anlas: null, tier: null } })
+  }
+
+  function setVisible(visibility: TestApi['visibility'], state: DocumentVisibilityState): void {
+    visibility.visibilityState = state
+    visibility.dispatchEvent(new Event('visibilitychange'))
+  }
+
+  it('tells the stores that events were missed, then replays the queue status', async () => {
+    const { api, source } = makeApi(answers)
+    const log: string[] = []
+    api.on('events:missed', () => log.push('missed'))
+    api.on('queue:changed', () => log.push('queue'))
+    source().open()
+    await Promise.resolve()
+    expect(log).toEqual([])
+    source().fire('error')
+    source().open()
+    await vi.waitFor(() => expect(log).toEqual(['missed', 'queue']))
+  })
+
+  it('drops a stream that only looks open after a long absence, but not after a short one', async () => {
+    let time = 0
+    const { api, source, visibility, calls } = makeApi(answers, { now: () => time, awayMs: 5000 })
+    const missed = vi.fn()
+    api.on('events:missed', missed)
+    const first = source()
+    first.open()
+
+    setVisible(visibility, 'hidden')
+    time = 4000
+    setVisible(visibility, 'visible')
+    await vi.waitFor(() => expect(missed).toHaveBeenCalledTimes(1))
+    expect(FakeEventSource.instances).toHaveLength(1)
+
+    setVisible(visibility, 'hidden')
+    time = 10_000
+    const before = calls.length
+    setVisible(visibility, 'visible')
+    expect(first.closed).toBe(true)
+    expect(FakeEventSource.instances).toHaveLength(2)
+    // The state is read once events can arrive again: what happens in between is not lost
+    expect(calls).toHaveLength(before)
+    source().open()
+    await vi.waitFor(() => expect(missed).toHaveBeenCalledTimes(2))
+  })
+
+  it('keeps trying while the network is not back yet', async () => {
+    let down = true
+    const { api, source } = makeApi({
+      ...answers,
+      'queue:status': () => {
+        if (down) throw new TypeError('Failed to fetch')
+        return answers['queue:status']()
+      }
+    })
+    const missed = vi.fn()
+    api.on('events:missed', missed)
+    source().open()
+    source().fire('error')
+    source().open()
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(missed).not.toHaveBeenCalled()
+    down = false
+    await vi.waitFor(() => expect(missed).toHaveBeenCalledTimes(1))
+  })
+
+  it('gives up a request that never gets an answer and tries again', async () => {
+    let asked = 0
+    const fetchImpl = ((_url: string, init: RequestInit) => {
+      if (++asked > 1) return Promise.resolve(answers['queue:status']())
+      return new Promise((_, reject) =>
+        init.signal?.addEventListener('abort', () => reject(init.signal?.reason))
+      )
+    }) as unknown as typeof fetch
+    const { api, source } = makeApi({}, { fetch: fetchImpl, resyncTimeoutMs: 10 })
+    const missed = vi.fn()
+    api.on('events:missed', missed)
+    source().open()
+    source().fire('error')
+    source().open()
+    await vi.waitFor(() => expect(missed).toHaveBeenCalledTimes(1))
+  })
+
+  it('does not put an older status over an event that arrived meanwhile', async () => {
+    let answer = (): void => {}
+    const { api, source } = makeApi(
+      {},
+      {
+        fetch: (() =>
+          new Promise((resolve) => {
+            answer = () => resolve(answers['queue:status']())
+          })) as unknown as typeof fetch
+      }
+    )
+    const missed = vi.fn()
+    const queue = vi.fn()
+    api.on('events:missed', missed)
+    api.on('queue:changed', queue)
+    source().open()
+    source().fire('error')
+    source().open()
+    source().fire('queue:changed', '{"items":[],"running":true,"delayMs":1}')
+    answer()
+    await vi.waitFor(() => expect(missed).toHaveBeenCalledTimes(1))
+    expect(queue.mock.calls).toEqual([[{ items: [], running: true, delayMs: 1 }]])
+  })
+
+  it('reads once more when asked again during a re-read', async () => {
+    const { api, source, visibility } = makeApi(answers)
+    const missed = vi.fn()
+    api.on('events:missed', missed)
+    source().open()
+    setVisible(visibility, 'visible')
+    setVisible(visibility, 'visible')
+    setVisible(visibility, 'visible')
+    await vi.waitFor(() => expect(missed).toHaveBeenCalledTimes(2))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(missed).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('server client: an unreachable server', () => {
   function signals(): { log: string[]; connection: NonNullable<ServerApiOptions['connection']> } {
     const log: string[] = []
