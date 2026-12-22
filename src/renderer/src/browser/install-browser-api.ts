@@ -13,7 +13,7 @@ import {
   randomizedGenerationDelayMs
 } from '@shared/generation-delay'
 import { freeBgRemovalFailureMessage } from '@shared/free-bg-removal'
-import { FinishedQueueLog, queueItemSnapshot } from '@shared/queue-status'
+import { FinishedQueueLog, queueItemSummary } from '@shared/queue-status'
 import { emptyWorkspaceCounts } from '@shared/workspace-counts'
 import { isLang, translate, type Lang } from '@shared/i18n'
 import {
@@ -33,6 +33,7 @@ import type {
   IpcInvokeMap,
   ListFolder,
   MetadataVibe,
+  QueueItem,
   QueueStatus
 } from '@shared/types'
 import {
@@ -46,7 +47,11 @@ import {
 import { browserSearchFacets, filterBrowserImages, filterBrowserLibrary } from './browser-search'
 
 const listeners = new Map<keyof IpcEventMap, Set<(payload: unknown) => void>>()
-const queue: QueueStatus = { items: [], running: false, delayMs: 600 }
+const queue: Omit<QueueStatus, 'items'> & { items: QueueItem[] } = {
+  items: [],
+  running: false,
+  delayMs: 600
+}
 let delayRandomization: GenerationDelayRandomization = {
   enabled: false,
   minusMs: 0,
@@ -56,9 +61,9 @@ const queueControllers = new Map<string, AbortController>()
 const finishedQueue = new FinishedQueueLog()
 let queueRunning = false
 
-/** Copy for broadcasts/queries — like the desktop queue, the source image is left out */
+/** Copy for broadcasts/queries — like the desktop queue, the requests are left out */
 function queueSnapshot(): QueueStatus {
-  return structuredClone({ ...queue, items: queue.items.map(queueItemSnapshot) })
+  return { ...queue, items: queue.items.map(queueItemSummary) }
 }
 
 /** Records a finished item and drops old finished items past the limit */

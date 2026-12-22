@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { applySceneRequest } from '@shared/scene-request'
 import { toast } from './toast-store'
 import { t } from '../lib/i18n'
+import { keepUnchanged } from '../lib/list-merge'
 import { recordNav } from '../lib/nav-history'
 import type { GenerationRequest, Scene, SceneCast, SceneImage, ScenePreset } from '@shared/types'
 import { enabledCharacters, useCharactersStore } from './characters-store'
@@ -211,7 +212,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     const { items } = await window.nais.invoke('scenes:list', { presetId })
     void get().refreshReservedTotal() // 예약 총합(전 프리셋)도 함께 갱신
     if (seq !== loadSeq || get().activePresetId !== presetId) return // 더 최신 로드가 있으면 폐기
-    set({ scenes: items })
+    set({ scenes: keepUnchanged(get().scenes, items) }) // 바뀐 카드만 다시 그린다
   },
   select: (selectedId) => {
     if (selectedId !== get().selectedId) recordNav() // 마우스 뒤로/앞으로용 히스토리
