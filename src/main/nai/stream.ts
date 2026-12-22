@@ -1,5 +1,6 @@
 import { decode as msgpackDecode } from '@msgpack/msgpack'
 import { t } from '../i18n'
+import { NaiDeliveryError } from './request'
 
 /**
  * generate-image-stream 응답 파서.
@@ -10,6 +11,8 @@ import { t } from '../i18n'
 export interface StreamHandlers {
   onProgress?: (stepIx: number, previewPng?: Buffer) => void
   signal?: AbortSignal
+  /** Called for every chunk received, so the caller can tell a slow stream from a dead one */
+  onData?: () => void
 }
 
 export async function readImageStream(
@@ -29,6 +32,7 @@ export async function readImageStream(
       }
       const { done, value } = await reader.read()
       if (value) {
+        handlers.onData?.()
         const merged = new Uint8Array(buffer.length + value.length)
         merged.set(buffer)
         merged.set(value, buffer.length)
@@ -37,7 +41,7 @@ export async function readImageStream(
         while (buffer.length >= 4) {
           const length = (buffer[0] << 24) | (buffer[1] << 16) | (buffer[2] << 8) | buffer[3]
           if (length <= 0 || length > 50_000_000) {
-            throw new Error(t('ui.invalidStreamMessageLengthValue', length))
+            throw new NaiDeliveryError(t('ui.invalidStreamMessageLengthValue', length), 'unknown')
           }
           if (buffer.length < 4 + length) break
 
@@ -50,7 +54,7 @@ export async function readImageStream(
           if (decoded.error || decoded.message) {
             apiError = String(decoded.error ?? decoded.message)
             await reader.cancel()
-            throw new Error(t('ui.naiStreamErrorValue', apiError))
+            throw new NaiDeliveryError(t('ui.naiStreamErrorValue', apiError), 'unknown')
           }
 
           const image = decoded.image
@@ -75,7 +79,7 @@ export async function readImageStream(
   }
 
   if (!finalImage) {
-    throw new Error(apiError ?? t('ui.noFinalImageReceivedFromStream'))
+    throw new NaiDeliveryError(apiError ?? t('ui.noFinalImageReceivedFromStream'), 'unknown')
   }
   return finalImage
 }

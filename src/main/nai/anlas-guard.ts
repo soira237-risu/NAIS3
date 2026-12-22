@@ -130,11 +130,15 @@ function blockMessage(
 export async function enforceGenerationGuard(
   request: GenerationRequest,
   account: { id: string; token: string },
-  knownBalance?: NaiAccountBalance
+  knownBalance?: NaiAccountBalance,
+  signal?: AbortSignal
 ): Promise<void> {
   const settings = guardSettings()
   if (!settings) return
-  const balance = knownBalance ?? (await fetchAnlasBalance(account.token))
+  const balance = knownBalance ?? (await fetchAnlasBalance(account.token, signal))
+  // The lookup failed, so nothing is known about the cost. Throwing the failure itself lets the
+  // queue wait and ask again instead of stopping everything over one network blip
+  if (balance.failure) throw balance.failure
   const message = blockMessage(settings, [requestCharge(request, balance)], balance, account.id)
   if (message) throw new AnlasGuardError(message)
 }

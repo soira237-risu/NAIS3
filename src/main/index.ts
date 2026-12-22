@@ -16,10 +16,10 @@ import {
   isMemoryPath,
   isUnderImagesRoot,
   saveEphemeralImage,
-  saveGeneratedImage,
   thumbnailByPath,
   thumbnailForUrl
 } from './images/storage'
+import { haltingOnStorageError, saveOrRescueImage } from './images/rescue'
 import { broadcast, registerIpcHandlers } from './ipc'
 import { resolveInitialLanguage, t } from './i18n'
 import { translate, type Lang, type MessageId } from '../shared/i18n'
@@ -205,12 +205,14 @@ const startup = app.whenReady().then(async () => {
   }
 
   // 생성 파이프라인: 큐 → 조각/와일드카드 치환 → 바이브/캐릭레퍼 준비 → 스트리밍 생성 → 저장
-  const queue = new GenerationQueue(async (rawRequest, id, signal) => {
-    const selection = await previewNaiAccountForGeneration(requestUsesV5Usage(rawRequest))
+  const queue = new GenerationQueue(async (rawRequest, id, signal, context) => {
+    const selection = await previewNaiAccountForGeneration(requestUsesV5Usage(rawRequest), signal)
     if (!selection) throw new Error(t('ui.naiTokenIsNotConfigured'))
     // 무료 범위 지킴이 — 바이브 인코딩을 포함해 Anlas가 드는 요청은 보내기 전에 막는다.
     // 막히면 계정 자동 전환도 반영하지 않는다
-    await enforceGenerationGuard(rawRequest, selection.account, selection.balance)
+    await enforceGenerationGuard(rawRequest, selection.account, selection.balance, signal)
+    // A lookup that was cut off by the user's cancel returns empty instead of throwing
+    signal.throwIfAborted()
     commitNaiAccountSelection(selection)
     const token = selection.account.token
     if (selection.rotated) {
@@ -231,13 +233,15 @@ const startup = app.whenReady().then(async () => {
     // 배치 항목마다 여기서 치환 — 매 장 다른 와일드카드 결과가 나온다.
     // 주석 제거가 반드시 먼저 — 주석 줄이 조각을 소모하거나(순차 카운터),
     // 와일드카드 처리의 재조립이 개행을 지워 주석 범위가 전체로 번지는 것 방지 (NAIS2와 동일 순서)
-    let request = preprocessRequest(rawRequest, fragmentSource())
+    // 재시도는 처음 치환한 결과를 그대로 쓴다 — 다시 치환하면 순차 와일드카드가 한 줄 넘어간다
+    context.prepared ??= preprocessRequest(rawRequest, fragmentSource())
+    let request = context.prepared
 
     // 바이브/캐릭레퍼 준비 — 요청이 id를 지정하면(출연 예약) 그것으로, 아니면 DB enabled 항목
     // (바이브는 필요 시 인코딩 — 2 Anlas, 캐시됨)
     const capabilities = modelCapabilities(request.model)
     const { vibes, newlyEncoded } = capabilities.vibes
-      ? await prepareVibes(token, request.model, request.vibeIds)
+      ? await prepareVibes(token, request.model, request.vibeIds, signal)
       : { vibes: [], newlyEncoded: [] }
     if (newlyEncoded.length) broadcast('vibes:encoded', {}) // 카드 인코딩 표시 갱신
     // 캐릭레퍼는 실제로 보낼 모델 기준 — 인페인트면 인페인트 모델로 바뀐 뒤의 규칙
@@ -328,18 +332,23 @@ const startup = app.whenReady().then(async () => {
     // 히스토리에는 썸네일 행으로 남는다 (NAIS2 방식). 씬 생성은 항상 씬 폴더에 저장.
     // A scene job whose scene was deleted still keeps its paid original on disk.
     const ephemeral = !sceneJob && getSetting('auto_save') === '0'
-    const saved = ephemeral
-      ? await saveEphemeralImage({
-          png,
-          sentPayload,
-          seed: request.seed,
-          kind: source ? (source.maskBase64 ? 'inpaint' : 'i2i') : 't2i',
-          format: imageFormat,
-          localMetadata,
-          characterNames
-        })
+    const { saved, haltReason } = ephemeral
+      ? {
+          saved: await haltingOnStorageError(() =>
+            saveEphemeralImage({
+              png,
+              sentPayload,
+              seed: request.seed,
+              kind: source ? (source.maskBase64 ? 'inpaint' : 'i2i') : 't2i',
+              format: imageFormat,
+              localMetadata,
+              characterNames
+            })
+          ),
+          haltReason: undefined
+        }
       : // 씬 생성은 씬루트/<프리셋>/<씬 이름>/에 모아 저장 (NAIS2와 동일 계층)
-        await saveGeneratedImage({
+        await saveOrRescueImage({
           png,
           sentPayload,
           seed: request.seed,
@@ -352,6 +361,7 @@ const startup = app.whenReady().then(async () => {
           localMetadata,
           characterNames
         })
+    context.haltAfter = haltReason
 
     // 씬 생성이면 해당 씬 갱신 알림 (목록 썸네일/개수, 상세 이미지 갱신용)
     if (saved.sceneId)
@@ -369,7 +379,8 @@ const startup = app.whenReady().then(async () => {
   })
 
   // 저장해둔 생성 지연 시간 적용 (기본 600ms)
-  const savedDelay = Number(getSetting('gen_delay_ms'))
+  // Number('') and Number(null) are 0, which would mean "no delay" for a workspace that never set one
+  const savedDelay = Number(getSetting('gen_delay_ms')?.trim() || NaN)
   const savedDelayMinus = Number(getSetting('gen_delay_minus_ms'))
   const savedDelayPlus = Number(getSetting('gen_delay_plus_ms'))
   queue.setDelayMs(Number.isFinite(savedDelay) && savedDelay >= 0 ? savedDelay : 600, {

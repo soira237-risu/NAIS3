@@ -4,40 +4,21 @@ import { parseSubscriptionResponse, type NaiSubscriptionResponse } from '../../s
 import { t } from '../i18n'
 import { ENDPOINTS } from './endpoints'
 import { buildGenerateImagePayload, type BuildOptions } from './payload'
+import {
+  NAI_TIMEOUT_MS,
+  NaiDeliveryError,
+  NaiHttpError,
+  naiRequest,
+  parseRetryAfterMs
+} from './request'
 import { readImageStream } from './stream'
 
-export { parseSubscriptionResponse }
+export { NaiHttpError, parseSubscriptionResponse }
 
 /**
  * NAI HTTP 클라이언트. 메인 프로세스 전용 (CORS/CSP 무관).
  * 응답 zip 해제·파일 저장은 큐 쪽 책임 — 여기는 순수 API 호출만.
  */
-
-/**
- * NAI가 non-OK 응답을 준 경우. status를 담아 큐가 재시도 여부를 판단하게 한다
- * (429/5xx = 전이성 → 재시도, 4xx = 영구 → 실패). status는 응답 헤더 도착 시점이라
- * 여기서 throw되면 생성이 서버에서 시작되지 않았음이 보장된다 (재시도해도 이중 과금 없음).
- */
-export class NaiHttpError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly retryAfterMs?: number
-  ) {
-    super(message)
-    this.name = 'NaiHttpError'
-  }
-}
-
-/** Retry-After 헤더(초 또는 HTTP-date) → ms. 없으면 undefined */
-function parseRetryAfterMs(res: Response): number | undefined {
-  const h = res.headers.get('retry-after')
-  if (!h) return undefined
-  const secs = Number(h)
-  if (Number.isFinite(secs)) return Math.max(0, secs * 1000)
-  const at = Date.parse(h)
-  return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now())
-}
 
 function headers(token: string): Record<string, string> {
   return {
@@ -75,17 +56,36 @@ export async function verifyToken(
   }
 }
 
-/** 현재 Anlas 잔액(fixed + purchased)과 구독 tier. 실패 시 둘 다 null */
-export async function fetchAnlasBalance(token: string): Promise<{
+/**
+ * 현재 Anlas 잔액(fixed + purchased)과 구독 tier. 실패 시 둘 다 null이고 이유가 failure에 담긴다.
+ */
+export async function fetchAnlasBalance(
+  token: string,
+  signal?: AbortSignal
+): Promise<{
   anlas: number | null
   tier: SubscriptionInfo['tier'] | null
   usage?: OpusUsageStatus
   expired?: boolean
+  /** Why the lookup failed. The guard needs it: "not known right now" is not "not subscribed" */
+  failure?: Error
 }> {
   try {
-    const res = await fetch(ENDPOINTS.subscription, { headers: headers(token) })
-    if (!res.ok) return { anlas: null, tier: null }
-    const data = (await res.json()) as NaiSubscriptionResponse
+    const data = await naiRequest(
+      ENDPOINTS.subscription,
+      { headers: headers(token) },
+      { timeoutMs: NAI_TIMEOUT_MS.subscription, signal, repeatable: true },
+      async (res) => {
+        if (!res.ok) {
+          throw new NaiHttpError(
+            t('ui.apiErrorValue', res.status),
+            res.status,
+            parseRetryAfterMs(res)
+          )
+        }
+        return (await res.json()) as NaiSubscriptionResponse
+      }
+    )
     const parsed = parseSubscriptionResponse(data)
     return {
       anlas: parsed.anlasFixed + parsed.anlasPurchased,
@@ -93,8 +93,12 @@ export async function fetchAnlasBalance(token: string): Promise<{
       ...(parsed.usage ? { usage: parsed.usage } : {}),
       ...(parsed.expired ? { expired: true } : {})
     }
-  } catch {
-    return { anlas: null, tier: null }
+  } catch (error) {
+    return {
+      anlas: null,
+      tier: null,
+      failure: error instanceof Error ? error : new Error(String(error))
+    }
   }
 }
 
@@ -111,23 +115,32 @@ export async function generateImageStream(
 ): Promise<{ png: Buffer; sentPayload: string }> {
   const payload = buildGenerateImagePayload(request, { ...buildOpts, stream: 'msgpack' })
   const sentPayload = JSON.stringify(payload)
-  const res = await fetch(ENDPOINTS.generateImageStream, {
-    method: 'POST',
-    headers: { ...headers(token), Accept: 'application/x-msgpack' },
-    body: sentPayload,
-    signal
-  })
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    throw new NaiHttpError(
-      t('ui.generationFailedValueValue', res.status, text.slice(0, 300)),
-      res.status,
-      parseRetryAfterMs(res)
-    )
-  }
-  if (!res.body) throw new Error(t('ui.noStreamingResponse'))
-
-  const png = await readImageStream(res.body as ReadableStream<Uint8Array>, { onProgress, signal })
+  const png = await naiRequest(
+    ENDPOINTS.generateImageStream,
+    {
+      method: 'POST',
+      headers: { ...headers(token), Accept: 'application/x-msgpack' },
+      body: sentPayload
+    },
+    { timeoutMs: NAI_TIMEOUT_MS.streamStart, signal },
+    async (res, extend) => {
+      if (!res.ok) {
+        const text = await res.text().catch(() => '')
+        throw new NaiHttpError(
+          t('ui.generationFailedValueValue', res.status, text.slice(0, 300)),
+          res.status,
+          parseRetryAfterMs(res)
+        )
+      }
+      if (!res.body) throw new NaiDeliveryError(t('ui.noStreamingResponse'), 'unknown')
+      extend(NAI_TIMEOUT_MS.streamIdle)
+      return readImageStream(res.body as ReadableStream<Uint8Array>, {
+        onProgress,
+        signal,
+        onData: () => extend(NAI_TIMEOUT_MS.streamIdle)
+      })
+    }
+  )
   return { png, sentPayload }
 }
 
@@ -155,20 +168,22 @@ export async function augmentImage(
   if (opts.prompt !== undefined) body.prompt = opts.prompt
   if (opts.defry !== undefined) body.defry = opts.defry
 
-  const res = await fetch(ENDPOINTS.augmentImage, {
-    method: 'POST',
-    headers: headers(token),
-    body: JSON.stringify(body)
-  })
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    throw new NaiHttpError(
-      t('ui.directorToolsFailedValueValue', res.status, text.slice(0, 300)),
-      res.status,
-      parseRetryAfterMs(res)
-    )
-  }
-  const zip = await JSZip.loadAsync(await res.arrayBuffer())
+  const zip = await naiRequest(
+    ENDPOINTS.augmentImage,
+    { method: 'POST', headers: headers(token), body: JSON.stringify(body) },
+    { timeoutMs: NAI_TIMEOUT_MS.image },
+    async (res) => {
+      if (!res.ok) {
+        const text = await res.text().catch(() => '')
+        throw new NaiHttpError(
+          t('ui.directorToolsFailedValueValue', res.status, text.slice(0, 300)),
+          res.status,
+          parseRetryAfterMs(res)
+        )
+      }
+      return JSZip.loadAsync(await res.arrayBuffer())
+    }
+  )
   const names = Object.keys(zip.files)
   const entry = names[names.length - 1] // 마지막 엔트리가 결과
   if (!entry) throw new Error(t('ui.noImageInDirectorToolsResponse'))
@@ -180,16 +195,22 @@ import { upscaleRequest } from './upscale-request'
 
 /** V5 Curated 기반 2x 업스케일. 현재 생성 모델과 무관한 공통 전용 모델을 사용한다. */
 export async function upscaleImage(token: string, imageBase64: string): Promise<Buffer> {
-  const res = await fetch(ENDPOINTS.upscale, upscaleRequest(token, imageBase64))
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    throw new NaiHttpError(
-      t('ui.upscaleFailedValueValue', res.status, text.slice(0, 300)),
-      res.status,
-      parseRetryAfterMs(res)
-    )
-  }
-  const zip = await JSZip.loadAsync(await res.arrayBuffer())
+  const zip = await naiRequest(
+    ENDPOINTS.upscale,
+    upscaleRequest(token, imageBase64),
+    { timeoutMs: NAI_TIMEOUT_MS.image },
+    async (res) => {
+      if (!res.ok) {
+        const text = await res.text().catch(() => '')
+        throw new NaiHttpError(
+          t('ui.upscaleFailedValueValue', res.status, text.slice(0, 300)),
+          res.status,
+          parseRetryAfterMs(res)
+        )
+      }
+      return JSZip.loadAsync(await res.arrayBuffer())
+    }
+  )
   const entry = Object.keys(zip.files).find((name) => /^image.*\.png$/i.test(name))
   if (!entry) throw new Error(t('ui.noImageInUpscaleResponse'))
   return Buffer.from(await zip.file(entry)!.async('nodebuffer'))
@@ -208,21 +229,22 @@ export async function generateImageZip(
 ): Promise<{ png: Buffer; sentPayload: string }> {
   const payload = buildGenerateImagePayload(request, buildOpts)
   const sentPayload = JSON.stringify(payload)
-  const res = await fetch(ENDPOINTS.generateImage, {
-    method: 'POST',
-    headers: headers(token),
-    body: sentPayload,
-    signal
-  })
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    throw new NaiHttpError(
-      t('ui.generationFailedValueValue', res.status, text.slice(0, 300)),
-      res.status,
-      parseRetryAfterMs(res)
-    )
-  }
-  const zip = await JSZip.loadAsync(await res.arrayBuffer())
+  const zip = await naiRequest(
+    ENDPOINTS.generateImage,
+    { method: 'POST', headers: headers(token), body: sentPayload },
+    { timeoutMs: NAI_TIMEOUT_MS.image, signal },
+    async (res) => {
+      if (!res.ok) {
+        const text = await res.text().catch(() => '')
+        throw new NaiHttpError(
+          t('ui.generationFailedValueValue', res.status, text.slice(0, 300)),
+          res.status,
+          parseRetryAfterMs(res)
+        )
+      }
+      return JSZip.loadAsync(await res.arrayBuffer())
+    }
+  )
   const entryName = Object.keys(zip.files)[0]
   if (!entryName) throw new Error(t('ui.noImageInZipResponse'))
   const png = Buffer.from(await zip.file(entryName)!.async('nodebuffer'))

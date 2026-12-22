@@ -135,6 +135,8 @@ export interface QueueItem {
   filePath?: string
   /** 전이성 오류(429/5xx 등)로 백오프 대기 중 — state는 'generating' 유지, UI 안내용 */
   retrying?: boolean
+  /** Why it is waiting: NovelAI is busy, or there is no connection to it */
+  retryReason?: 'busy' | 'offline'
 }
 
 export interface QueueStatus {
@@ -143,10 +145,15 @@ export interface QueueStatus {
   delayMs: number
 }
 
-/** Anlas 가드가 요청을 막아 큐를 멈춤 — reason은 사용자에게 보일 이유, stopped는 함께 멈춘 대기 항목 수 */
+/**
+ * 큐를 멈춤 (Anlas 가드, 토큰·구독 문제, 연결 끊김, 저장 실패, 연속 실패) — reason은 사용자에게 보일
+ * 이유, stopped는 함께 멈춘 대기 항목 수
+ */
 export interface QueueHalt {
   reason: string
   stopped: number
+  /** Set when it stopped because this many images failed in a row; reason is the last error */
+  repeated?: number
 }
 
 export interface GenerationDelayRandomization {

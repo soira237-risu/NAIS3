@@ -17,6 +17,8 @@ export interface NaiAccountBalance {
   usage?: OpusUsageStatus
   /** 유료 구독 만료 — 게이지가 없어 V5 생성에 Anlas를 쓴다 */
   expired?: boolean
+  /** 조회 실패 이유 (통신 오류 등) — 구독이 없는 것과 구분한다 */
+  failure?: Error
 }
 
 export interface NaiAccountSelection {
@@ -76,13 +78,17 @@ export async function chooseNaiAccount(
 
 /** 활성 계정은 바꾸지 않고 다음 생성에 쓸 계정만 고른다 (보내기 전 Anlas 가드 확인용) */
 export async function previewNaiAccountForGeneration(
-  usesV5Usage: boolean
+  usesV5Usage: boolean,
+  signal?: AbortSignal
 ): Promise<NaiAccountSelection | null> {
   const active = getActiveNaiAccount()
   if (!active) return null
   // 자동 전환을 끄면 게이지가 바닥나도 지금 계정으로 (Anlas를 써서) 생성한다
   const autoSwitch = getSetting('nai_auto_switch') !== '0'
-  return chooseNaiAccount(getNaiAccounts(), active.id, usesV5Usage && autoSwitch, fetchAnlasBalance)
+  const balanceFor = signal
+    ? (token: string) => fetchAnlasBalance(token, signal)
+    : fetchAnlasBalance
+  return chooseNaiAccount(getNaiAccounts(), active.id, usesV5Usage && autoSwitch, balanceFor)
 }
 
 export function commitNaiAccountSelection(selection: NaiAccountSelection): void {

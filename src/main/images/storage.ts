@@ -56,6 +56,16 @@ export function libraryRoot(): string {
   return join(app.getPath('userData'), 'library')
 }
 
+/** Where finished images go when the save folder cannot be written (see rescue.ts) */
+export function rescueRoot(): string {
+  return join(libraryRoot(), 'rescued')
+}
+
+/** Rescued images belong to the user's save folder, so clearing the history must keep the files */
+export function isRescuedImage(filePath: string): boolean {
+  return isInside(rescueRoot(), filePath)
+}
+
 /** 씬 이미지 폴더 경로 — 씬루트/<프리셋>/<씬 이름>/ (저장·폴더 열기 공용) */
 export function sceneDir(presetName: string | null, sceneName: string, sceneId?: number): string {
   const safe = (s: string): string => s.replace(/[/\\:*?"<>|]/g, '_').trim()
@@ -211,6 +221,8 @@ export async function saveGeneratedImage(input: {
   localMetadata?: Pick<ImageMetadata, 'promptParts'>
   /** 켜진 캐릭터 카드 이름 — payload_json의 nais3에만 남긴다 (검색용, PNG에는 넣지 않음) */
   characterNames?: string[]
+  /** Write here instead of the configured save folder (rescue.ts) */
+  directory?: string
 }): Promise<SavedImage> {
   const now = new Date()
   // 여기 오면 항상 실제 폴더에 저장한다. 자동저장 OFF의 "저장 안 함" 판정은
@@ -218,7 +230,9 @@ export async function saveGeneratedImage(input: {
   // 구조: 메인 = 메인폴더/[YYYY-MM/] (날짜 폴더는 설정으로 on/off),
   //       씬 = 씬루트/<프리셋>/<씬 이름>/
   let monthDir: string
-  if (input.sceneName) {
+  if (input.directory) {
+    monthDir = input.directory
+  } else if (input.sceneName) {
     monthDir = sceneDir(input.scenePresetName ?? null, input.sceneName, input.sceneId)
   } else {
     const out = imagesRoot()

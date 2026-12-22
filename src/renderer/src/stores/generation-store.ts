@@ -483,7 +483,7 @@ export function bindGenerationEvents(): () => void {
     failTimer = setTimeout(flushFailures, 500)
   }
   // 전이성 오류로 자동 재시도가 시작되면 배치당 한 번만 안내
-  let retryNoticeShown = false
+  const retryNoticesShown = new Set<'busy' | 'offline'>()
 
   const offQueue = window.nais.on('queue:changed', (queue) => {
     const prev = useGenerationStore.getState().queue
@@ -528,9 +528,17 @@ export function bindGenerationEvents(): () => void {
       }
     }
     // 전이성 오류로 자동 재시도 중이면 배치당 한 번만 안내 (에러 토스트 대신)
-    if (queue.items.some((i) => i.retrying) && !retryNoticeShown) {
-      retryNoticeShown = true
-      toast(t('ui.tooManyRequestsRetryingAutomaticallyInAMoment'), 'info')
+    // Waiting for a connection and waiting for a busy server are told apart, once each
+    const retrying = queue.items.find((i) => i.retrying)
+    const retryReason = retrying?.retryReason ?? 'busy'
+    if (retrying && !retryNoticesShown.has(retryReason)) {
+      retryNoticesShown.add(retryReason)
+      toast(
+        retryReason === 'offline'
+          ? t('ui.waitingForNaiConnection')
+          : t('ui.tooManyRequestsRetryingAutomaticallyInAMoment'),
+        'info'
+      )
     }
     // 방금 완료된 항목이 있으면 히스토리 갱신 + 중앙에 표시 (고정 보기 중엔 보기 유지)
     const prevDone = new Set(prev?.items.filter((i) => i.state === 'done').map((i) => i.id))
@@ -557,7 +565,7 @@ export function bindGenerationEvents(): () => void {
       batchDone = 0
       batchFailed = 0
       haltReason = undefined
-      retryNoticeShown = false // 새 배치 — 재시도 안내 다시 허용
+      retryNoticesShown.clear() // 새 배치 — 재시도 안내 다시 허용
     } else {
       batchDone += doneNow
       batchFailed += failedNow
@@ -569,10 +577,15 @@ export function bindGenerationEvents(): () => void {
       }
     }
   })
-  // 무료 범위 지킴이가 생성 직전에 막아 큐를 멈춤 — 이유와 함께 멈춘 예약 수를 알린다
-  const offHalted = window.nais.on('queue:halted', ({ reason, stopped }) => {
+  // 메인이 큐를 멈춤 (무료 범위 지킴이, 토큰·연결·저장 문제, 연속 실패) — 이유와 함께 멈춘 예약 수를 알린다
+  const offHalted = window.nais.on('queue:halted', ({ reason, stopped, repeated }) => {
     haltReason = reason
-    toast(stopped > 0 ? `${reason} ${t('ui.anlasGuardQueueStopped', stopped)}` : reason, 'error')
+    const parts = [
+      ...(repeated ? [t('ui.queueStoppedAfterValueFailures', repeated)] : []),
+      reason,
+      ...(stopped > 0 ? [t('ui.anlasGuardQueueStopped', stopped)] : [])
+    ]
+    toast(parts.join(' '), 'error')
   })
   const offProgress = window.nais.on('generation:progress', (e) => {
     useGenerationStore.setState({

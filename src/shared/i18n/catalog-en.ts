@@ -1082,5 +1082,20 @@ export const EN = {
   'ui.mobileAnlasThisGeneration': 'This generation',
   'ui.mobileAnlasPaidBecauseValue': 'Costs Anlas because: {0}',
   'ui.viewReferenceImage': 'View image larger',
-  'ui.shortcutAlreadyInUse': 'Shortcut already assigned to "{0}"'
+  'ui.shortcutAlreadyInUse': 'Shortcut already assigned to "{0}"',
+  'ui.naiUnreachable': 'Cannot reach NovelAI. Check the internet connection.',
+  'ui.naiConnectionLost':
+    'The connection to NovelAI was lost. It was not sent again automatically because Anlas may already have been spent.',
+  'ui.naiTimedOut':
+    'NovelAI took too long to answer, so the request was stopped. It was not sent again automatically because Anlas may already have been spent.',
+  'ui.waitingForNaiConnection':
+    'Cannot reach NovelAI. Waiting — generation continues once the connection is back.',
+  'ui.queueStoppedAfterValueFailures':
+    'Stopped the queue after {0} failed {0|image|images} in a row.',
+  'ui.saveFolderNotWritableValue':
+    'The save folder is not writable. The image was kept in the app library (see History) and the queue was stopped. ({0})',
+  'ui.imageCouldNotBeSavedValue':
+    'The generated image could not be saved. Check the free space and folder permissions. ({0})',
+  'ui.imageHistoryWriteFailedValue':
+    'The generated image could not be added to History. Check the free space. ({0})'
 } as const satisfies MessageCatalog

@@ -14,7 +14,13 @@ import type {
   SceneReservation
 } from '../../shared/types'
 import { getDb } from '../db'
-import { dropMemoryImage, isMemoryPath, libraryRoot, storedThumbnailUrl } from '../images/storage'
+import {
+  dropMemoryImage,
+  isMemoryPath,
+  isRescuedImage,
+  libraryRoot,
+  storedThumbnailUrl
+} from '../images/storage'
 import { t } from '../i18n'
 import { sceneEvents } from './events'
 import { parseSceneImport } from './import-formats'
@@ -356,7 +362,10 @@ function restoreReservations(reservations: SceneReservation[]): boolean {
   })()
 }
 
-/** Return only cancelled handoff items to their original scene/cast, preserving new reservations. */
+/**
+ * Return handoff items that did not get their image to their original scene/cast, preserving new
+ * reservations: cancelled ones, and failures that were not the request's fault ('released').
+ */
 export function bindSceneReservationRecovery(
   queue: GenerationQueue,
   onRestored: () => void
@@ -375,10 +384,12 @@ export function bindSceneReservationRecovery(
     if (restored) onRestored()
   }
   queue.on('cancelled', restore)
+  queue.on('released', restore)
   const forget = (ids: number[]): void => queue.detachDeletedScenes(ids)
   sceneEvents.on('deleted', forget)
   return () => {
     queue.off('cancelled', restore)
+    queue.off('released', restore)
     sceneEvents.off('deleted', forget)
   }
 }
@@ -541,6 +552,7 @@ export function setImageFavorite(id: number, favorite: boolean): void {
 function unlinkIfInternal(filePath: string): void {
   const rel = relative(libraryRoot(), filePath)
   if (rel.startsWith('..') || isAbsolute(rel)) return // 저장 폴더 파일 → 보존
+  if (isRescuedImage(filePath)) return // 저장 폴더에 못 써서 대신 둔 파일 → 보존
   try {
     unlinkSync(filePath)
   } catch {

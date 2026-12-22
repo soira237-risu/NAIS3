@@ -1041,5 +1041,14 @@ export const ZH_CN = {
   'ui.mobileAnlasThisGeneration': '本次生成',
   'ui.mobileAnlasPaidBecauseValue': '消耗 Anlas 的原因：{0}',
   'ui.viewReferenceImage': '放大查看图片',
-  'ui.shortcutAlreadyInUse': '该快捷键已分配给“{0}”'
+  'ui.shortcutAlreadyInUse': '该快捷键已分配给“{0}”',
+  'ui.naiUnreachable': '无法连接 NovelAI。请检查网络连接。',
+  'ui.naiConnectionLost': '与 NovelAI 的连接已中断。Anlas 可能已被扣除，因此未自动重新发送。',
+  'ui.naiTimedOut': 'NovelAI 长时间未响应，请求已中止。Anlas 可能已被扣除，因此未自动重新发送。',
+  'ui.waitingForNaiConnection': '无法连接 NovelAI，正在等待。连接恢复后将自动继续。',
+  'ui.queueStoppedAfterValueFailures': '连续 {0} 张失败，队列已停止。',
+  'ui.saveFolderNotWritableValue':
+    '无法写入保存文件夹。图片已保存在应用图库中（可在历史记录查看），队列已停止。({0})',
+  'ui.imageCouldNotBeSavedValue': '生成的图片无法保存。请检查可用空间和文件夹权限。({0})',
+  'ui.imageHistoryWriteFailedValue': '生成的图片无法写入历史记录。请检查可用空间。({0})'
 } satisfies MessageCatalog
