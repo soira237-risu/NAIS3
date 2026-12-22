@@ -6,14 +6,15 @@ import {
   useSortable,
   verticalListSortingStrategy
 } from '@dnd-kit/sortable'
-import { ChevronDown, ChevronRight, Palette, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { memo, useRef, useState, type CSSProperties } from 'react'
-import { FOLDER_COLORS, type ListFolder } from '@shared/types'
+import type { ListFolder } from '@shared/types'
 import { useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
 import { mouseDragListeners, signalTouchDragStart, useDragSensors } from '../lib/dnd-sensors'
 import { LazyRow, LazyRows } from './lazy-row'
+import { FolderName, FolderRowMenu } from './folder-row-parts'
 import { TouchDragHandle } from './touch-drag-handle'
 import { DIVIDER_KEY, rowKey, type DisplayRow, type FolderListItem } from '../lib/folder-list'
 import {
@@ -25,7 +26,6 @@ import {
 } from './ui/context-menu'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
-import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 
 /**
  * 캐릭터/조각 공용 폴더 리스트 뷰.
@@ -113,7 +113,7 @@ function FolderRowInner({
 }): React.JSX.Element {
   const t = useT()
   const [editing, setEditing] = useState(false)
-  const [colorOpen, setColorOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
   const cancelRenameRef = useRef(false)
   const sortable = useSortable({ id: `f-${folder.id}`, disabled: searching || editing })
 
@@ -129,7 +129,8 @@ function FolderRowInner({
           ref={sortable.setNodeRef}
           style={{ ...dndStyle(sortable, false), ...tintStyle }}
           className={cn(
-            'group flex h-10 items-center gap-1.5 rounded-lg px-1.5',
+            // 폰·태블릿은 긴 이름이 줄을 바꾸므로 높이가 따라 늘어난다
+            'group flex h-10 items-center gap-1.5 rounded-lg px-1.5 max-md:h-auto max-md:min-h-10',
             !folder.color && 'bg-surface-2',
             sortable.isDragging && 'relative z-20 opacity-75'
           )}
@@ -181,99 +182,39 @@ function FolderRowInner({
             <button
               type="button"
               aria-expanded={!folder.collapsed}
-              className="min-w-0 flex-1 truncate text-left text-[13px] font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent/40 rounded-sm"
+              className="flex min-w-0 flex-1 items-baseline text-left text-[13px] font-medium text-ink outline-none focus-visible:ring-2 focus-visible:ring-accent/40 rounded-sm max-md:block max-md:py-px max-md:leading-[1.35]"
               onClick={() => actions.toggleCollapse(folder.id)}
             >
-              {folder.name}
-              <span className="ml-1.5 font-mono text-[10.5px] font-normal text-faint">{count}</span>
+              <FolderName name={folder.name} count={count} />
             </button>
           )}
           {/* opacity로 숨김(display 아님) — 팝오버 열 때 트리거가 언마운트돼 앵커를 잃는 문제 방지 */}
-          {/* 폰 폭: 마우스 올림이 없으므로 늘 보이고 손가락 크기 */}
+          {/* 폰 폭: 마우스 올림이 없으므로 늘 보이고 손가락 크기. 추가는 ⋯ 안으로 들어간다 */}
           <div
             className={cn(
               'flex items-center gap-0.5 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100',
-              colorOpen ? 'opacity-100' : 'opacity-0'
+              menuOpen ? 'opacity-100' : 'opacity-0'
             )}
           >
             <Button
               size="sm"
               variant="ghost"
-              className="h-7 w-7 p-0 max-md:size-10"
+              className="h-7 w-7 p-0 max-md:hidden"
               aria-label={t('ui.addToThisFolder')}
               title={t('ui.addToThisFolder')}
               onClick={() => actions.addItem(folder.id)}
             >
               <Plus size={14} />
             </Button>
-            <Popover open={colorOpen} onOpenChange={setColorOpen}>
-              <PopoverTrigger asChild>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 w-7 p-0 max-md:size-10"
-                  aria-label={t('ui.folderColor')}
-                  title={t('ui.folderColor')}
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
-                  <Palette size={13} />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-auto p-1.5" onPointerDown={(e) => e.stopPropagation()}>
-                <div className="flex items-center gap-1 max-md:grid max-md:grid-cols-5">
-                  <button
-                    type="button"
-                    aria-label={t('ui.noColor')}
-                    aria-pressed={!folder.color}
-                    className="grid size-6 place-items-center rounded-md border border-line text-faint outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 max-md:size-9"
-                    title={t('ui.noColor')}
-                    onClick={() => {
-                      actions.setColor(folder.id, null)
-                      setColorOpen(false)
-                    }}
-                  >
-                    <X size={13} />
-                  </button>
-                  {FOLDER_COLORS.map((c, idx) => (
-                    <button
-                      key={c}
-                      type="button"
-                      aria-label={`${t('ui.folderColor')} ${idx + 1}`}
-                      aria-pressed={folder.color === c}
-                      className={cn(
-                        'size-6 rounded-md border outline-none transition-transform hover:scale-110 focus-visible:ring-2 focus-visible:ring-accent/40 max-md:size-9',
-                        folder.color === c ? 'border-ink' : 'border-transparent'
-                      )}
-                      style={{ backgroundColor: c }}
-                      onClick={() => {
-                        actions.setColor(folder.id, c)
-                        setColorOpen(false)
-                      }}
-                    />
-                  ))}
-                </div>
-              </PopoverContent>
-            </Popover>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 w-7 p-0 max-md:size-10"
-              aria-label={t('ui.rename.d3f4cb8')}
-              title={t('ui.rename.d3f4cb8')}
-              onClick={() => setEditing(true)}
-            >
-              <Pencil size={13} />
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="h-7 w-7 p-0 hover:text-danger-ink max-md:size-10"
-              aria-label={t('ui.deleteFolderItemsBecomeUncategorized')}
-              title={t('ui.deleteFolderItemsBecomeUncategorized')}
-              onClick={() => actions.remove(folder.id)}
-            >
-              <Trash2 size={13} />
-            </Button>
+            <FolderRowMenu
+              folder={folder}
+              open={menuOpen}
+              onOpenChange={setMenuOpen}
+              onAdd={() => actions.addItem(folder.id)}
+              onRename={() => setEditing(true)}
+              onColor={(color) => actions.setColor(folder.id, color)}
+              onRemove={() => actions.remove(folder.id)}
+            />
           </div>
         </div>
       </ContextMenuTrigger>
