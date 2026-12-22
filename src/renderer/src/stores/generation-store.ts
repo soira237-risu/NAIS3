@@ -545,6 +545,8 @@ export function bindGenerationEvents(): () => void {
   }
   // 전이성 오류로 자동 재시도가 시작되면 배치당 한 번만 안내
   const retryNoticesShown = new Set<'busy' | 'offline'>()
+  // 자리를 비웠다 돌아와 처음 받는 상태 — 끝난 항목이 실제로 언제 끝났는지는 알 수 없다
+  let catchingUp = false
 
   const offQueue = window.nais.on('queue:changed', (queue) => {
     const prev = useGenerationStore.getState().queue
@@ -569,7 +571,7 @@ export function bindGenerationEvents(): () => void {
       if (item.state === 'done' && prevStates.get(item.id) !== 'done') {
         doneNow++
         const start = startTimes.get(item.id)
-        if (start) {
+        if (start && !catchingUp) {
           const d = Date.now() - start
           if (d > 500 && d < 600000) avg = avg == null ? d : Math.round(avg * 0.7 + d * 0.3)
         }
@@ -579,6 +581,8 @@ export function bindGenerationEvents(): () => void {
     if (avg !== useGenerationStore.getState().avgDurationMs && avg != null) {
       localStorage.setItem('gen_avg_ms', String(avg))
     }
+
+    catchingUp = false
 
     useGenerationStore.setState({ queue, genStartAt, avgDurationMs: avg })
     // 새로 실패한 항목은 토스트로 알림 (여러 장 동시 실패는 합쳐서 한 번만)
@@ -603,7 +607,8 @@ export function bindGenerationEvents(): () => void {
     }
     // 방금 완료된 항목이 있으면 히스토리 갱신 + 중앙에 표시 (고정 보기 중엔 보기 유지)
     const prevDone = new Set(prev?.items.filter((i) => i.state === 'done').map((i) => i.id))
-    const newlyDone = queue.items.find((i) => i.state === 'done' && !prevDone.has(i.id))
+    // 자리를 비웠다 오면 여러 장이 한꺼번에 끝나 있다 — 큐 순서로 마지막이 가장 새 이미지다
+    const newlyDone = queue.items.filter((i) => i.state === 'done' && !prevDone.has(i.id)).at(-1)
     if (newlyDone?.filePath) {
       const pinned = useGenerationStore.getState().viewPinned
       useGenerationStore.setState(
@@ -648,6 +653,14 @@ export function bindGenerationEvents(): () => void {
     ]
     toast(parts.join(' '), 'error')
   })
+  // 놓친 이벤트가 있을 수 있다 (웹: 폰이 화면을 끄거나 다른 앱에 다녀옴). 이벤트로만 갱신하던 것을 다시 읽는다
+  const offMissed = window.nais.on('events:missed', () => {
+    catchingUp = true
+    const state = useGenerationStore.getState()
+    // 큐 상태만으로는 모자란다 — 완료는 받았는데 목록을 읽다가 끊겼을 수도 있다
+    if (state.hydrated) void state.refreshHistoryHead()
+    if (useVibesStore.getState().items.length > 0) void useVibesStore.getState().load()
+  })
   const offProgress = window.nais.on('generation:progress', (e) => {
     useGenerationStore.setState({
       progress: { stepIx: e.stepIx, totalSteps: e.totalSteps },
@@ -689,6 +702,7 @@ export function bindGenerationEvents(): () => void {
   return () => {
     offQueue()
     offHalted()
+    offMissed()
     offProgress()
     offAnlas()
     offAccount()

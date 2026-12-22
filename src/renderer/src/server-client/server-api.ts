@@ -73,6 +73,10 @@ export interface ServerApiOptions {
   now?: () => number
   /** Minimum time between balance re-reads on reconnect (each one asks NovelAI). */
   balanceIntervalMs?: number
+  /** Hidden for this long, the page no longer trusts its event stream (see AWAY_MS) */
+  awayMs?: number
+  /** A re-read without an answer for this long is given up and tried again */
+  resyncTimeoutMs?: number
   reconnectDelayMs?: (attempt: number) => number
   /** Browser file picker and downloads; without it, file dialogs report a cancel. */
   files?: FileIo
@@ -114,6 +118,14 @@ const PROXY_DOWN_STATUS = new Set([502, 503, 504])
 
 const CLOSED = 2
 
+/**
+ * After this long in the background the event stream is opened anew, even one that looks open: a
+ * phone that slept may hold a dead connection the browser has not noticed, or one with minutes of
+ * outdated events still to be read. Quick tab switches keep their stream.
+ */
+export const AWAY_MS = 5000
+const RESYNC_TIMEOUT_MS = 15_000
+
 /** A random id for this page (crypto.randomUUID needs a secure context; plain http may not be). */
 export function randomClientId(): string {
   const bytes = new Uint8Array(16)
@@ -133,6 +145,8 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   const clientId = options.clientId ?? randomClientId()
   const now = options.now ?? Date.now
   const balanceIntervalMs = options.balanceIntervalMs ?? 60_000
+  const awayMs = options.awayMs ?? AWAY_MS
+  const resyncTimeoutMs = options.resyncTimeoutMs ?? RESYNC_TIMEOUT_MS
   const reconnectDelay =
     options.reconnectDelayMs ?? ((attempt: number) => Math.min(1000 * 2 ** attempt, 15_000))
   const listeners = new Map<string, Set<Listener>>()
@@ -141,6 +155,12 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   let reconnectAttempt = 0
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined
   let resyncing: Promise<void> | null = null
+  let resyncAgain = false
+  let resyncAttempt = 0
+  let resyncTimer: ReturnType<typeof setTimeout> | undefined
+  /** Counts 'queue:changed' from the stream: one that arrives during a re-read is the newer one */
+  let queueEvents = 0
+  let hiddenAt: number | null = null
   let lastBalanceAt = Number.NEGATIVE_INFINITY
 
   function unreachable(channel: string, cause: unknown): ServerUnreachableError {
@@ -155,7 +175,8 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   async function invokeRemote(
     channel: string,
     request: unknown,
-    transfer?: RemoteTransfer
+    transfer?: RemoteTransfer,
+    signal?: AbortSignal
   ): Promise<unknown> {
     let response: Response
     let text: string
@@ -167,7 +188,8 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
           'content-type': 'application/json',
           'x-nais-client': clientId
         },
-        body: request === undefined ? '' : JSON.stringify(request)
+        body: request === undefined ? '' : JSON.stringify(request),
+        ...(signal ? { signal } : {})
       })
       transfer?.onResponse?.(response)
       text = await response.text()
@@ -256,43 +278,77 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
         console.error(`nais event '${channel}' carried invalid JSON:`, error)
         return
       }
+      if (channel === 'queue:changed') queueEvents++
       emit(channel, payload)
     }
   }
 
   /**
-   * After a gap in the event stream nothing guarantees the missed events, so the state that
-   * stores keep from events is read again and replayed as those events.
+   * After a gap in the event stream nothing guarantees the missed events, so the stores are told to
+   * read again what they keep from events ('events:missed'), and the queue status is replayed as
+   * the event it would have been. Asked for again while it runs, it runs once more: the gap may
+   * have been after its answer. Without an answer it keeps trying as long as the page is visible.
    */
   function resync(): Promise<void> {
-    if (resyncing) return resyncing
+    clearTimeout(resyncTimer)
+    if (resyncing) {
+      resyncAgain = true
+      return resyncing
+    }
     resyncing = (async () => {
-      try {
-        const status = await invokeRemote('queue:status', undefined)
-        emit('queue:changed', status)
-      } catch (error) {
-        console.warn('nais resync: queue:status failed:', error)
-      }
-      if (now() - lastBalanceAt >= balanceIntervalMs) {
-        lastBalanceAt = now()
-        try {
-          const balance = (await invokeRemote('nai:balance', undefined)) as
-            IpcInvokeMap['nai:balance']['res'] | undefined
-          if (balance && typeof balance.anlas === 'number') {
-            emit('anlas:balance', {
-              anlas: balance.anlas,
-              tier: balance.tier,
-              ...(balance.usage ? { usage: balance.usage } : {})
-            } satisfies IpcEventMap['anlas:balance'])
-          }
-        } catch (error) {
-          console.warn('nais resync: nai:balance failed:', error)
-        }
-      }
+      do {
+        resyncAgain = false
+        if (!(await catchUp())) return retryResync()
+      } while (resyncAgain)
+      resyncAttempt = 0
+      void refreshBalance()
     })().finally(() => {
       resyncing = null
     })
     return resyncing
+  }
+
+  /** False when the server could not be reached */
+  async function catchUp(): Promise<boolean> {
+    const eventsBefore = queueEvents
+    const timeout = new AbortController()
+    const timer = setTimeout(() => timeout.abort(), resyncTimeoutMs)
+    let status: unknown
+    try {
+      status = await invokeRemote('queue:status', undefined, undefined, timeout.signal)
+    } catch (error) {
+      console.warn('nais resync: queue:status failed:', error)
+      if (error instanceof ServerUnreachableError) return false
+    } finally {
+      clearTimeout(timer)
+    }
+    emit('events:missed', {} satisfies IpcEventMap['events:missed'])
+    if (status !== undefined && queueEvents === eventsBefore) emit('queue:changed', status)
+    return true
+  }
+
+  function retryResync(): void {
+    // Hidden, the page starts over when it is shown again
+    if (options.document?.visibilityState === 'hidden') return
+    resyncTimer = setTimeout(() => void resync(), reconnectDelay(resyncAttempt++))
+  }
+
+  async function refreshBalance(): Promise<void> {
+    if (now() - lastBalanceAt < balanceIntervalMs) return
+    lastBalanceAt = now()
+    try {
+      const balance = (await invokeRemote('nai:balance', undefined)) as
+        IpcInvokeMap['nai:balance']['res'] | undefined
+      if (balance && typeof balance.anlas === 'number') {
+        emit('anlas:balance', {
+          anlas: balance.anlas,
+          tier: balance.tier,
+          ...(balance.usage ? { usage: balance.usage } : {})
+        } satisfies IpcEventMap['anlas:balance'])
+      }
+    } catch (error) {
+      console.warn('nais resync: nai:balance failed:', error)
+    }
   }
 
   function connect(): void {
@@ -325,9 +381,14 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   }
 
   options.document?.addEventListener('visibilitychange', () => {
-    if (options.document?.visibilityState !== 'visible') return
-    // Phones drop the stream in the background; reconnect if it is gone and re-read state
-    if (!source || source.readyState === CLOSED) connect()
+    if (options.document?.visibilityState !== 'visible') {
+      hiddenAt ??= now()
+      return
+    }
+    const away = hiddenAt !== null && now() - hiddenAt >= awayMs
+    hiddenAt = null
+    // A new stream re-reads the state once it is open (connect)
+    if (away || !source || source.readyState === CLOSED) connect()
     else void resync()
   })
 

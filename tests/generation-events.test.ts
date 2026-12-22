@@ -63,3 +63,63 @@ describe('bindGenerationEvents batch completion alert', () => {
     ])
   })
 })
+
+describe('bindGenerationEvents after missed events', () => {
+  const listeners = new Map<string, (payload: unknown) => void>()
+  const invoke = vi.fn(async () => ({ items: [], total: 0 }))
+  let unbind: () => void
+
+  beforeEach(() => {
+    listeners.clear()
+    invoke.mockClear()
+    Object.defineProperty(window, 'nais', {
+      configurable: true,
+      value: {
+        invoke,
+        on: (channel: string, handler: (payload: unknown) => void) => {
+          listeners.set(channel, handler)
+          return () => listeners.delete(channel)
+        }
+      }
+    })
+    useGenerationStore.setState({
+      queue: status([]),
+      hydrated: true,
+      viewPinned: false,
+      viewingFilePath: null,
+      avgDurationMs: 10_000
+    })
+    unbind = bindGenerationEvents()
+  })
+
+  afterEach(() => {
+    unbind()
+    vi.useRealTimers()
+  })
+
+  it('reads the history again even when the queue status shows nothing new', () => {
+    listeners.get('events:missed')!({})
+    expect(invoke).toHaveBeenCalledWith('images:list', expect.anything())
+  })
+
+  it('shows the newest of the images that finished meanwhile', () => {
+    listeners.get('queue:changed')!(status([item('a', 'generating'), item('b', 'pending')]))
+    listeners.get('events:missed')!({})
+    listeners.get('queue:changed')!(status([item('a', 'done'), item('b', 'done')]))
+    expect(useGenerationStore.getState().viewingFilePath).toBe('/b.png')
+  })
+
+  it('does not take the time away for generation time', () => {
+    vi.useFakeTimers()
+    const emit = listeners.get('queue:changed')!
+    emit(status([item('a', 'generating'), item('b', 'pending')]))
+    vi.advanceTimersByTime(300_000)
+    listeners.get('events:missed')!({})
+    emit(status([item('a', 'done'), item('b', 'generating')]))
+    expect(useGenerationStore.getState().avgDurationMs).toBe(10_000)
+    // From here on completions are seen as they happen again
+    vi.advanceTimersByTime(20_000)
+    emit(status([item('a', 'done'), item('b', 'done')]))
+    expect(useGenerationStore.getState().avgDurationMs).toBe(13_000)
+  })
+})
