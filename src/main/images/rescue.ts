@@ -10,6 +10,7 @@ import { rescueRoot, saveGeneratedImage, type SavedImage } from './storage'
 /** The image could not be recorded at all. The queue stops: the next ones would be lost too */
 export class ImageStorageError extends Error {
   readonly haltQueue = true
+  readonly keepQueue = true
 
   constructor(message: string, options?: ErrorOptions) {
     super(message, options)

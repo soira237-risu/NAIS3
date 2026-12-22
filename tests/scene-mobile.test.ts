@@ -72,9 +72,13 @@ describe('phone scene generate bar', () => {
     useScenesStore.setState({ reservedTotal: 0, generateReserved: vi.fn() })
     useGenerationStore.setState({ queue: pending(4), cancelAll })
     await act(async () => root.render(h(SceneGenerateBar)))
-    expect(button().disabled).toBe(false)
-    expect(button().textContent).toContain('(4)')
-    await act(async () => button().click())
+    // The queue line comes first; the bar itself is still one big cancel button
+    const buttons = [...container.querySelectorAll('button')]
+    expect(buttons[0].textContent).toContain('대기 3')
+    const cancel = buttons.at(-1)!
+    expect(cancel.disabled).toBe(false)
+    expect(cancel.textContent).toContain('(4)')
+    await act(async () => cancel.click())
     expect(cancelAll).toHaveBeenCalledTimes(1)
   })
 })

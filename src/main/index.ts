@@ -38,6 +38,7 @@ import { localPromptMetadata } from './nai/payload'
 import { initSearchIndex, startSearchBackfill } from './search/indexer'
 import { prepareCharRefs, prepareVibes } from './refs/prepare'
 import { referencesSentFor } from '../shared/precise-reference'
+import { closeQueue, startQueue } from './queue/active-queue'
 import { GenerationQueue } from './queue/generation-queue'
 import { getPresetName, getScene } from './scenes/repo'
 
@@ -390,6 +391,11 @@ const startup = app.whenReady().then(async () => {
   })
 
   registerIpcHandlers({ dbVersion, queue })
+  // 지난 실행이 남긴 대기열을 보류로 되돌린다. 예약 복구가 연결된 뒤여야 한다
+  startQueue(queue, {
+    interrupted: t('ui.generationInterruptedByRestart'),
+    sceneExists: (id) => getScene(id) !== null
+  })
   // 색인 없는 기록을 채운다 — 창이 뜨는 걸 막지 않게 조금씩 (진행은 search:indexProgress)
   setTimeout(startSearchBackfill, 2000)
 
@@ -419,6 +425,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('quit', () => {
+  closeQueue()
   closeDb()
 })
 

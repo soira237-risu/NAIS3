@@ -412,18 +412,26 @@ describe('generation flow on the server with a fake NovelAI', () => {
     expect(await generateRequests()).toHaveLength(0)
   })
 
-  it('stops the whole batch after one request when Anlas ran out', async () => {
+  it('holds the whole batch after one request when Anlas ran out, and resumes it', async () => {
     await fake.reset(server.control)
     await fake.fail(server.control, { path: '/ai/generate-image-stream', status: 402, count: 5 })
     const from = events.events.length
     const ids = await enqueue(request({ seed: 4020 }), 5)
-    const items = await finished(ids, from)
-    expect(items.map((i) => i.state)).toEqual(Array(5).fill('cancelled'))
-    expect(await generateRequests()).toHaveLength(1)
-    const halt = await events.waitFor<QueueHalt>('queue:halted', () => true, 5_000, from)
-    expect(halt.stopped).toBe(4)
+    const halt = await events.waitFor<QueueHalt>('queue:halted', () => true, 20_000, from)
+    expect(halt).toMatchObject({ stopped: 0, held: 5 })
     expect(halt.reason).toContain('402')
+    const status = await invoke<QueueStatus>(server.base, 'queue:status')
+    expect(ids.map((id) => itemIn(status, id)?.state)).toEqual(Array(5).fill('held'))
+    expect(status.hold).toEqual({ cause: 'halt', reason: halt.reason })
+    expect(await generateRequests()).toHaveLength(1)
+
     await fake.reset(server.control)
+    await invoke(server.base, 'queue:resume')
+    const items = await finished(ids, from)
+    expect(items.map((i) => i.state)).toEqual(Array(5).fill('done'))
+    expect((await generateRequests()).map((r) => r.payload!.seed)).toEqual([
+      4020, 4021, 4022, 4023, 4024
+    ])
   })
 
   it('sends the same wildcard line again when it retries', async () => {
@@ -458,11 +466,13 @@ describe('generation flow on the server with a fake NovelAI', () => {
     try {
       const from = events.events.length
       const ids = await enqueue(request({ seed: 6060 }), 3)
-      const items = await finished(ids, from)
-      expect(items.map((i) => i.state)).toEqual(['done', 'cancelled', 'cancelled'])
+      const halt = await events.waitFor<QueueHalt>('queue:halted', () => true, 20_000, from)
+      expect(halt).toMatchObject({ stopped: 0, held: 2 })
+      const status = await invoke<QueueStatus>(server.base, 'queue:status')
+      const items = ids.map((id) => itemIn(status, id)!)
+      expect(items.map((i) => i.state)).toEqual(['done', 'held', 'held'])
       expect(await generateRequests()).toHaveLength(1)
-      const halt = await events.waitFor<QueueHalt>('queue:halted', () => true, 5_000, from)
-      expect(halt.stopped).toBe(2)
+      await invoke(server.base, 'queue:cancel', { ids: ids.slice(1) })
 
       // The paid image is in the history and can be opened
       const list = await history()

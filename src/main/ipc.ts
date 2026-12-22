@@ -206,6 +206,7 @@ import {
   tokenStoreLockedResult
 } from './nai/token-store-lock'
 import type { GenerationQueue } from './queue/generation-queue'
+import { queueItemDetails } from '../shared/queue-status'
 
 /** IpcInvokeMap 계약을 강제하는 handle 등록 헬퍼 */
 function handle<C extends keyof IpcInvokeMap>(
@@ -389,6 +390,18 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     ctx.queue.cancel(ids)
   })
   handle('queue:status', () => ctx.queue.summary())
+  handle('queue:details', () => ({
+    items: queueItemDetails(ctx.queue.status().items, (id) => getScene(id)?.name)
+  }))
+  handle('queue:resume', () => {
+    ctx.queue.resume()
+  })
+  handle('queue:retry', ({ ids }) => {
+    ctx.queue.retry(ids)
+  })
+  handle('queue:dismiss', ({ ids }) => {
+    ctx.queue.dismiss(ids)
+  })
 
   handle('images:list', ({ limit, offset, filter }) => listImages(limit, offset, filter))
   handle('search:facets', ({ scope }) =>
@@ -565,6 +578,8 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) }
     }
+    // Held items belong to the workspace that was just replaced
+    ctx.queue.forget()
     // DB는 이미 닫혔다 — 응답이 렌더러에 닿은 뒤 바뀐 DB로 다시 시작한다
     setTimeout(() => {
       app.relaunch()

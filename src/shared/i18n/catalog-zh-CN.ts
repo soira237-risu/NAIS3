@@ -1053,5 +1053,25 @@ export const ZH_CN = {
   'ui.imageHistoryWriteFailedValue': '生成的图片无法写入历史记录。请检查可用空间。({0})',
   'ui.serverConnectionLost': '连接已断开，正在重新连接…',
   'ui.serverUnreachable': '无法连接 NAIS3 服务器，操作未完成。请检查网络（Tailscale）。',
-  'ui.generateAgain': '再次生成'
+  'ui.generateAgain': '再次生成',
+  'ui.generationInterruptedByRestart':
+    '生成过程中应用已关闭，未能收到结果。图片可能已生成并消耗了 Anlas。',
+  'ui.queueHeldValue': '{0} 张已保留在队列中，点击“继续生成”即可继续。',
+  'ui.generationQueue': '生成队列',
+  'ui.queueGeneratingCountValue': '生成中 {0}',
+  'ui.queueWaitingCountValue': '等待 {0}',
+  'ui.queueHeldCountValue': '暂停 {0}',
+  'ui.queueFailedCountValue': '失败 {0}',
+  'ui.queueStateWaiting': '等待',
+  'ui.queueStateHeld': '暂停',
+  'ui.queueStateFailed': '失败',
+  'ui.queueResume': '继续生成',
+  'ui.queueRetryFailedValue': '重试失败的 {0} 张',
+  'ui.queueClearFailed': '清除失败项',
+  'ui.queueCancelAllValue': '全部取消 ({0})',
+  'ui.queueCancelItem': '取消这张图片',
+  'ui.queueHeldAfterRestart': '这些是应用上次关闭前剩余的图片。点击“继续生成”后才会生成。',
+  'ui.queueHeldAfterStopValue': '队列已停止：{0}',
+  'ui.queueEmpty': '队列为空。',
+  'ui.queueReturnedToScene': '预约已退回场景。'
 } satisfies MessageCatalog

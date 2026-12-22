@@ -1077,7 +1077,28 @@ export const KO = {
   'ui.serverConnectionLost': '서버와 끊겨 다시 연결하는 중입니다',
   'ui.serverUnreachable':
     'NAIS3 서버에 연결할 수 없어 처리하지 못했습니다. 네트워크(Tailscale)를 확인하세요.',
-  'ui.generateAgain': '다시 생성'
+  'ui.generateAgain': '다시 생성',
+  'ui.generationInterruptedByRestart':
+    '생성 중에 앱이 꺼져 결과를 받지 못했습니다. 이미 만들어져 Anlas가 쓰였을 수 있습니다.',
+  'ui.queueHeldValue': '{0}장은 대기열에 남겨 두었습니다. "이어서 하기"를 누르면 다시 시작합니다.',
+  'ui.generationQueue': '대기열',
+  'ui.queueGeneratingCountValue': '생성 중 {0}',
+  'ui.queueWaitingCountValue': '대기 {0}',
+  'ui.queueHeldCountValue': '보류 {0}',
+  'ui.queueFailedCountValue': '실패 {0}',
+  'ui.queueStateWaiting': '대기',
+  'ui.queueStateHeld': '보류',
+  'ui.queueStateFailed': '실패',
+  'ui.queueResume': '이어서 하기',
+  'ui.queueRetryFailedValue': '실패한 {0}장 다시',
+  'ui.queueClearFailed': '실패 지우기',
+  'ui.queueCancelAllValue': '모두 취소 ({0})',
+  'ui.queueCancelItem': '이 이미지 취소',
+  'ui.queueHeldAfterRestart':
+    '앱이 다시 시작되기 전에 남아 있던 이미지입니다. "이어서 하기"를 눌러야 생성합니다.',
+  'ui.queueHeldAfterStopValue': '대기열이 멈췄습니다: {0}',
+  'ui.queueEmpty': '대기열이 비어 있습니다.',
+  'ui.queueReturnedToScene': '예약은 씬으로 되돌렸습니다.'
 } as const
 
 export type MessageId = keyof typeof KO

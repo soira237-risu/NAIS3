@@ -49,8 +49,9 @@ services:
       retries: 3
       start_period: 60s
 
-    # docker stop sends SIGTERM; the server closes HTTP and the database within a few seconds
-    stop_grace_period: 20s
+    # docker stop sends SIGTERM; the server waits up to 45 s for the image being generated (it is
+    # already paid), then closes HTTP and the database within a few seconds
+    stop_grace_period: 60s
 
     environment:
       TZ: ${TZ:-Asia/Seoul}

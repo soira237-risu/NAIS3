@@ -7,10 +7,11 @@
  * - It can have (cut off, no answer, broken stream): never resend by itself — the image may
  *   already be charged. The item fails and its scene reservation goes back.
  * - Every further request would end the same way (token, subscription, Anlas, guard, no disk):
- *   stop the queue instead of burning through it.
+ *   stop the queue instead of burning through it. What was waiting goes back to its scenes, or
+ *   is held until the user resumes it when it has no scene to go back to.
  *
- * Errors are read by shape (`status`, `delivery`, `haltQueue`), so the queue does not depend on
- * the NovelAI client.
+ * Errors are read by shape (`status`, `delivery`, `haltQueue`, `keepQueue`), so the queue does
+ * not depend on the NovelAI client.
  */
 
 /** 재시도 대상 HTTP 상태 — 전이성(rate-limit/서버 일시 오류)만. 4xx 클라이언트 오류는 제외 */
@@ -40,6 +41,7 @@ interface FailureShape {
   status?: unknown
   delivery?: unknown
   haltQueue?: unknown
+  keepQueue?: unknown
   retryAfterMs?: unknown
 }
 
@@ -61,6 +63,15 @@ export function classifyFailure(error: unknown): FailureKind {
   if (delivery === 'unsent') return 'halt'
   if (delivery === 'unknown' || retryReason(error) !== null) return 'service'
   return 'request'
+}
+
+/**
+ * Whether a stopped queue can go on later. Not when the user's own Anlas guard refused it: the same
+ * requests would be refused again.
+ */
+export function canResumeAfter(error: unknown): boolean {
+  const { haltQueue, keepQueue } = shape(error)
+  return haltQueue !== true || keepQueue === true
 }
 
 /** Counts one item's retries. Both kinds are counted apart: waiting must not use up the others */

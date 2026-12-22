@@ -26,6 +26,7 @@ import { MobileShell, MobileTopBar } from './components/mobile-shell'
 import { TabletShell } from './components/tablet-shell'
 import { ArtistTagsDialog } from './components/artist-tags-dialog'
 import { MetadataDialog } from './components/metadata-dialog'
+import { QueuePanel } from './components/queue-panel'
 import { SidePageHost } from './components/side-page-host'
 import { PromptPanel } from './components/prompt-panel'
 import { RecoveryNotice } from './components/recovery-notice'
@@ -216,6 +217,7 @@ export default function App(): React.JSX.Element {
           <InpaintHost />
           <MetadataDialog />
           <ArtistTagsDialog />
+          <QueuePanel />
           <Toaster />
           <AnimatePresence>{!ready && <LoadingScreen key="loading" />}</AnimatePresence>
         </div>

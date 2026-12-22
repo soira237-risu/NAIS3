@@ -1100,5 +1100,26 @@ export const EN = {
     'The generated image could not be added to History. Check the free space. ({0})',
   'ui.serverConnectionLost': 'Connection lost. Reconnecting…',
   'ui.serverUnreachable': 'Could not reach the NAIS3 server. Check the network (Tailscale).',
-  'ui.generateAgain': 'Generate again'
+  'ui.generateAgain': 'Generate again',
+  'ui.generationInterruptedByRestart':
+    'NAIS3 stopped while this image was being generated, so the result was lost. Anlas may already have been spent.',
+  'ui.queueHeldValue': '{0} {0|image|images} kept in the queue. Press Resume to continue.',
+  'ui.generationQueue': 'Generation queue',
+  'ui.queueGeneratingCountValue': 'Generating {0}',
+  'ui.queueWaitingCountValue': 'Waiting {0}',
+  'ui.queueHeldCountValue': 'On hold {0}',
+  'ui.queueFailedCountValue': 'Failed {0}',
+  'ui.queueStateWaiting': 'Waiting',
+  'ui.queueStateHeld': 'On hold',
+  'ui.queueStateFailed': 'Failed',
+  'ui.queueResume': 'Resume',
+  'ui.queueRetryFailedValue': 'Retry {0} failed',
+  'ui.queueClearFailed': 'Clear failed',
+  'ui.queueCancelAllValue': 'Cancel all ({0})',
+  'ui.queueCancelItem': 'Cancel this image',
+  'ui.queueHeldAfterRestart':
+    'These images were left when NAIS3 last stopped. They are generated only after you press Resume.',
+  'ui.queueHeldAfterStopValue': 'The queue stopped: {0}',
+  'ui.queueEmpty': 'The queue is empty.',
+  'ui.queueReturnedToScene': 'Its scene reservation was given back.'
 } as const satisfies MessageCatalog

@@ -45,6 +45,7 @@ import { PromptPresetBar } from './prompt-preset-bar'
 import { CharacterOverlay } from './character-overlay'
 import { FragmentOverlay } from './fragment-overlay'
 import { ParamsDialog } from './params-dialog'
+import { QueueStrip } from './queue-strip'
 import { RefOverlay } from './ref-overlay'
 import { ResolutionPicker } from './resolution-picker'
 import { SOURCE_BANNER_HEIGHT, SourceBanner } from './source-banner'
@@ -482,6 +483,8 @@ export function PromptPanel(): React.JSX.Element {
           {t('ui.anlasGuardWillBlockValue', formatAnlasPaidReasons(paidReasons, t))}
         </p>
       )}
+
+      <QueueStrip />
 
       {/* 생성 행: 파라미터 / 배치 / 생성 */}
       <div className="flex items-center gap-2">

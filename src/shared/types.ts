@@ -116,7 +116,8 @@ export interface PromptParts {
   detail: string
 }
 
-export type QueueItemState = 'pending' | 'generating' | 'done' | 'failed' | 'cancelled'
+/** `held`: waits for the user to resume it (left over from the last run, or the queue was stopped) */
+export type QueueItemState = 'pending' | 'held' | 'generating' | 'done' | 'failed' | 'cancelled'
 
 export interface SceneReservation {
   sceneId: number
@@ -146,12 +147,36 @@ export interface QueueItem {
 export type QueueItemSummary = Pick<
   QueueItem,
   'id' | 'state' | 'error' | 'filePath' | 'retrying' | 'retryReason'
-> & { request: Pick<GenerationRequest, 'sceneId'> }
+> & {
+  request: Pick<GenerationRequest, 'sceneId'>
+  /** A failed item that `queue:retry` accepts (its scene reservation was not given back) */
+  retryable?: boolean
+}
+
+/** Why items are held */
+export interface QueueHold {
+  cause: 'restart' | 'halt'
+  /** What stopped the queue, shown to the user */
+  reason?: string
+}
 
 export interface QueueStatus {
   items: QueueItemSummary[]
   running: boolean
   delayMs: number
+  /** Set while there are held items */
+  hold?: QueueHold
+}
+
+/** What the queue window shows about an item besides its state */
+export interface QueueItemDetail {
+  id: string
+  /** The beginning of the prompt */
+  prompt: string
+  model: string
+  width: number
+  height: number
+  sceneName?: string
 }
 
 /**
@@ -163,6 +188,8 @@ export interface QueueHalt {
   stopped: number
   /** Set when it stopped because this many images failed in a row; reason is the last error */
   repeated?: number
+  /** Items kept for the user to resume (the others went back to their scenes) */
+  held?: number
 }
 
 export interface GenerationDelayRandomization {
@@ -665,6 +692,14 @@ export interface IpcInvokeMap {
   }
   'queue:cancel': { req: { ids: string[] }; res: void }
   'queue:status': { req: void; res: QueueStatus }
+  /** Prompts and sizes of the unfinished and failed items, for the queue window */
+  'queue:details': { req: void; res: { items: QueueItemDetail[] } }
+  /** Sends the held items */
+  'queue:resume': { req: void; res: void }
+  /** Puts failed items back in the queue */
+  'queue:retry': { req: { ids: string[] }; res: void }
+  /** Forgets failed items */
+  'queue:dismiss': { req: { ids: string[] }; res: void }
   /** filter가 있으면 일치하는 기록만 — total은 일치 수, unfilteredTotal은 전체 기록 수 */
   'images:list': {
     req: { limit: number; offset: number; filter?: ImageSearchFilter }

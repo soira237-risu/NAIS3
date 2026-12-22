@@ -644,12 +644,13 @@ export function bindGenerationEvents(): () => void {
     }
   })
   // 메인이 큐를 멈춤 (무료 범위 지킴이, 토큰·연결·저장 문제, 연속 실패) — 이유와 함께 멈춘 예약 수를 알린다
-  const offHalted = window.nais.on('queue:halted', ({ reason, stopped, repeated }) => {
+  const offHalted = window.nais.on('queue:halted', ({ reason, stopped, repeated, held }) => {
     haltReason = reason
     const parts = [
       ...(repeated ? [t('ui.queueStoppedAfterValueFailures', repeated)] : []),
       reason,
-      ...(stopped > 0 ? [t('ui.anlasGuardQueueStopped', stopped)] : [])
+      ...(stopped > 0 ? [t('ui.anlasGuardQueueStopped', stopped)] : []),
+      ...(held ? [t('ui.queueHeldValue', held)] : [])
     ]
     toast(parts.join(' '), 'error')
   })
