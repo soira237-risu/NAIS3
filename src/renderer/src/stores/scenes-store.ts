@@ -656,9 +656,18 @@ export function bindSceneEvents(): () => void {
     // Reservation-only changes must not increment image counts or replace thumbnails.
     void useScenesStore.getState().load()
   })
+  // 자리를 비운 사이의 scenes:changed는 다시 오지 않는다 — 펼쳐 둔 목록과 상세를 새로 읽는다.
+  // 씬 화면을 아직 열지 않았으면 읽을 것이 없다 (열 때 읽는다)
+  const offMissed = window.nais.on('events:missed', () => {
+    const s = useScenesStore.getState()
+    if (s.presets.length === 0) return
+    void s.load()
+    if (s.selectedId != null) void s.loadImages(s.selectedId, true)
+  })
   return () => {
     clearTimeout(timer)
     offImages()
     offReservations()
+    offMissed()
   }
 }
