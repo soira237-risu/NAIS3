@@ -82,6 +82,8 @@ interface GenerationState {
   viewingFilePath: string | null
   /** 생성 중 유저가 클릭해 고정한 보기 — 스트리밍보다 우선 표시 */
   viewPinned: boolean
+  /** 이 화면에서 생성을 시작한 횟수 — 태블릿이 결과 탭으로 옮겨 갈 때를 안다 */
+  localRuns: number
   history: HistoryItem[]
   /** 필터가 있으면 일치 수 */
   historyTotal: number
@@ -177,6 +179,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
   avgDurationMs: Number(localStorage.getItem('gen_avg_ms')) || null,
   viewingFilePath: null,
   viewPinned: false,
+  localRuns: 0,
   history: [],
   historyTotal: 0,
   historyUnfilteredTotal: 0,
@@ -296,21 +299,32 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
     }
     if (!seedLocked) set({ request: baseRequest })
 
-    void window.nais.invoke('settings:set', {
-      key: 'main_params',
-      value: JSON.stringify(baseRequest)
-    })
+    // 저장에 실패해도(연결 끊김) 다음 편집이나 생성 때 다시 저장된다
+    void window.nais
+      .invoke('settings:set', { key: 'main_params', value: JSON.stringify(baseRequest) })
+      .catch(() => undefined)
     const viewing = get().viewingFilePath
-    set({ previewPng: null, progress: null, viewingFilePath: null })
-    const res = await window.nais.invoke('queue:enqueue', {
-      request: finalRequest,
-      count: batchCount,
-      ...(randomCharacterPrompts.length > 0 ? { randomCharacterPrompts } : {})
-    })
-    // 무료 범위 지킴이가 예약 전에 막았으면 이유를 알리고 보던 이미지를 되돌린다
-    if (res?.blocked) {
-      toast(res.blocked, 'error')
+    set((s) => ({
+      previewPng: null,
+      progress: null,
+      viewingFilePath: null,
+      localRuns: s.localRuns + 1
+    }))
+    // 예약되지 않았으면 이유를 알리고 보던 이미지를 되돌린다
+    const notQueued = (reason: string): void => {
+      toast(reason, 'error')
       if (get().viewingFilePath === null) set({ viewingFilePath: viewing })
+    }
+    try {
+      const res = await window.nais.invoke('queue:enqueue', {
+        request: finalRequest,
+        count: batchCount,
+        ...(randomCharacterPrompts.length > 0 ? { randomCharacterPrompts } : {})
+      })
+      // 무료 범위 지킴이가 예약 전에 막음
+      if (res?.blocked) notQueued(res.blocked)
+    } catch (error) {
+      notQueued(error instanceof Error ? error.message : String(error))
     }
   },
 
@@ -320,7 +334,11 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
     const ids = queue.items
       .filter((i) => i.state === 'pending' || i.state === 'generating')
       .map((i) => i.id)
-    await window.nais.invoke('queue:cancel', { ids })
+    try {
+      await window.nais.invoke('queue:cancel', { ids })
+    } catch (error) {
+      toast(error instanceof Error ? error.message : String(error), 'error')
+    }
   },
 
   refreshHistory: async () => {

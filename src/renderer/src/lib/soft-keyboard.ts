@@ -7,6 +7,12 @@ import { isTextEntry } from './compact'
  */
 export const SOFT_KEYBOARD_MIN_HEIGHT = 120
 
+/**
+ * 태블릿에서 화면을 접을 만큼 낮은 높이(px). 세워 둔 태블릿은 키보드 위로 800px 안팎이 남아 접을 것이
+ * 없고, 눕혀 두면 300~450px만 남아 폰처럼 쓰는 칸만 남겨야 한다
+ */
+export const TABLET_SHORT_HEIGHT = 600
+
 export interface ViewportSample {
   width: number
   /** 보이는 영역의 높이 */
@@ -35,20 +41,24 @@ export function createSoftKeyboardTracker(): (sample: ViewportSample) => boolean
   }
 }
 
-/** 가상 키보드가 열리고 닫힐 때 onChange를 부른다. 해제 함수를 돌려준다 */
-export function watchSoftKeyboard(onChange: (open: boolean) => void): () => void {
+/**
+ * 가상 키보드가 열리고 닫힐 때 onChange를 부른다. 해제 함수를 돌려준다.
+ * maxHeight를 주면 키보드 위로 그보다 높은 자리가 남는 동안은 닫힌 것으로 본다
+ */
+export function watchSoftKeyboard(
+  onChange: (open: boolean) => void,
+  maxHeight = Infinity
+): () => void {
   const coarse = window.matchMedia('(pointer: coarse)')
   const vv = window.visualViewport
   const track = createSoftKeyboardTracker()
   let frame = 0
   let open = false
   const sample = (): void => {
-    const next = track({
-      width: window.innerWidth,
-      // 키보드는 Android에서는 창 높이를, iOS에서는 보이는 영역(visualViewport)만 줄인다 — 둘 다 여기에 잡힌다
-      height: vv ? Math.round(vv.height * vv.scale) : window.innerHeight,
-      typing: coarse.matches && isTextEntry(document.activeElement)
-    })
+    // 키보드는 Android에서는 창 높이를, iOS에서는 보이는 영역(visualViewport)만 줄인다 — 둘 다 여기에 잡힌다
+    const height = vv ? Math.round(vv.height * vv.scale) : window.innerHeight
+    const typing = coarse.matches && isTextEntry(document.activeElement)
+    const next = track({ width: window.innerWidth, height, typing }) && height < maxHeight
     if (next === open) return
     open = next
     onChange(open)
@@ -74,20 +84,20 @@ export function watchSoftKeyboard(onChange: (open: boolean) => void): () => void
 
 /**
  * 가상 키보드가 올라와 있으면 true. 그동안 <html data-soft-keyboard>를 달아, CSS가 글을 쓰는 칸만
- * 남기고 나머지를 접을 수 있게 한다 (assets/main.css). 폰 폭 셸이 쓴다
+ * 남기고 나머지를 접을 수 있게 한다 (assets/main.css). 폰·태블릿 셸이 쓴다
  */
-export function useSoftKeyboard(): boolean {
+export function useSoftKeyboard(maxHeight?: number): boolean {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     const root = document.documentElement
     const off = watchSoftKeyboard((next) => {
       root.toggleAttribute('data-soft-keyboard', next)
       setOpen(next)
-    })
+    }, maxHeight)
     return () => {
       off()
       root.removeAttribute('data-soft-keyboard')
     }
-  }, [])
+  }, [maxHeight])
   return open
 }

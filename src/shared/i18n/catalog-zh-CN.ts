@@ -1050,5 +1050,8 @@ export const ZH_CN = {
   'ui.saveFolderNotWritableValue':
     '无法写入保存文件夹。图片已保存在应用图库中（可在历史记录查看），队列已停止。({0})',
   'ui.imageCouldNotBeSavedValue': '生成的图片无法保存。请检查可用空间和文件夹权限。({0})',
-  'ui.imageHistoryWriteFailedValue': '生成的图片无法写入历史记录。请检查可用空间。({0})'
+  'ui.imageHistoryWriteFailedValue': '生成的图片无法写入历史记录。请检查可用空间。({0})',
+  'ui.serverConnectionLost': '连接已断开，正在重新连接…',
+  'ui.serverUnreachable': '无法连接 NAIS3 服务器，操作未完成。请检查网络（Tailscale）。',
+  'ui.generateAgain': '再次生成'
 } satisfies MessageCatalog

@@ -7,6 +7,14 @@ export type MobileTab = 'prompt' | 'result' | 'history' | 'more'
 
 export const MOBILE_TABS: readonly MobileTab[] = ['prompt', 'result', 'history', 'more']
 
+/** 태블릿은 프롬프트가 늘 보이므로 나머지만 탭으로 둔다 */
+export const TABLET_TABS: readonly MobileTab[] = ['result', 'history', 'more']
+
+/** 태블릿에서 실제로 보일 탭 — 폰에서 프롬프트 탭을 보다 넓어졌으면 결과를 보인다 */
+export function tabletTab(tab: MobileTab): MobileTab {
+  return tab === 'prompt' ? 'result' : tab
+}
+
 const isActive = (state: string): boolean => state === 'pending' || state === 'generating'
 
 /** 큐에 새로 들어온(이전 상태에 없던) 대기·생성 중 항목이 있는지 — 생성을 막 시작했다는 신호 */
@@ -27,18 +35,22 @@ export function tabAfterGenerationStart(tab: MobileTab, centerMode: string): Mob
 }
 
 /** 탭 목록의 키보드 이동(WAI-ARIA tabs) — 좌우 화살표는 끝에서 반대편으로 돈다 */
-export function tabForKey(current: MobileTab, key: string): MobileTab | null {
-  const index = MOBILE_TABS.indexOf(current)
-  const last = MOBILE_TABS.length - 1
+export function tabForKey(
+  current: MobileTab,
+  key: string,
+  tabs: readonly MobileTab[] = MOBILE_TABS
+): MobileTab | null {
+  const index = tabs.indexOf(current)
+  const last = tabs.length - 1
   switch (key) {
     case 'ArrowLeft':
-      return MOBILE_TABS[index <= 0 ? last : index - 1]
+      return tabs[index <= 0 ? last : index - 1]
     case 'ArrowRight':
-      return MOBILE_TABS[index >= last ? 0 : index + 1]
+      return tabs[index >= last ? 0 : index + 1]
     case 'Home':
-      return MOBILE_TABS[0]
+      return tabs[0]
     case 'End':
-      return MOBILE_TABS[last]
+      return tabs[last]
     default:
       return null
   }

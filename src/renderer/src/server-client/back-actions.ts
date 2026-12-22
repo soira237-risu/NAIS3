@@ -1,6 +1,7 @@
 import { flushSync } from 'react-dom'
 import { hasActiveSearchFilter } from '@shared/search-query'
-import { isCompactViewport } from '../lib/compact'
+import { isCompactViewport, isTabletViewport } from '../lib/compact'
+import { tabletTab } from '../lib/mobile-tabs'
 import { useCharactersStore } from '../stores/characters-store'
 import { useFragmentsStore } from '../stores/fragments-store'
 import { useLayoutStore } from '../stores/layout-store'
@@ -77,8 +78,8 @@ function leaveLibrary(): boolean {
 }
 
 /**
- * Goes back one step. Returns false when nothing is left to go back from — the prompt tab (on a wide
- * screen: the main page) with nothing open, or a screen that covers the app (onboarding, restart).
+ * Goes back one step. Returns false when nothing is left to go back from — the prompt tab (on a
+ * tablet: the result tab, on a wide screen: the main page) with nothing open, or a screen that covers the app (onboarding, restart).
  */
 export function goBackInApp(): boolean {
   if (document.querySelector(RESTART_OVERLAY)) return false
@@ -101,11 +102,15 @@ export function goBackInApp(): boolean {
   }
 
   const compact = isCompactViewport()
-  const promptPanelShown = compact ? layout.mobileTab === 'prompt' : layout.leftOpen
+  // A tablet keeps the prompt panel next to the tabs, so its first tab is the result
+  const tablet = isTabletViewport()
+  const home = tablet ? 'result' : 'prompt'
+  const tab = tablet ? tabletTab(layout.mobileTab) : layout.mobileTab
+  const promptPanelShown = tablet || (compact ? tab === 'prompt' : layout.leftOpen)
   if (promptPanelShown && closePromptOverlay()) return true
 
   // Scene, library and director fill the centre of a wide screen and the "more" tab of a phone
-  const modeShown = layout.centerMode !== 'main' && (!compact || layout.mobileTab === 'more')
+  const modeShown = layout.centerMode !== 'main' && (!compact || tab === 'more')
   if (modeShown) {
     if (layout.centerMode === 'scene' && leaveScene()) return true
     if (layout.centerMode === 'library' && leaveLibrary()) return true
@@ -113,8 +118,8 @@ export function goBackInApp(): boolean {
     return true
   }
 
-  if (compact && layout.mobileTab !== 'prompt') {
-    layout.setMobileTab('prompt')
+  if (compact && tab !== home) {
+    layout.setMobileTab(home)
     return true
   }
   return false

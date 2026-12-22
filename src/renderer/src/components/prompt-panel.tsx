@@ -435,7 +435,10 @@ export function PromptPanel(): React.JSX.Element {
       </div>
 
       {/* 도구 행: 캐릭터 / 조각 / 바이브 / 레퍼런스 */}
-      <div data-keyboard-fold className="grid grid-cols-4 gap-1.5">
+      <div
+        data-keyboard-fold
+        className="grid grid-cols-4 gap-1.5 max-md:grid-cols-[repeat(4,auto)]"
+      >
         <ToolButton
           active={charOverlayOpen}
           icon={<UsersRound size={14} />}
