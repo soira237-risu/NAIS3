@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import sharp from 'sharp'
@@ -7,6 +7,7 @@ import type {
   GenerationRequest,
   HistoryItem,
   ImageMetadata,
+  QueueHalt,
   QueueItem,
   QueueStatus
 } from '../src/shared/types'
@@ -409,6 +410,72 @@ describe('generation flow on the server with a fake NovelAI', () => {
     expect(result.ids).toEqual([])
     expect(result.blocked).toBeTruthy()
     expect(await generateRequests()).toHaveLength(0)
+  })
+
+  it('stops the whole batch after one request when Anlas ran out', async () => {
+    await fake.reset(server.control)
+    await fake.fail(server.control, { path: '/ai/generate-image-stream', status: 402, count: 5 })
+    const from = events.events.length
+    const ids = await enqueue(request({ seed: 4020 }), 5)
+    const items = await finished(ids, from)
+    expect(items.map((i) => i.state)).toEqual(Array(5).fill('cancelled'))
+    expect(await generateRequests()).toHaveLength(1)
+    const halt = await events.waitFor<QueueHalt>('queue:halted', () => true, 5_000, from)
+    expect(halt.stopped).toBe(4)
+    expect(halt.reason).toContain('402')
+    await fake.reset(server.control)
+  })
+
+  it('sends the same wildcard line again when it retries', async () => {
+    await fake.reset(server.control)
+    const { id: fragment } = await invoke<{ id: number }>(server.base, 'frags:create', {
+      name: 'retrylines',
+      folderId: null
+    })
+    await invoke(server.base, 'frags:update', {
+      id: fragment,
+      patch: { content: 'line one\nline two\nline three' }
+    })
+    await fake.fail(server.control, { path: '/ai/generate-image-stream', status: 503, count: 1 })
+    const from = events.events.length
+    const prompt = 'x, <*retrylines>'
+    const promptParts = { base: prompt, additional: '', detail: '' }
+    const ids = await enqueue(request({ seed: 5030, prompt, promptParts }), 3)
+    const items = await finished(ids, from, 40_000)
+    expect(items.map((i) => i.state)).toEqual(['done', 'done', 'done'])
+    const lines = (await generateRequests()).map(
+      (c) => /line (one|two|three)/.exec(c.payload!.input)?.[1]
+    )
+    expect(lines).toEqual(['one', 'one', 'two', 'three'])
+  }, 60_000)
+
+  it('keeps a finished image and stops when the save folder cannot be written', async () => {
+    await fake.reset(server.control)
+    const total = (await history()).total
+    const file = join(dataDir, 'not-a-folder')
+    writeFileSync(file, 'x')
+    await invoke(server.base, 'settings:set', { key: 'save_dir', value: join(file, 'images') })
+    try {
+      const from = events.events.length
+      const ids = await enqueue(request({ seed: 6060 }), 3)
+      const items = await finished(ids, from)
+      expect(items.map((i) => i.state)).toEqual(['done', 'cancelled', 'cancelled'])
+      expect(await generateRequests()).toHaveLength(1)
+      const halt = await events.waitFor<QueueHalt>('queue:halted', () => true, 5_000, from)
+      expect(halt.stopped).toBe(2)
+
+      // The paid image is in the history and can be opened
+      const list = await history()
+      expect(list.total).toBe(total + 1)
+      expect(list.items[0].filePath).toBe(items[0].filePath)
+      const original = await fetch(
+        `${server.base}/media?path=${encodeURIComponent(items[0].filePath!)}`
+      )
+      expect(original.status).toBe(200)
+      expect((await sharp(Buffer.from(await original.arrayBuffer())).metadata()).width).toBe(832)
+    } finally {
+      await invoke(server.base, 'settings:set', { key: 'save_dir', value: '' })
+    }
   })
 
   it('keeps the history and the files across a server restart', async () => {

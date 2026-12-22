@@ -2,6 +2,7 @@ import { readFileSync } from 'fs'
 import sharp from '../sharp'
 import type { CharacterReferenceOptions, VibeOptions } from '../nai/payload'
 import { ENDPOINTS } from '../nai/endpoints'
+import { NAI_TIMEOUT_MS, NaiHttpError, naiRequest, parseRetryAfterMs } from '../nai/request'
 import { t } from '../i18n'
 import {
   charRefRowsByIds,
@@ -23,7 +24,8 @@ import type { CharRefType } from '../../shared/types'
 export async function prepareVibes(
   token: string,
   model: string,
-  ids?: number[]
+  ids?: number[],
+  signal?: AbortSignal
 ): Promise<{ vibes: VibeOptions[]; newlyEncoded: number[] }> {
   // ids 지정 시 그 바이브들(enabled 무시 — 출연 예약), 미지정 시 enabled 항목
   const rows = ids ? vibeRowsByIds(ids) : enabledVibeRows()
@@ -55,20 +57,31 @@ export async function prepareVibes(
       }
     }
     if (!encoded) {
-      const res = await fetch(ENDPOINTS.encodeVibe, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token.trim()}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          image: readFileSync(row.filePath).toString('base64'),
-          information_extracted: row.infoExtracted,
-          model
-        })
+      const body = JSON.stringify({
+        image: readFileSync(row.filePath).toString('base64'),
+        information_extracted: row.infoExtracted,
+        model
       })
-      if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        throw new Error(t('ui.vibeEncodingFailedValueValue', res.status, text.slice(0, 200)))
-      }
-      encoded = Buffer.from(await res.arrayBuffer()).toString('base64')
+      encoded = await naiRequest(
+        ENDPOINTS.encodeVibe,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token.trim()}`, 'Content-Type': 'application/json' },
+          body
+        },
+        { timeoutMs: NAI_TIMEOUT_MS.vibe, signal },
+        async (res) => {
+          if (!res.ok) {
+            const text = await res.text().catch(() => '')
+            throw new NaiHttpError(
+              t('ui.vibeEncodingFailedValueValue', res.status, text.slice(0, 200)),
+              res.status,
+              parseRetryAfterMs(res)
+            )
+          }
+          return Buffer.from(await res.arrayBuffer()).toString('base64')
+        }
+      )
       const packed = putVibeEncoding(row.encoded, row.encodedIe, model, row.infoExtracted, encoded)
       saveVibeEncoding(row.id, packed, row.infoExtracted)
       newlyEncoded.push(row.id)

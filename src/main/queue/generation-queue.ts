@@ -16,6 +16,18 @@ import type {
   QueueStatus,
   SceneReservation
 } from '../../shared/types'
+import { classifyFailure, MAX_SERVICE_FAILURES_IN_A_ROW, RetryBudget } from './failure-policy'
+
+/** Kept for one queue item across its retries; the generator writes into it */
+export interface GenerationContext {
+  /**
+   * The request after wildcards and comments were resolved. Resolving again on a retry would move
+   * sequential wildcards on, so the failed line would never be generated.
+   */
+  prepared?: GenerationRequest
+  /** Set when this item succeeded but the queue must stop after it (shown to the user) */
+  haltAfter?: string
+}
 
 /**
  * 생성 큐. 메인 프로세스 상주 — 렌더러가 리로드/크래시해도 큐는 살아있다.
@@ -24,19 +36,13 @@ import type {
  * - 예약 취소 후 재예약 시 UI와 실제 큐 상태 불일치 → 큐가 단일 진실 공급원, UI는 'changed' 구독만
  * - 씬 모드에서 생성 지연시간 미적용 → 지연은 큐 루프 한 곳에서만 적용
  */
-/** 재시도 대상 HTTP 상태 — 전이성(rate-limit/서버 일시 오류)만. 4xx 클라이언트 오류는 제외 */
-const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504])
-/** 전이성 오류 최대 재시도 횟수 (초기 시도 제외) */
-const MAX_RETRIES = 3
-/** 백오프 기준·상한 (ms) — 실제 대기는 지수 백오프 + 지터, Retry-After가 더 크면 그걸 따름 */
-const RETRY_BASE_MS = 2000
-const RETRY_MAX_MS = 20000
-
 export class GenerationQueue extends EventEmitter {
   private items = new Map<string, QueueItem>()
   private controllers = new Map<string, AbortController>()
   private finished = new FinishedQueueLog()
   private running = false
+  /** Items in a row that failed because of NovelAI or the connection */
+  private serviceFailures = 0
   private delayMs = 600
   private delayRandomization: GenerationDelayRandomization = {
     enabled: false,
@@ -48,7 +54,8 @@ export class GenerationQueue extends EventEmitter {
     private readonly generate: (
       request: GenerationRequest,
       id: string,
-      signal: AbortSignal
+      signal: AbortSignal,
+      context: GenerationContext
     ) => Promise<string>,
     private readonly random: () => number = Math.random
   ) {
@@ -184,33 +191,31 @@ export class GenerationQueue extends EventEmitter {
         const controller = new AbortController()
         this.controllers.set(next.id, controller)
         this.emitChanged()
-        let halt: string | undefined
+        const context: GenerationContext = {}
+        let halt: QueueHalt | undefined
         try {
-          next.filePath = await this.generateWithRetry(next, controller)
+          next.filePath = await this.generateWithRetry(next, controller, context)
           next.state = 'done'
+          this.serviceFailures = 0
+          if (context.haltAfter !== undefined) halt = { reason: context.haltAfter, stopped: 0 }
         } catch (e) {
-          if (!controller.signal.aborted && isHaltError(e)) {
-            // 보내기 전에 막힌 요청(Anlas 가드) — 취소로 돌려 씬 예약을 되돌리고 남은 예약도 멈춘다
-            next.state = 'cancelled'
-            next.error = e.message
-            halt = e.message
-          } else if (controller.signal.aborted || isAbortError(e)) {
+          if (controller.signal.aborted || isAbortError(e)) {
             next.state = 'cancelled'
             // A late successful response is still done; only a confirmed abort restores it.
             this.emit('cancelled', [next])
           } else {
-            next.state = 'failed'
-            next.error = e instanceof Error ? e.message : String(e)
+            halt = this.recordFailure(next, e)
           }
         } finally {
           this.controllers.delete(next.id)
-          next.retrying = false
+          this.setRetrying(next, undefined)
           this.markFinished(next)
         }
-        if (halt !== undefined) {
+        if (halt) {
           const stopped = this.cancelPending()
-          this.emit('cancelled', [next, ...stopped])
-          this.emit('halted', { reason: halt, stopped: stopped.length } satisfies QueueHalt)
+          const returned = next.state === 'cancelled' ? [next, ...stopped] : stopped
+          if (returned.length > 0) this.emit('cancelled', returned)
+          this.emit('halted', { ...halt, stopped: stopped.length } satisfies QueueHalt)
         }
         this.emitChanged()
         if (this.nextPending()) {
@@ -223,27 +228,65 @@ export class GenerationQueue extends EventEmitter {
     }
   }
 
+  /** Settles a failed item (see failure-policy.ts). Returns why the queue must stop, if it must */
+  private recordFailure(item: QueueItem, error: unknown): QueueHalt | undefined {
+    const message = error instanceof Error ? error.message : String(error)
+    item.error = message
+    const kind = classifyFailure(error)
+    if (kind === 'halt') {
+      // Nothing was generated: back to cancelled, so the scene reservation is restored
+      item.state = 'cancelled'
+      this.serviceFailures = 0
+      return { reason: message, stopped: 0 }
+    }
+    item.state = 'failed'
+    if (kind === 'request') {
+      this.serviceFailures = 0
+      return undefined
+    }
+    this.emit('released', [item])
+    this.serviceFailures++
+    if (this.serviceFailures < MAX_SERVICE_FAILURES_IN_A_ROW || !this.nextPending()) {
+      return undefined
+    }
+    const repeated = this.serviceFailures
+    this.serviceFailures = 0
+    return { reason: message, stopped: 0, repeated }
+  }
+
   /**
-   * 전이성 오류(429/5xx)면 백오프 후 재시도. 취소는 즉시 중단하고,
+   * 전이성 오류(429/5xx)와 연결 실패면 백오프 후 재시도. 취소는 즉시 중단하고,
    * 재시도 대기 중엔 retrying 플래그로 UI에 알린다 (state는 'generating' 유지).
    * 같은 controller를 재시도 내내 공유하므로 대기 중 취소도 정상 반영된다.
    */
-  private async generateWithRetry(item: QueueItem, controller: AbortController): Promise<string> {
+  private async generateWithRetry(
+    item: QueueItem,
+    controller: AbortController,
+    context: GenerationContext
+  ): Promise<string> {
     const { signal } = controller
-    for (let attempt = 0; ; attempt++) {
+    const budget = new RetryBudget()
+    for (;;) {
       try {
-        return await this.generate(item.request, item.id, signal)
+        return await this.generate(item.request, item.id, signal, context)
       } catch (e) {
         if (signal.aborted || isAbortError(e)) throw e
-        if (attempt >= MAX_RETRIES || !isRetryableError(e)) throw e
-        item.retrying = true
+        const retry = budget.next(e)
+        if (!retry) throw e
+        this.setRetrying(item, retry.reason)
         this.emitChanged()
-        await abortableSleep(retryDelayMs(e, attempt), signal)
-        item.retrying = false
+        await abortableSleep(retry.delayMs, signal)
+        this.setRetrying(item, undefined)
         if (signal.aborted) throw abortError()
         this.emitChanged()
       }
     }
+  }
+
+  private setRetrying(item: QueueItem, reason: QueueItem['retryReason']): void {
+    item.retrying = reason !== undefined
+    if (reason) item.retryReason = reason
+    else delete item.retryReason
   }
 
   /** Records a finished item and drops old finished items past the limit (no unbounded growth per session) */
@@ -293,27 +336,7 @@ function abortError(): Error {
   return e
 }
 
+/** By name only: network errors such as "Software caused connection abort" are not a user cancel */
 function isAbortError(e: unknown): boolean {
-  return (
-    e instanceof Error && (e.name === 'AbortError' || e.message.toLowerCase().includes('abort'))
-  )
-}
-
-/** 남은 예약까지 멈춰야 하는 오류인지 (AnlasGuardError.haltQueue) */
-function isHaltError(e: unknown): e is Error {
-  return e instanceof Error && (e as { haltQueue?: unknown }).haltQueue === true
-}
-
-/** 전이성(재시도 가능) 오류인지 — NaiHttpError.status가 429/5xx 계열일 때만 */
-function isRetryableError(e: unknown): boolean {
-  const status = (e as { status?: number })?.status
-  return typeof status === 'number' && RETRYABLE_STATUS.has(status)
-}
-
-/** 재시도 대기 시간 — 지수 백오프 + 지터, 서버가 준 Retry-After가 더 크면 그걸 존중 */
-function retryDelayMs(e: unknown, attempt: number): number {
-  const backoff = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** attempt)
-  const jittered = backoff + backoff * 0.25 * Math.random()
-  const retryAfter = (e as { retryAfterMs?: number })?.retryAfterMs ?? 0
-  return Math.max(jittered, retryAfter)
+  return e instanceof Error && e.name === 'AbortError'
 }

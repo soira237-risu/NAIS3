@@ -1059,7 +1059,21 @@ export const KO = {
   'ui.mobileAnlasThisGeneration': '이번 생성',
   'ui.mobileAnlasPaidBecauseValue': 'Anlas가 드는 이유: {0}',
   'ui.viewReferenceImage': '이미지 크게 보기',
-  'ui.shortcutAlreadyInUse': '이미 "{0}"에 지정된 단축키입니다'
+  'ui.shortcutAlreadyInUse': '이미 "{0}"에 지정된 단축키입니다',
+  'ui.naiUnreachable': 'NovelAI에 연결할 수 없습니다. 인터넷 연결을 확인하세요.',
+  'ui.naiConnectionLost':
+    'NovelAI와의 연결이 끊겼습니다. Anlas가 이미 쓰였을 수 있어 자동으로 다시 보내지 않았습니다.',
+  'ui.naiTimedOut':
+    'NovelAI가 오래 응답하지 않아 중단했습니다. Anlas가 이미 쓰였을 수 있어 자동으로 다시 보내지 않았습니다.',
+  'ui.waitingForNaiConnection':
+    'NovelAI에 연결할 수 없어 기다리는 중입니다. 연결되면 자동으로 이어집니다.',
+  'ui.queueStoppedAfterValueFailures': '{0}장 연속으로 실패해 대기열을 멈췄습니다.',
+  'ui.saveFolderNotWritableValue':
+    '저장 폴더에 쓸 수 없어 이미지를 앱 보관함에 두고 대기열을 멈췄습니다. 히스토리에서 볼 수 있습니다. ({0})',
+  'ui.imageCouldNotBeSavedValue':
+    '생성한 이미지를 저장하지 못했습니다. 저장 공간과 폴더 권한을 확인하세요. ({0})',
+  'ui.imageHistoryWriteFailedValue':
+    '생성한 이미지를 히스토리에 기록하지 못했습니다. 저장 공간을 확인하세요. ({0})'
 } as const
 
 export type MessageId = keyof typeof KO
