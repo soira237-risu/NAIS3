@@ -19,7 +19,7 @@ export interface CharacterPromptInput {
 export type UcPresetIndex = 0 | 1 | 2 | 3 | 4
 
 /** i2i/인페인트 소스 — mask가 있으면 인페인트, 없으면 i2i */
-export interface SourceImage {
+interface SourceImage {
   imageBase64: string
   maskBase64?: string
   strength: number
@@ -68,7 +68,7 @@ export interface CharRefItem {
 }
 
 /** 경로/드롭 이미지로 레퍼런스 추가 요청 (vibes:addFrom · crefs:addFrom 공용) */
-export interface RefAddFromRequest {
+interface RefAddFromRequest {
   folderId: number | null
   /** 앱이 보여 주는 이미지 경로 — 메인에서 저장 폴더/라이브러리/메모리 이미지인지 검증 */
   filePaths?: string[]
@@ -262,7 +262,6 @@ export interface ListFolder {
   /** 구분용 색 (hex). null = 기본 (틴트 없음) */
   color: string | null
 }
-export type CharacterFolder = ListFolder
 
 /** 무채색 테마에 어울리는 채도 낮은 폴더 색 프리셋 */
 export const FOLDER_COLORS = [
@@ -718,7 +717,7 @@ export interface IpcInvokeMap {
   'window:getZoom': { req: void; res: { factor: number } }
   /** 단축키와 같은 단계로 확대·축소하거나 100%로 되돌린다 */
   'window:zoom': { req: { command: 'in' | 'out' | 'reset' }; res: { factor: number } }
-  'chars:list': { req: void; res: { folders: CharacterFolder[]; items: CharacterCard[] } }
+  'chars:list': { req: void; res: { folders: ListFolder[]; items: CharacterCard[] } }
   'chars:create': { req: { name: string; folderId: number | null }; res: { id: number } }
   'chars:update': { req: { id: number; patch: CharacterCardPatch }; res: void }
   'chars:delete': { req: { id: number }; res: void }

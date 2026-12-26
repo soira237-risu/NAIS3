@@ -5,8 +5,8 @@ import sharp from '../sharp'
 import type {
   CharacterCard,
   CharacterCardPatch,
-  CharacterFolder,
-  CharacterOrderEntry
+  CharacterOrderEntry,
+  ListFolder
 } from '../../shared/types'
 import { getDb } from '../db'
 import { t } from '../i18n'
@@ -23,7 +23,7 @@ interface CharRow {
   folder_id: number | null
 }
 
-export function listCharacters(): { folders: CharacterFolder[]; items: CharacterCard[] } {
+export function listCharacters(): { folders: ListFolder[]; items: CharacterCard[] } {
   const db = getDb()
   const folders = (
     db

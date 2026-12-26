@@ -11,7 +11,7 @@ export function isV5Model(model: string): boolean {
 }
 
 /** V5 Full 계열 (High·Medium, 인페인트 포함) — Qwen 1471 토큰·nsfw UC 규칙을 공유한다. */
-export function isV5FullModel(model: string): boolean {
+function isV5FullModel(model: string): boolean {
   return (
     model === NAI_V5_FULL ||
     model === `${NAI_V5_FULL}-inpainting` ||

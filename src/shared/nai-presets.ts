@@ -7,8 +7,6 @@ import type { UcPresetIndex } from './types'
 
 /** V4.5 Full과 V5 Standard: 프롬프트 뒤에 그대로 이어 붙는다. */
 export const QUALITY_TAGS_SUFFIX = ', very aesthetic, masterpiece, no text'
-export const V5_QUALITY_STANDARD_SUFFIX = QUALITY_TAGS_SUFFIX
-export const V5_QUALITY_LIGHT_SUFFIX = ', very aesthetic, amazing quality, no text'
 
 const UC_HEAVY =
   'nsfw, lowres, artistic error, film grain, scan artifacts, worst quality, bad quality, jpeg artifacts, very displeasing, chromatic aberration, dithering, halftone, screentone, multiple views, logo, too many watermarks, negative space, blank page'
@@ -33,7 +31,7 @@ export const UC_PRESETS_V5: Record<UcPresetIndex, string> = {
 }
 
 /** 웹 메타데이터/API가 쓰는 공통 preset hint 숫자. */
-export const QUALITY_PRESET_HINT = { none: 0, standard: 1, light: 3 } as const
+export const QUALITY_PRESET_HINT = { none: 0, standard: 1 } as const
 export const UC_PRESET_HINT: Record<UcPresetIndex, number> = { 0: 2, 1: 3, 2: 2, 3: 4, 4: 0 }
 
 /** #로 시작하는 줄만 통째로 주석으로 취급한다. */

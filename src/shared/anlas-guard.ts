@@ -21,7 +21,7 @@ export const ANLAS_GUARD_KEYS = {
   dailyCap: 'anlas_guard_daily_cap'
 } as const
 
-export const DEFAULT_DAILY_ANLAS_CAP = 100
+const DEFAULT_DAILY_ANLAS_CAP = 100
 const MAX_DAILY_ANLAS_CAP = 1_000_000
 
 export interface AnlasGuardSettings {

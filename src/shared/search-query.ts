@@ -31,7 +31,7 @@ export const DIRECTOR_KINDS: readonly string[] = [
   'pixelate'
 ]
 
-export function isSearchKindGroup(value: string): value is SearchKindGroup {
+function isSearchKindGroup(value: string): value is SearchKindGroup {
   return (SEARCH_KIND_GROUPS as readonly string[]).includes(value)
 }
 
@@ -303,7 +303,7 @@ export function artistNeedle(text: string): string {
 }
 
 /** unicode61이 ASCII 텍스트를 나누는 방식 — 영숫자 묶음 */
-export function asciiTokens(text: string): string[] {
+function asciiTokens(text: string): string[] {
   return text.split(/[^a-z0-9]+/).filter(Boolean)
 }
 
@@ -321,7 +321,7 @@ export function ftsPhrase(text: string, column?: string): string | null {
 // ── 날짜 ──────────────────────────────────────────────
 
 /** Date → SQLite datetime('now')와 같은 UTC 'YYYY-MM-DD HH:MM:SS' */
-export function toSqliteUtc(date: Date): string {
+function toSqliteUtc(date: Date): string {
   return date.toISOString().slice(0, 19).replace('T', ' ')
 }
 
