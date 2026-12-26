@@ -146,21 +146,14 @@ export function generationDefaultsForModel(model: string): {
   noiseSchedule: string
   variety: boolean
 } {
-  return isV5Model(model)
-    ? {
-        steps: 23,
-        cfgScale: 7,
-        sampler: 'k_euler_ancestral',
-        noiseSchedule: 'karras',
-        variety: false
-      }
-    : {
-        steps: 28,
-        cfgScale: 5,
-        sampler: 'k_euler_ancestral',
-        noiseSchedule: 'karras',
-        variety: false
-      }
+  const v5 = isV5Model(model)
+  return {
+    steps: v5 ? 23 : 28,
+    cfgScale: v5 ? 7 : 5,
+    sampler: 'k_euler_ancestral',
+    noiseSchedule: 'karras',
+    variety: false
+  }
 }
 
 /** Current NovelAI web limits: Qwen for V5, T5 for V4/V4.5. */
