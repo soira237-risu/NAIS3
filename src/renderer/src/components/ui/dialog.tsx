@@ -35,6 +35,17 @@ function isNestedPopupInteraction(target: HTMLElement | null): boolean {
   )
 }
 
+/** Wraps an outside handler so an interaction with a nested popup never dismisses the dialog. */
+function guardNestedPopup<E extends Event>(handler?: (e: E) => void): (e: E) => void {
+  return (e) => {
+    if (isNestedPopupInteraction(e.target as HTMLElement | null)) {
+      e.preventDefault()
+      return
+    }
+    handler?.(e)
+  }
+}
+
 /**
  * 폰 폭(compact)에서 화면을 꽉 채우는 시트로 바꾸는 클래스. 가운데 정렬용 translate를 없애야 닫기 버튼의
  * fixed가 화면 기준이 된다(translate도 fixed 자식의 기준 상자를 만든다). 위쪽은 닫기 버튼 줄만큼 비운다.
@@ -95,30 +106,9 @@ export function DialogContent({
         ref={setContentRef}
         // Let nested popups such as Select, Popover, and portaled prompt completions close
         // themselves before the dialog sees the same outside interaction as a dismiss request.
-        onPointerDownOutside={(e) => {
-          const target = e.target as HTMLElement | null
-          if (isNestedPopupInteraction(target)) {
-            e.preventDefault()
-            return
-          }
-          props.onPointerDownOutside?.(e)
-        }}
-        onFocusOutside={(e) => {
-          const target = e.target as HTMLElement | null
-          if (isNestedPopupInteraction(target)) {
-            e.preventDefault()
-            return
-          }
-          props.onFocusOutside?.(e)
-        }}
-        onInteractOutside={(e) => {
-          const target = e.target as HTMLElement | null
-          if (isNestedPopupInteraction(target)) {
-            e.preventDefault()
-            return
-          }
-          props.onInteractOutside?.(e)
-        }}
+        onPointerDownOutside={guardNestedPopup(props.onPointerDownOutside)}
+        onFocusOutside={guardNestedPopup(props.onFocusOutside)}
+        onInteractOutside={guardNestedPopup(props.onInteractOutside)}
         onEscapeKeyDown={(e) => {
           if (
             document.querySelector('[data-prompt-suggestions="active"]') ||
