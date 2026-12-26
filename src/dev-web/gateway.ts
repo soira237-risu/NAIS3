@@ -25,6 +25,7 @@ import { referencesSentFor, referenceTypeForModel } from '../shared/precise-refe
 import { prepareReferenceImage } from '../main/refs/reference-image'
 import { parseSubscriptionResponse, type NaiSubscriptionResponse } from '../shared/subscription'
 import { countWithQwenTokenizer, loadQwenTokenizer } from '../main/nai/qwen-tokenizer-core'
+import { countWithT5Tokenizer, loadT5Tokenizer, type T5Vocab } from '../main/nai/t5-tokenizer-core'
 import {
   buildTagIndex,
   createTagSearcher,
@@ -352,57 +353,8 @@ function tags(): TagSearcher {
   return tagSearcher
 }
 
-interface TokenizerDef {
-  model: { vocab: [string, number][] }
-}
-
-let tokenVocab: { pieces: Map<string, number>; maxLength: number; unknown: number } | null = null
-function tokenizer(): NonNullable<typeof tokenVocab> {
-  if (tokenVocab) return tokenVocab
-  const definition = JSON.parse(
-    readFileSync(resolve('resources/t5_tokenizer.json'), 'utf8')
-  ) as TokenizerDef
-  const pieces = new Map<string, number>()
-  let maxLength = 0
-  let minimum = Infinity
-  for (const [piece, score] of definition.model.vocab) {
-    pieces.set(piece, score)
-    maxLength = Math.max(maxLength, piece.length)
-    minimum = Math.min(minimum, score)
-  }
-  tokenVocab = { pieces, maxLength, unknown: minimum - 10 }
-  return tokenVocab
-}
-
-function countPiece(value: string): number {
-  const vocab = tokenizer()
-  const scores = new Float64Array(value.length + 1).fill(-Infinity)
-  const counts = new Int32Array(value.length + 1)
-  scores[0] = 0
-  for (let start = 0; start < value.length; start += 1) {
-    if (scores[start] === -Infinity) continue
-    let matched = false
-    for (let length = 1; length <= Math.min(vocab.maxLength, value.length - start); length += 1) {
-      const score = vocab.pieces.get(value.slice(start, start + length))
-      if (score === undefined) continue
-      matched = true
-      if (scores[start] + score > scores[start + length]) {
-        scores[start + length] = scores[start] + score
-        counts[start + length] = counts[start] + 1
-      }
-    }
-    if (!matched && scores[start] + vocab.unknown > scores[start + 1]) {
-      scores[start + 1] = scores[start] + vocab.unknown
-      counts[start + 1] = counts[start] + 1
-    }
-  }
-  return counts[value.length]
-}
-
+let t5Vocab: T5Vocab | null = null
 function countTokens(text: string): number {
-  const cleaned = text.replace(/[[\]{}]/g, '').replace(/-?\d*\.?\d*::/g, '')
-  return cleaned
-    .split(/\s+/)
-    .filter(Boolean)
-    .reduce((total, part) => total + countPiece(`▁${part}`), 1)
+  t5Vocab ??= loadT5Tokenizer(resolve('resources/t5_tokenizer.json'))
+  return countWithT5Tokenizer(t5Vocab, text)
 }
