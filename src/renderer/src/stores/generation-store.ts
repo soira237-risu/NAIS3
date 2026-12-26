@@ -172,10 +172,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
       anlasBalance: anlas,
       opusUsage: usage ?? null
     })
-    if (tier) {
-      set({ subscriptionTier: tier })
-      void window.nais.invoke('settings:set', { key: 'nai_tier', value: tier })
-    }
+    if (tier) get().setSubscriptionTier(tier)
   },
   queue: null,
   previewPng: null,
