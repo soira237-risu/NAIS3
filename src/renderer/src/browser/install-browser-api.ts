@@ -1451,7 +1451,7 @@ async function mutateScenes(channel: string, request: Record<string, unknown>): 
       )
       const offset = Number(request.offset) || 0
       const limit = Number(request.limit) || 60
-      return { items: all.slice(offset, offset + limit), total: all.length }
+      return { items: all.slice(offset, offset + limit).map(withThumbnailUrl), total: all.length }
     }
     if (channel === 'scenes:deleteNonFavorites') {
       const before = state.images.length
