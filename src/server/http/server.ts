@@ -6,6 +6,7 @@ import { FileTransfer } from './file-transfer'
 import { DEFAULT_BODY_LIMIT, handleInvoke, handleThumbs, sendJson } from './invoke'
 import { serveMedia } from './media'
 import { isHostAllowed, isSameOriginRequest } from './security'
+import { LatestPreview, PREVIEW_PATH } from './previews'
 import { EventStreams, eventFrame, isValidClientId } from './sse'
 import { serveStatic } from './static-files'
 
@@ -93,11 +94,24 @@ async function healthz(res: ServerResponse, bootId: string): Promise<void> {
   }
 }
 
+function isGenerating(status: unknown): boolean {
+  const items = (status as { items?: { state?: unknown }[] } | null)?.items
+  return Array.isArray(items) && items.some((item) => item?.state === 'generating')
+}
+
 export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
   const bodyLimit = options.bodyLimit ?? DEFAULT_BODY_LIMIT
   const bootId = options.bootId ?? randomUUID()
   const events = new EventStreams(options.keepAliveMs)
-  const stopBroadcasts = onBroadcast((channel, args) => events.broadcast(channel, args[0]))
+  const previews = new LatestPreview()
+  const stopBroadcasts = onBroadcast((channel, args) => {
+    if (channel === 'generation:progress') {
+      events.broadcast(channel, previews.take(args[0]))
+      return
+    }
+    if (channel === 'queue:changed' && !isGenerating(args[0])) previews.clear()
+    events.broadcast(channel, args[0])
+  })
   const files = options.tempDir
     ? new FileTransfer(options.tempDir, { uploadLimit: options.uploadLimit })
     : null
@@ -196,6 +210,14 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
         isValidClientId(client) ? client : null,
         eventFrame(HELLO_EVENT, { bootId })
       )
+      return
+    }
+    if (path === PREVIEW_PATH) {
+      if (!isSameOriginRequest(req)) {
+        sendJson(res, 403, { error: 'Origin not allowed' })
+        return
+      }
+      previews.serve(req, res)
       return
     }
     if (path === '/api' || path.startsWith('/api/')) {
