@@ -400,7 +400,8 @@ async function backfillLibrary(): Promise<void> {
       const row = select.get(ids[next++]) as (typeof rows)[number] | undefined
       if (row) rows.push(row)
     }
-    if (rows.length === 0) return
+    // 그 사이 모두 색인된 묶음이면 다음 묶음으로
+    if (rows.length === 0) continue
     const docs: { row: (typeof rows)[number]; meta: ImageMetadata | null }[] = []
     for (const row of rows) {
       // 파일이 없거나 읽지 못하면 이름만으로 색인한다 — 매번 다시 시도하지 않게
