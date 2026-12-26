@@ -4,7 +4,7 @@
 // Once the handlers are registered (which happens only after the database opened), the HTTP
 // transport starts serving the web client.
 import '../main/index'
-import { finishCurrentImage } from '../main/queue/active-queue'
+import { currentQueueStatus, finishCurrentImage } from '../main/queue/active-queue'
 import { app } from './electron-shim/app'
 import { whenHandlersRegistered } from './electron-shim/hub'
 import { readServerConfig } from './http/config'
@@ -26,7 +26,8 @@ async function startHttp(): Promise<void> {
     staticDir: config.staticDir,
     allowedHosts: config.allowedHosts,
     tempDir: app.getPath('temp'),
-    uploadLimit: config.uploadLimit
+    uploadLimit: config.uploadLimit,
+    queueStatus: currentQueueStatus
   })
   http = server
   const address = await server.listen(config.port, config.host)
