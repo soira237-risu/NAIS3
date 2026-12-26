@@ -176,13 +176,21 @@ describe('generation flow on the server with a fake NovelAI', () => {
     const from = events.events.length
     const [id] = await enqueue(request())
 
-    const progress = await events.waitFor<{ id: string; previewPng?: string }>(
+    // Previews are pulled: the event carries a sequence number, the picture is at /api/preview
+    const progress = await events.waitFor<{ id: string; previewSeq?: number; previewPng?: string }>(
       'generation:progress',
-      (p) => p.id === id && Boolean(p.previewPng),
+      (p) => p.id === id && typeof p.previewSeq === 'number',
       20_000,
       from
     )
-    const preview = Buffer.from(progress.previewPng!, 'base64')
+    expect(progress.previewPng).toBeUndefined()
+    const pulled = await fetch(`${server.base}/api/preview`)
+    expect(pulled.status).toBe(200)
+    expect(pulled.headers.get('x-nais-preview-id')).toBe(id)
+    expect(Number(pulled.headers.get('x-nais-preview-seq'))).toBeGreaterThanOrEqual(
+      progress.previewSeq!
+    )
+    const preview = Buffer.from(await pulled.arrayBuffer())
     const previewMeta = await sharp(preview).metadata()
     expect(previewMeta.format).toBe('png')
     expect([previewMeta.width, previewMeta.height]).toEqual([832, 1216])
