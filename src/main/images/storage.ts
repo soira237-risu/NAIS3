@@ -67,6 +67,11 @@ export function isRescuedImage(filePath: string): boolean {
   return isInside(rescueRoot(), filePath)
 }
 
+/** 히스토리 썸네일: 카드가 커질 수 있어 640px로 (화질 열화 방지). webp q90 */
+function historyThumbnail(png: Buffer): Promise<Buffer> {
+  return sharp(png).resize(640, 640, { fit: 'inside' }).webp({ quality: 90 }).toBuffer()
+}
+
 /** 씬 이미지 폴더 경로 — 씬루트/<프리셋>/<씬 이름>/ (저장·폴더 열기 공용) */
 export function sceneDir(presetName: string | null, sceneName: string, sceneId?: number): string {
   const safe = (s: string): string => s.replace(/[/\\:*?"<>|]/g, '_').trim()
@@ -165,10 +170,7 @@ export async function saveEphemeralImage(input: {
       : input.png
   memoryImages.set(filePath, buffer)
 
-  const thumbnail = await sharp(input.png)
-    .resize(640, 640, { fit: 'inside' })
-    .webp({ quality: 90 })
-    .toBuffer()
+  const thumbnail = await historyThumbnail(input.png)
   const db = getDb()
   const result = db
     .prepare(
@@ -270,11 +272,7 @@ export async function saveGeneratedImage(input: {
   }
 
   try {
-    // 썸네일: 카드가 커질 수 있어 640px로 (화질 열화 방지). webp q90
-    const thumbnail = await sharp(input.png)
-      .resize(640, 640, { fit: 'inside' })
-      .webp({ quality: 90 })
-      .toBuffer()
+    const thumbnail = await historyThumbnail(input.png)
 
     // The scene can be deleted while the thumbnail is made. Linking only a scene that still
     // exists keeps the INSERT from failing on images.scene_id's foreign key.
