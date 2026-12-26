@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createServerApi,
-  isLocalChannel,
   parseServerJson,
   randomClientId,
   toMediaUrl,
@@ -195,8 +194,6 @@ describe('server client: invoke', () => {
 
   it('answers window channels in the browser without calling the server', async () => {
     const { api, calls } = makeApi({})
-    expect(isLocalChannel('window:control')).toBe(true)
-    expect(isLocalChannel('images:copy')).toBe(false)
     await expect(api.invoke('window:getZoom', undefined)).resolves.toEqual({ factor: 1 })
     await expect(api.invoke('window:zoom', { command: 'in' })).resolves.toEqual({ factor: 1 })
     await expect(api.invoke('window:control', { action: 'close' })).resolves.toBeUndefined()

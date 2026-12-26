@@ -59,7 +59,6 @@ let delayRandomization: GenerationDelayRandomization = {
 }
 const queueControllers = new Map<string, AbortController>()
 const finishedQueue = new FinishedQueueLog()
-let queueRunning = false
 
 /** Copy for broadcasts/queries — like the desktop queue, the requests are left out */
 function queueSnapshot(): QueueStatus {
@@ -101,10 +100,6 @@ async function gateway<T>(route: string, body: unknown, signal?: AbortSignal): P
   if (!response.ok || result.error)
     throw new Error(result.error ?? `Gateway error ${response.status}`)
   return result
-}
-
-function accountInfo(account: BrowserAccount): BrowserAccount {
-  return { ...account, token: account.token }
 }
 
 function reorderByIds<T extends { id: number }>(items: T[], ids: number[]): T[] {
@@ -268,8 +263,7 @@ function browserVibeEncodingLabels(encodings: Record<string, string>, id: number
 }
 
 async function runQueue(): Promise<void> {
-  if (queueRunning) return
-  queueRunning = true
+  if (queue.running) return
   queue.running = true
   emit('queue:changed', queueSnapshot())
   try {
@@ -410,7 +404,6 @@ async function runQueue(): Promise<void> {
     }
   } finally {
     queue.running = false
-    queueRunning = false
     emit('queue:changed', queueSnapshot())
   }
 }
@@ -489,7 +482,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
         const balance = await gateway<IpcInvokeMap['nai:balance']['res']>('balance', {
           token: account.token
         })
-        return { ...accountInfo(account), ...balance, active: account.id === state.activeAccountId }
+        return { ...account, ...balance, active: account.id === state.activeAccountId }
       })
     )
     return {
@@ -1040,7 +1033,6 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel === 'backup:recoveryNotice') return { backup: null }
   if (channel === 'backup:dismissRecoveryNotice') return undefined
   if (channel === 'backup:restore') return { error: 'Browser runtime has no database backups' }
-  if (channel === 'update:status') return undefined
 
   throw new Error(`Browser runtime does not support ${channel}`)
 }

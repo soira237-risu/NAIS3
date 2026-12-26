@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as server from '../src/server/http/thumb-refs'
 import * as client from '../src/renderer/src/server-client/thumb-cache'
+import { createMemoryThumbCache } from './support/memory-thumb-cache'
 import {
   createServerApi,
   type EventSourceLike,
@@ -115,7 +116,7 @@ describe('thumbnail references: web client', () => {
       { id: 3, name: 'none', thumbnail: '' }
     ]
     const fake = fakeServer(cards)
-    const cache = client.createMemoryThumbCache()
+    const cache = createMemoryThumbCache()
 
     // First load: everything comes once, through /api/thumbs
     const first = await api(fake, cache).invoke('chars:list', undefined)
@@ -146,7 +147,7 @@ describe('thumbnail references: web client', () => {
 
   it('keeps each list channel apart', async () => {
     const fake = fakeServer([{ id: 1, name: 'a', thumbnail: picture('a') }])
-    const cache = client.createMemoryThumbCache()
+    const cache = createMemoryThumbCache()
     await api(fake, cache).invoke('chars:list', undefined)
     await api(fake, cache).invoke('vibes:list', undefined)
     expect(fake.calls.filter((call) => call.url === '/api/thumbs')).toHaveLength(2)
@@ -161,7 +162,7 @@ describe('thumbnail references: web client', () => {
     const cards: Card[] = [{ id: 1, name: 'a', thumbnail: picture('a') }]
     const fake = fakeServer(cards)
     // The picture changes between the list and the thumbnail request
-    const vanishing = client.createMemoryThumbCache()
+    const vanishing = createMemoryThumbCache()
     const original = fake.fetch
     const racing = (async (url: string, init: RequestInit) => {
       if (url === '/api/thumbs') fake.set([{ ...cards[0], thumbnail: picture('z') }])
@@ -199,7 +200,7 @@ describe('thumbnail references: web client', () => {
     expect(fake.calls.every((call) => !call.refs)).toBe(true)
 
     fake.calls.length = 0
-    await api(fake, client.createMemoryThumbCache()).invoke('frags:list', undefined)
+    await api(fake, createMemoryThumbCache()).invoke('frags:list', undefined)
     expect(fake.calls).toEqual([{ url: '/api/invoke/frags%3Alist', refs: false }])
   })
 

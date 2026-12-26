@@ -75,9 +75,11 @@ describe('server lifecycle: boot ids', () => {
     const t = setup(healthy('a'))
     t.source.fire(HELLO_EVENT, { bootId: 'a' })
     t.source.fire(HELLO_EVENT, { bootId: 'a' })
-    expect(t.lifecycle.bootId).toBe('a')
     expect(t.reload).not.toHaveBeenCalled()
     expect(t.states).toEqual([])
+    // 'a' is now this page's server, so another id is a restart
+    t.source.fire(HELLO_EVENT, { bootId: 'b' })
+    expect(t.reload).toHaveBeenCalledTimes(1)
   })
 
   it('reloads when a reconnected stream greets with a different boot id (restart it missed)', () => {
@@ -98,7 +100,10 @@ describe('server lifecycle: boot ids', () => {
     t.source.fire(HELLO_EVENT)
     t.source.fire(HELLO_EVENT, { bootId: 7 })
     for (const listener of [() => t.source.fire(HELLO_EVENT, 'not json')]) listener()
-    expect(t.lifecycle.bootId).toBeNull()
+    expect(t.reload).not.toHaveBeenCalled()
+    // None of them was taken as this page's server: the first real hello is
+    t.source.fire(HELLO_EVENT, { bootId: 'a' })
+    t.source.fire(HELLO_EVENT, { bootId: 'a' })
     expect(t.reload).not.toHaveBeenCalled()
   })
 })

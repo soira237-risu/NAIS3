@@ -50,10 +50,6 @@ export const LOCAL_CHANNELS: Partial<{
   'window:zoom': () => ({ factor: 1 })
 }
 
-export function isLocalChannel(channel: string): boolean {
-  return Object.prototype.hasOwnProperty.call(LOCAL_CHANNELS, channel)
-}
-
 export interface EventSourceLike {
   readonly readyState: number
   addEventListener(type: string, listener: (event: MessageEvent) => void): void

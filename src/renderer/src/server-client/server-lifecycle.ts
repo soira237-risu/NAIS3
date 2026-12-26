@@ -27,8 +27,6 @@ export interface ServerLifecycleOptions {
 export interface ServerLifecycle {
   /** Listens for the server's lifecycle events on a (new) event stream */
   attach(source: EventSourceLike): void
-  readonly state: ServerLifecycleState
-  readonly bootId: string | null
 }
 
 function readBootId(data: unknown): string | null {
@@ -98,12 +96,6 @@ export function createServerLifecycle(options: ServerLifecycleOptions): ServerLi
         setState('restarting')
         void poll()
       })
-    },
-    get state() {
-      return state
-    },
-    get bootId() {
-      return bootId
     }
   }
 }
