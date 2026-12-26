@@ -1,6 +1,6 @@
 import { ArrowLeft, Loader2, Minus, Play, Plus, Star, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import type { Scene } from '@shared/types'
+import { memo, useEffect, useRef, useState } from 'react'
+import type { Scene, SceneImage } from '@shared/types'
 import { isMediumEffortModel, promptTokenLimit } from '@shared/nai-models'
 import { imageUrl, thumbnailFallback } from '../lib/constants'
 import { ResolutionPicker } from './resolution-picker'
@@ -12,11 +12,12 @@ import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
 import { useCompactLayout } from '../lib/compact'
 import { ImageContextMenu } from './image-context-menu'
+import { LazyRow, LazyRows } from './lazy-row'
 import { Lightbox } from './lightbox'
 import { PromptEditor } from './prompt-editor'
 import { ReserveCount } from './reserve-count'
 import { Button } from './ui/button'
-import { useT } from '../lib/i18n'
+import { t, useT } from '../lib/i18n'
 import { hasOpenModal } from '../lib/modal-guard'
 
 export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
@@ -32,8 +33,6 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   const imagesTotal = useScenesStore((s) => s.imagesTotal)
   const imagesLoading = useScenesStore((s) => s.imagesLoading)
   const loadImages = useScenesStore((s) => s.loadImages)
-  const toggleFavorite = useScenesStore((s) => s.toggleFavorite)
-  const deleteImage = useScenesStore((s) => s.deleteImage)
   const generateOne = useScenesStore((s) => s.generateOne)
   const favoritesOnly = useScenesStore((s) => s.favoritesOnly)
   const setFavoritesOnly = useScenesStore((s) => s.setFavoritesOnly)
@@ -73,16 +72,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   }, [lightboxPath, lightboxIdx, imagesLoading])
   useEffect(() => setLightboxPath(null), [scene.id])
 
-  const confirmDeleteImage = async (id: number): Promise<void> => {
-    if (
-      await askConfirm(t('ui.deleteImages'), {
-        confirmLabel: t('ui.delete'),
-        danger: true
-      })
-    ) {
-      await deleteImage(id)
-    }
-  }
+  const aspectRatio = `${scene.width} / ${scene.height}`
 
   // F1 튐 방지: 스트리밍 마지막 프레임을 붙들었다가 완성본이 로드되면 교체.
   // 스트리밍 시작 시점의 최상단 이미지 id를 기록 → 그와 다른 새 이미지가 로드되면 프레임 해제.
@@ -363,7 +353,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
               : t('ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft')}
           </p>
         ) : (
-          <div
+          <LazyRows
             className="grid gap-2"
             style={{ gridTemplateColumns: `repeat(${compact ? 2 : cols}, minmax(0, 1fr))` }}
           >
@@ -393,60 +383,22 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
             )}
             {/* 프레임을 붙들고 있는 동안엔 완성본(최상단)을 중복 표시하지 않는다 */}
             {(newTop ? images.slice(1) : images).map((img) => (
-              <ImageContextMenu
-                key={img.id}
-                filePath={img.filePath}
-                onDelete={() => void confirmDeleteImage(img.id)}
-              >
-                <div
-                  className="group relative overflow-hidden rounded-md bg-surface-2"
-                  style={{ aspectRatio: `${scene.width} / ${scene.height}` }}
-                >
-                  <img
-                    // The grid shows the stored 640px webp thumbnail (as history, scene cards and the
-                    // library do), not the full-size original — the lightbox still opens the original
-                    src={img.thumbnailUrl || imageUrl(img.filePath)}
-                    {...thumbnailFallback(img.filePath)}
-                    className="h-full w-full cursor-pointer object-cover"
-                    loading="lazy"
-                    // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일)
-                    draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData('nais/file-path', img.filePath)
-                      e.dataTransfer.effectAllowed = 'copy'
-                    }}
-                    onClick={() => setLightboxPath(img.filePath)}
-                    alt=""
+              // Cards far from the viewport stay empty boxes, and a card re-renders only when its
+              // own row changes — a new page, a reload or a favorite toggle no longer re-renders
+              // every card already loaded (thousands in a big scene)
+              <LazyRow key={img.id} placeholder={{ aspectRatio }}>
+                {() => (
+                  <SceneImageCard
+                    img={img}
+                    aspectRatio={aspectRatio}
+                    onOpen={setLightboxPath}
+                    onToggleFavorite={toggleFavoriteImage}
+                    onDelete={confirmDeleteImage}
                   />
-                  <button
-                    type="button"
-                    aria-label={t('ui.favorites')}
-                    aria-pressed={img.favorite}
-                    className={cn(
-                      'absolute left-1 top-1 grid size-6 place-items-center rounded-full outline-none backdrop-blur transition focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60',
-                      img.favorite
-                        ? 'bg-favorite/90 text-black'
-                        : 'bg-black/40 text-white opacity-0 group-hover:opacity-100 max-md:opacity-100'
-                    )}
-                    onClick={() => void toggleFavorite(img.id)}
-                    title={t('ui.favorites')}
-                  >
-                    <Star size={13} fill={img.favorite ? 'currentColor' : 'none'} />
-                  </button>
-                  <button
-                    // 폰 폭에서는 숨긴다 — 보이지 않는 채 눌려 바로 지워지지 않게. 길게 누르기 메뉴에서 지운다
-                    type="button"
-                    aria-label={t('ui.delete')}
-                    className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 outline-none backdrop-blur transition hover:bg-danger hover:text-on-danger focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60 group-hover:opacity-100 max-md:hidden"
-                    onClick={() => void confirmDeleteImage(img.id)}
-                    title={t('ui.delete')}
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              </ImageContextMenu>
+                )}
+              </LazyRow>
             ))}
-          </div>
+          </LazyRows>
         )}
         <div ref={sentinelRef} className="h-4" />
         {imagesLoading && (
@@ -465,6 +417,87 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
     </div>
   )
 }
+
+/** Card handlers live at module level so the memoized cards get stable props */
+function toggleFavoriteImage(id: number): void {
+  void useScenesStore.getState().toggleFavorite(id)
+}
+function confirmDeleteImage(id: number): void {
+  void (async () => {
+    const ok = await askConfirm(t('ui.deleteImages'), {
+      confirmLabel: t('ui.delete'),
+      danger: true
+    })
+    if (ok) await useScenesStore.getState().deleteImage(id)
+  })()
+}
+
+/** One image of the scene grid. Memoized: it re-renders only when its own row changes */
+const SceneImageCard = memo(function SceneImageCard({
+  img,
+  aspectRatio,
+  onOpen,
+  onToggleFavorite,
+  onDelete
+}: {
+  img: SceneImage
+  aspectRatio: string
+  onOpen: (filePath: string) => void
+  onToggleFavorite: (id: number) => void
+  onDelete: (id: number) => void
+}): React.JSX.Element {
+  const t = useT()
+  return (
+    <ImageContextMenu filePath={img.filePath} onDelete={() => onDelete(img.id)}>
+      <div
+        className="group relative overflow-hidden rounded-md bg-surface-2"
+        style={{ aspectRatio }}
+      >
+        <img
+          // The grid shows the stored 640px webp thumbnail (as history, scene cards and the
+          // library do), not the full-size original — the lightbox still opens the original
+          src={img.thumbnailUrl || imageUrl(img.filePath)}
+          {...thumbnailFallback(img.filePath)}
+          className="h-full w-full cursor-pointer object-cover"
+          loading="lazy"
+          // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일)
+          draggable
+          onDragStart={(e) => {
+            e.dataTransfer.setData('nais/file-path', img.filePath)
+            e.dataTransfer.effectAllowed = 'copy'
+          }}
+          onClick={() => onOpen(img.filePath)}
+          alt=""
+        />
+        <button
+          type="button"
+          aria-label={t('ui.favorites')}
+          aria-pressed={img.favorite}
+          className={cn(
+            'absolute left-1 top-1 grid size-6 place-items-center rounded-full outline-none backdrop-blur transition focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60',
+            img.favorite
+              ? 'bg-favorite/90 text-black'
+              : 'bg-black/40 text-white opacity-0 group-hover:opacity-100 max-md:opacity-100'
+          )}
+          onClick={() => onToggleFavorite(img.id)}
+          title={t('ui.favorites')}
+        >
+          <Star size={13} fill={img.favorite ? 'currentColor' : 'none'} />
+        </button>
+        <button
+          // 폰 폭에서는 숨긴다 — 보이지 않는 채 눌려 바로 지워지지 않게. 길게 누르기 메뉴에서 지운다
+          type="button"
+          aria-label={t('ui.delete')}
+          className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 outline-none backdrop-blur transition hover:bg-danger hover:text-on-danger focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60 group-hover:opacity-100 max-md:hidden"
+          onClick={() => onDelete(img.id)}
+          title={t('ui.delete')}
+        >
+          <Trash2 size={13} />
+        </button>
+      </div>
+    </ImageContextMenu>
+  )
+})
 
 /**
  * Streaming tile image. Subscribes to the preview frame on its own so each step re-renders
