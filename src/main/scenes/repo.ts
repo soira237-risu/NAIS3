@@ -14,6 +14,7 @@ import type {
   SceneReservation
 } from '../../shared/types'
 import { getDb } from '../db'
+import { maxSortOrder } from '../db/sql'
 import {
   dropMemoryImage,
   isMemoryPath,
@@ -127,11 +128,9 @@ export function setPresetCharacters(id: number, characterIds: number[] | null): 
 
 export function createPreset(name: string): number {
   const db = getDb()
-  const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM scene_presets').get() as {
-    m: number
-  }
+  const max = maxSortOrder(db, 'scene_presets')
   return Number(
-    db.prepare('INSERT INTO scene_presets (name, sort_order) VALUES (?, ?)').run(name, max.m + 1)
+    db.prepare('INSERT INTO scene_presets (name, sort_order) VALUES (?, ?)').run(name, max + 1)
       .lastInsertRowid
   )
 }
@@ -218,9 +217,7 @@ export function getScene(id: number): Scene | null {
 
 export function createScene(presetId: number, name: string): number {
   const db = getDb()
-  const max = db
-    .prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM gen_scenes WHERE preset_id = ?')
-    .get(presetId) as { m: number }
+  const max = maxSortOrder(db, 'gen_scenes', 'preset_id = ?', presetId)
   // 프리셋 기본 해상도 적용 (미설정 시 832×1216)
   const preset = db
     .prepare('SELECT default_width AS w, default_height AS h FROM scene_presets WHERE id = ?')
@@ -230,7 +227,7 @@ export function createScene(presetId: number, name: string): number {
       .prepare(
         'INSERT INTO gen_scenes (preset_id, name, width, height, sort_order) VALUES (?, ?, ?, ?, ?)'
       )
-      .run(presetId, name, preset?.w ?? 832, preset?.h ?? 1216, max.m + 1).lastInsertRowid
+      .run(presetId, name, preset?.w ?? 832, preset?.h ?? 1216, max + 1).lastInsertRowid
   )
 }
 
@@ -238,9 +235,7 @@ export function duplicateScene(id: number): number {
   const db = getDb()
   const s = db.prepare('SELECT * FROM gen_scenes WHERE id = ?').get(id) as Row | undefined
   if (!s) return 0
-  const max = db
-    .prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM gen_scenes WHERE preset_id = ?')
-    .get(s.preset_id) as { m: number }
+  const max = maxSortOrder(db, 'gen_scenes', 'preset_id = ?', s.preset_id)
   return Number(
     db
       .prepare(
@@ -254,7 +249,7 @@ export function duplicateScene(id: number): number {
         s.negative_prompt,
         s.width,
         s.height,
-        max.m + 1
+        max + 1
       ).lastInsertRowid
   )
 }
@@ -627,10 +622,7 @@ export async function importScenesJson(
   const scenes = parseSceneImport(readFileSync(result.filePaths[0], 'utf-8'))
   if (!scenes) return { count: 0, unrecognized: true }
   const db = getDb()
-  const max = db
-    .prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM gen_scenes WHERE preset_id = ?')
-    .get(presetId) as { m: number }
-  let order = max.m
+  let order = maxSortOrder(db, 'gen_scenes', 'preset_id = ?', presetId)
   const stmt = db.prepare(
     'INSERT INTO gen_scenes (preset_id, name, prompt, negative_prompt, width, height, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)'
   )

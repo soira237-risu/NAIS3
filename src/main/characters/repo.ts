@@ -9,6 +9,7 @@ import type {
   ListFolder
 } from '../../shared/types'
 import { getDb } from '../db'
+import { maxSortOrder } from '../db/sql'
 import { t } from '../i18n'
 
 interface CharRow {
@@ -59,15 +60,11 @@ export function listCharacters(): { folders: ListFolder[]; items: CharacterCard[
 
 export function createCharacter(name: string, folderId: number | null): number {
   const db = getDb()
-  const max = db
-    .prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM character_prompts')
-    .get() as {
-    m: number
-  }
+  const max = maxSortOrder(db, 'character_prompts')
   return Number(
     db
       .prepare('INSERT INTO character_prompts (name, folder_id, sort_order) VALUES (?, ?, ?)')
-      .run(name, folderId, max.m + 1).lastInsertRowid
+      .run(name, folderId, max + 1).lastInsertRowid
   )
 }
 
@@ -108,11 +105,7 @@ export function deleteCharacter(id: number): void {
 /** 카드 복제 — 썸네일 포함, enabled는 꺼서 (실수로 6명 초과 방지) */
 export function duplicateCharacter(id: number): number {
   const db = getDb()
-  const max = (
-    db.prepare('SELECT COALESCE(MAX(sort_order),0) AS m FROM character_prompts').get() as {
-      m: number
-    }
-  ).m
+  const max = maxSortOrder(db, 'character_prompts')
   const info = db
     .prepare(
       `INSERT INTO character_prompts

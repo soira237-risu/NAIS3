@@ -1,4 +1,5 @@
 import { getDb } from '../db'
+import { maxSortOrder } from '../db/sql'
 import { getSetting, setSetting } from '../db/settings'
 import { t } from '../i18n'
 import { createPromptPreset } from '../prompts/repo'
@@ -80,9 +81,7 @@ export function importNais2(data: Obj, options: ImportOptions = {}): Nais2Import
     const existing = db.prepare(`SELECT id FROM ${table} WHERE name = ?`).get(name) as
       { id: number } | undefined
     if (existing) return existing.id
-    const max = (
-      db.prepare(`SELECT COALESCE(MAX(sort_order),0) AS m FROM ${table}`).get() as { m: number }
-    ).m
+    const max = maxSortOrder(db, table)
     return Number(
       db.prepare(`INSERT INTO ${table} (name, sort_order) VALUES (?, ?)`).run(name, max + 1)
         .lastInsertRowid
@@ -206,11 +205,7 @@ export function importNais2(data: Obj, options: ImportOptions = {}): Nais2Import
           height: Number(s.height) || 1216
         }))
         if (!scenes.length) continue
-        const maxOrder = (
-          db.prepare('SELECT COALESCE(MAX(sort_order),0) AS m FROM scene_presets').get() as {
-            m: number
-          }
-        ).m
+        const maxOrder = maxSortOrder(db, 'scene_presets')
         const presetId = Number(
           db
             .prepare('INSERT INTO scene_presets (name, sort_order) VALUES (?, ?)')

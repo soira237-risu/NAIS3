@@ -21,6 +21,7 @@ import type {
 } from '../../shared/types'
 import { putVibeEncoding, vibeEncodingEntries, vibeEncodingModels } from './vibe-encoding-cache'
 import { getDb } from '../db'
+import { maxSortOrder } from '../db/sql'
 import { getMemoryImage, isMemoryPath, isUnderImagesRoot } from '../images/storage'
 import { t } from '../i18n'
 
@@ -163,10 +164,7 @@ async function insertRefImages(
 ): Promise<number> {
   const db = getDb()
   const table = TABLES[kind].items
-  const max = db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS m FROM ${table}`).get() as {
-    m: number
-  }
-  let order = max.m
+  let order = maxSortOrder(db, table)
   let count = 0
 
   for (const { name, load } of sources) {
@@ -339,11 +337,7 @@ export function importMetadataVibes(
             folder_id, sort_order)
          VALUES (?, ?, ?, 1, ?, ?, ?, ?, NULL, ?)`
       )
-      let order = (
-        db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM vibe_images').get() as {
-          m: number
-        }
-      ).m
+      let order = maxSortOrder(db, 'vibe_images')
       usable.forEach((vibe, index) => {
         const match = known.get(vibe.encoded)?.find((c) => !ids.includes(c.id))
         if (match) {
@@ -429,10 +423,7 @@ export function duplicateRefImage(kind: Kind, id: number): number {
     copyFileSync(src, dest)
     row.file_path = dest
   }
-  const max = db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS m FROM ${table}`).get() as {
-    m: number
-  }
-  row.sort_order = max.m + 1
+  row.sort_order = maxSortOrder(db, table) + 1
   const cols = Object.keys(row).filter((k) => k !== 'id' && k !== 'created_at')
   const info = db
     .prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)

@@ -5,6 +5,7 @@ import { basename } from 'path'
 import JSZip from 'jszip'
 import type { CharacterOrderEntry, Fragment, ListFolder } from '../../shared/types'
 import { getDb } from '../db'
+import { maxSortOrder } from '../db/sql'
 import { t } from '../i18n'
 import type { FragmentSource } from './processor'
 import { normalizeFragmentPath } from '../../shared/fragment-path'
@@ -40,13 +41,11 @@ export function listFragments(): { folders: ListFolder[]; items: Fragment[] } {
 
 export function createFragment(name: string, folderId: number | null, content = ''): number {
   const db = getDb()
-  const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM fragments').get() as {
-    m: number
-  }
+  const max = maxSortOrder(db, 'fragments')
   return Number(
     db
       .prepare('INSERT INTO fragments (name, content, folder_id, sort_order) VALUES (?, ?, ?, ?)')
-      .run(uniqueName(name), content, folderId, max.m + 1).lastInsertRowid
+      .run(uniqueName(name), content, folderId, max + 1).lastInsertRowid
   )
 }
 
