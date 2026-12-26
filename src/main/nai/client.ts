@@ -1,7 +1,8 @@
 import JSZip from 'jszip'
-import type { GenerationRequest, OpusUsageStatus, SubscriptionInfo } from '../../shared/types'
+import type { GenerationRequest, SubscriptionInfo } from '../../shared/types'
 import { parseSubscriptionResponse, type NaiSubscriptionResponse } from '../../shared/subscription'
 import { t } from '../i18n'
+import type { NaiAccountBalance } from './account-router'
 import { ENDPOINTS, naiHeaders } from './endpoints'
 import { buildGenerateImagePayload, type BuildOptions } from './payload'
 import {
@@ -52,14 +53,7 @@ export async function verifyToken(
 export async function fetchAnlasBalance(
   token: string,
   signal?: AbortSignal
-): Promise<{
-  anlas: number | null
-  tier: SubscriptionInfo['tier'] | null
-  usage?: OpusUsageStatus
-  expired?: boolean
-  /** Why the lookup failed. The guard needs it: "not known right now" is not "not subscribed" */
-  failure?: Error
-}> {
+): Promise<NaiAccountBalance> {
   try {
     const data = await naiRequest(
       ENDPOINTS.subscription,
