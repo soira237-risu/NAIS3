@@ -9,7 +9,8 @@ import {
   NaiDeliveryError,
   NaiHttpError,
   naiRequest,
-  parseRetryAfterMs
+  parseRetryAfterMs,
+  throwNaiHttpError
 } from './request'
 import { readImageStream } from './stream'
 
@@ -123,11 +124,8 @@ export async function generateImageStream(
     { timeoutMs: NAI_TIMEOUT_MS.streamStart, signal },
     async (res, extend) => {
       if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        throw new NaiHttpError(
-          t('ui.generationFailedValueValue', res.status, text.slice(0, 300)),
-          res.status,
-          parseRetryAfterMs(res)
+        await throwNaiHttpError(res, (status, body) =>
+          t('ui.generationFailedValueValue', status, body)
         )
       }
       if (!res.body) throw new NaiDeliveryError(t('ui.noStreamingResponse'), 'unknown')
@@ -172,11 +170,8 @@ export async function augmentImage(
     { timeoutMs: NAI_TIMEOUT_MS.image },
     async (res) => {
       if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        throw new NaiHttpError(
-          t('ui.directorToolsFailedValueValue', res.status, text.slice(0, 300)),
-          res.status,
-          parseRetryAfterMs(res)
+        await throwNaiHttpError(res, (status, body) =>
+          t('ui.directorToolsFailedValueValue', status, body)
         )
       }
       return JSZip.loadAsync(await res.arrayBuffer())
@@ -199,11 +194,8 @@ export async function upscaleImage(token: string, imageBase64: string): Promise<
     { timeoutMs: NAI_TIMEOUT_MS.image },
     async (res) => {
       if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        throw new NaiHttpError(
-          t('ui.upscaleFailedValueValue', res.status, text.slice(0, 300)),
-          res.status,
-          parseRetryAfterMs(res)
+        await throwNaiHttpError(res, (status, body) =>
+          t('ui.upscaleFailedValueValue', status, body)
         )
       }
       return JSZip.loadAsync(await res.arrayBuffer())
@@ -233,11 +225,8 @@ export async function generateImageZip(
     { timeoutMs: NAI_TIMEOUT_MS.image, signal },
     async (res) => {
       if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        throw new NaiHttpError(
-          t('ui.generationFailedValueValue', res.status, text.slice(0, 300)),
-          res.status,
-          parseRetryAfterMs(res)
+        await throwNaiHttpError(res, (status, body) =>
+          t('ui.generationFailedValueValue', status, body)
         )
       }
       return JSZip.loadAsync(await res.arrayBuffer())

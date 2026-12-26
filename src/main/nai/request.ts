@@ -50,6 +50,23 @@ export function parseRetryAfterMs(res: Response): number | undefined {
   return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now())
 }
 
+/**
+ * Throws the NaiHttpError for a non-OK response. `message` gets the status and the start of the
+ * response body (up to `bodyLimit` characters; an unreadable body counts as empty)
+ */
+export async function throwNaiHttpError(
+  res: Response,
+  message: (status: number, body: string) => string,
+  bodyLimit = 300
+): Promise<never> {
+  const text = await res.text().catch(() => '')
+  throw new NaiHttpError(
+    message(res.status, text.slice(0, bodyLimit)),
+    res.status,
+    parseRetryAfterMs(res)
+  )
+}
+
 /** The request failed without a usable answer (no connection, cut off, too slow, broken stream) */
 export class NaiDeliveryError extends Error {
   constructor(
