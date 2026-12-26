@@ -237,4 +237,18 @@ describe('v21 history list index', () => {
       }))
     )
   })
+
+  it('still lists the history when the index is missing', () => {
+    closeDb()
+    const file = new Database(join(root, 'nais3.db'))
+    file.exec('DROP INDEX idx_images_history')
+    file
+      .prepare('INSERT INTO images (file_path, kind, payload_json) VALUES (?, ?, ?)')
+      .run('/out/a.png', 't2i', '{}')
+    file.close()
+    initDb()
+    const { items, total } = listImages(10, 0)
+    expect(total).toBe(1)
+    expect(items.map((item) => item.filePath)).toEqual(['/out/a.png'])
+  })
 })
