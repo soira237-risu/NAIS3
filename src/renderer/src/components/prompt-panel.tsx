@@ -140,6 +140,7 @@ export function PromptPanel(): React.JSX.Element {
     const v = Number(localStorage.getItem('prompt_pos_ratio'))
     return v >= 0.15 && v <= 0.85 ? v : 0.62
   })
+  const posRatioRef = useRef(posRatio)
   const bothOpen = !posCollapsed && !negCollapsed
   const resizeCleanupRef = useRef<(() => void) | null>(null)
   useEffect(() => () => resizeCleanupRef.current?.(), [])
@@ -152,6 +153,7 @@ export function PromptPanel(): React.JSX.Element {
       const rect = area.getBoundingClientRect()
       if (rect.height <= 0) return
       const r = Math.min(0.85, Math.max(0.15, (ev.clientY - rect.top) / rect.height))
+      posRatioRef.current = r
       setPosRatio(r)
     }
     const cleanup = (): void => {
@@ -168,10 +170,6 @@ export function PromptPanel(): React.JSX.Element {
     window.addEventListener('mouseup', onUp)
   }
   const [batchDraft, setBatchDraft] = useState<string | null>(null)
-  const posRatioRef = useRef(posRatio)
-  useEffect(() => {
-    posRatioRef.current = posRatio
-  }, [posRatio])
 
   const subscriptionTier = useGenerationStore((s) => s.subscriptionTier)
   const generating = queueCount > 0
@@ -775,9 +773,6 @@ function SplitPromptFields({
   const [collapsed, setCollapsed] = useState(loadSplitCollapsed)
   const [sizes, setSizes] = useState(loadSplitSizes)
   const sizesRef = useRef(sizes)
-  useEffect(() => {
-    sizesRef.current = sizes
-  }, [sizes])
 
   const openKeys = SPLIT_PARTS.filter((part) => !collapsed[part.key]).map((part) => part.key)
 

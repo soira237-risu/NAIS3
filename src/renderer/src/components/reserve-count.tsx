@@ -11,15 +11,12 @@ export function ReserveCount({
   className,
   style,
   title,
-  inputClassName,
   onCommit
 }: {
   value: number
   className?: string
   style?: React.CSSProperties
   title?: string
-  /** 입력 상태에서만 쓰는 추가 클래스 (카드처럼 어두운 배경 위에선 글자색이 달라야 함) */
-  inputClassName?: string
   onCommit: (count: number) => void
 }): React.JSX.Element {
   const t = useT()
@@ -41,10 +38,7 @@ export function ReserveCount({
     return (
       <input
         ref={inputRef}
-        className={cn(
-          'w-10 rounded-full bg-paper px-1 text-center font-mono text-[12px] text-ink outline-none ring-1 ring-accent',
-          inputClassName
-        )}
+        className="w-10 rounded-full bg-paper px-1 text-center font-mono text-[12px] text-ink outline-none ring-1 ring-accent"
         value={draft}
         inputMode="numeric"
         onChange={(e) => setDraft(e.target.value.replace(/[^\d]/g, ''))}

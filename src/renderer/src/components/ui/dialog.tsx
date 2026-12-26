@@ -7,8 +7,6 @@ import { cn } from '../../lib/utils'
 import { hasActiveSelectPopup } from './select'
 
 export const Dialog = DialogPrimitive.Root
-export const DialogTrigger = DialogPrimitive.Trigger
-export const DialogClose = DialogPrimitive.Close
 
 function hasOpenInteractivePopper(): boolean {
   for (const el of document.querySelectorAll('[data-radix-popper-content-wrapper]')) {
@@ -42,7 +40,7 @@ function isNestedPopupInteraction(target: HTMLElement | null): boolean {
  * fixed가 화면 기준이 된다(translate도 fixed 자식의 기준 상자를 만든다). 위쪽은 닫기 버튼 줄만큼 비운다.
  * compact일 때만 붙으므로 넓은 화면의 배치는 그대로다
  */
-export const COMPACT_SHEET_CLASS =
+const COMPACT_SHEET_CLASS =
   'max-md:left-0 max-md:top-0 max-md:translate-none max-md:h-dvh max-md:max-h-none max-md:w-full max-md:max-w-none max-md:rounded-none max-md:border-0 max-md:overflow-y-auto max-md:overscroll-contain max-md:pt-[calc(env(safe-area-inset-top)+3.25rem)] max-md:pb-[env(safe-area-inset-bottom)]'
 
 /** 시트의 닫기 버튼 — 내용이 스크롤돼도 오른쪽 위에 남고, 손가락 크기(40px)다 */

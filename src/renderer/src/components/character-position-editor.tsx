@@ -36,7 +36,7 @@ interface CharacterPositionCanvasProps {
 }
 
 /** 마커에 커서를 올려 바로 끌어 옮기는 출력 비율 캔버스 — 사이드바/확대 창 공용 */
-export function CharacterPositionCanvas({
+function CharacterPositionCanvas({
   characters,
   width,
   height,
