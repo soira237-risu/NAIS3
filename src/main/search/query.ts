@@ -10,6 +10,7 @@ import {
   type SearchTerm
 } from '../../shared/search-query'
 import type { SearchFacetCount, SearchFacets } from '../../shared/types'
+import { ensureFacetIndex } from './schema'
 
 /**
  * 검색 필터 → SQL. 조건은 모두 *_search_meta(m)와 FTS5에만 건다 — payload_json을 LIKE로 훑지
@@ -185,16 +186,16 @@ function facetsFor(db: Database.Database, scope: SearchScope): SearchFacets {
   }
 
   // 작가 수는 행마다 다르다 — artist_text를 나눠 센다. 같은 프롬프트로 여러 장을 뽑아 같은 조합이
-  // 여러 행에 되풀이되므로, 문자열마다 행 수를 먼저 세고 서로 다른 조합만 나눈다.
-  // all()은 iterate()보다 행마다 드는 비용이 작다 (20만 행에 짧은 문자열 몇 MB).
-  const rowsByText = new Map<string, number>()
-  const artistTexts = db
-    .prepare(`SELECT artist_text FROM ${scope.meta} WHERE artist_text != ''`)
-    .pluck()
-    .all() as string[]
-  for (const text of artistTexts) rowsByText.set(text, (rowsByText.get(text) ?? 0) + 1)
+  // 여러 행에 되풀이되므로, 조합마다 행 수를 SQL로 먼저 세고 서로 다른 조합만 나눈다. 히스토리는
+  // artist_text 인덱스(idx_image_search_meta_artist, 처음 집계할 때 만든다)를 순서대로 읽어 정렬도 테이블 읽기도 없다.
+  const combinations = db
+    .prepare(
+      `SELECT artist_text AS text, COUNT(*) AS rows FROM ${scope.meta}
+       WHERE artist_text != '' GROUP BY artist_text`
+    )
+    .all() as { text: string; rows: number }[]
   const artistCounts = new Map<string, number>()
-  for (const [text, rows] of rowsByText) {
+  for (const { text, rows } of combinations) {
     for (const name of new Set(text.split(' '))) {
       if (name) artistCounts.set(name, (artistCounts.get(name) ?? 0) + rows)
     }
@@ -262,7 +263,21 @@ function facetsCacheFor(db: Database.Database): FacetsCache | null {
   return cache
 }
 
+const facetIndexChecked = new WeakSet<Database.Database>()
+
+/** 연결마다 한 번 작가 인덱스를 확인한다. 못 만들면(잠김 등) 인덱스 없이 센다 */
+function ensureFacetIndexOnce(db: Database.Database): void {
+  if (facetIndexChecked.has(db)) return
+  facetIndexChecked.add(db)
+  try {
+    ensureFacetIndex(db)
+  } catch (error) {
+    console.warn('Could not create the search facet index:', error)
+  }
+}
+
 export function searchFacets(db: Database.Database, scope: FacetScope): SearchFacets {
+  if (scope === 'history') ensureFacetIndexOnce(db)
   const searchScope = scope === 'history' ? HISTORY_SCOPE : LIBRARY_SCOPE
   const cache = facetsCacheFor(db)
   if (!cache) return facetsFor(db, searchScope)

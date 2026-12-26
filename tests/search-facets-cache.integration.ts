@@ -250,3 +250,48 @@ describe('search facets artist counts', () => {
     }
   })
 })
+
+describe('search facets artist index', () => {
+  const hasIndex = (connection: Database.Database): boolean =>
+    connection
+      .prepare("SELECT 1 FROM sqlite_master WHERE name = 'idx_image_search_meta_artist'")
+      .get() !== undefined
+
+  it('is created on the first history facets, not when the search index opens', () => {
+    expect(hasIndex(db)).toBe(false)
+    searchFacets(db, 'library')
+    expect(hasIndex(db)).toBe(false)
+    searchFacets(db, 'history')
+    expect(hasIndex(db)).toBe(true)
+  })
+
+  it('lets the artists be read from the index, without a sort', () => {
+    searchFacets(db, 'history')
+    const plan = db
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT artist_text AS text, COUNT(*) AS rows FROM image_search_meta
+         WHERE artist_text != '' GROUP BY artist_text`
+      )
+      .all()
+      .map((row) => (row as { detail: string }).detail)
+    expect(plan).toEqual([
+      'SCAN image_search_meta USING COVERING INDEX idx_image_search_meta_artist'
+    ])
+  })
+
+  it('counts the same when the index cannot be created', () => {
+    addImage('wlop')
+    addImage('mika_pikazo')
+    const readonly = new Database(path, { readonly: true })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const facets = searchFacets(readonly, 'history')
+      expect(hasIndex(readonly)).toBe(false)
+      expect(warn).toHaveBeenCalled()
+      expect(facets).toEqual(searchFacets(db, 'history'))
+    } finally {
+      warn.mockRestore()
+      readonly.close()
+    }
+  })
+})

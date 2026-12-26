@@ -140,6 +140,17 @@ export function ensureSearchSchema(db: Database.Database): void {
   })()
 }
 
+/**
+ * 필터 팝오버의 작가 집계가 (긴 prompt_text 뒤에 있는) artist_text만 읽게 하는 인덱스 — 테이블 전체(20만
+ * 장에 ~100 MB) 대신 ~7 MB를 순서대로 읽는다. 기존 DB는 처음 만들 때 meta를 한 번 훑으므로(20만 장 0.2초,
+ * 디스크 캐시가 비었으면 ~1.2초) 시작 때가 아니라 처음 집계할 때 만든다. 없어도 집계는 맞다 (느릴 뿐).
+ */
+export function ensureFacetIndex(db: Database.Database): void {
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_image_search_meta_artist ON image_search_meta(artist_text)'
+  )
+}
+
 /** 색인을 비운다 — 다음 백필이 처음부터 다시 만든다 (테스트·복구용) */
 export function resetSearchIndex(db: Database.Database): void {
   db.transaction(() => {
