@@ -16,7 +16,8 @@ import {
   Plus,
   RotateCcw,
   Trash2,
-  Upload
+  Upload,
+  type LucideIcon
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -766,6 +767,13 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
     }
   }
 
+  const busyIcon = (kind: NonNullable<typeof busy>, Icon: LucideIcon): React.JSX.Element =>
+    busy === kind ? (
+      <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+    ) : (
+      <Icon size={14} />
+    )
+
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <Button
@@ -774,12 +782,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
         disabled={busy !== null}
         onClick={() => void exportArchive()}
       >
-        {busy === 'archive' ? (
-          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-        ) : (
-          <Upload size={14} />
-        )}{' '}
-        {browser ? t('ui.export') : t('ui.exportNaisArchive')}
+        {busyIcon('archive', Upload)} {browser ? t('ui.export') : t('ui.exportNaisArchive')}
       </Button>
       {!browser && (
         <Button
@@ -788,12 +791,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
           disabled={busy !== null}
           onClick={() => void exportLegacy()}
         >
-          {busy === 'legacy' ? (
-            <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-          ) : (
-            <Upload size={14} />
-          )}{' '}
-          {t('ui.legacyJson')}
+          {busyIcon('legacy', Upload)} {t('ui.legacyJson')}
         </Button>
       )}
       <Button
@@ -802,12 +800,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
         disabled={busy !== null}
         onClick={() => void runImport()}
       >
-        {busy === 'import' ? (
-          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-        ) : (
-          <Download size={14} />
-        )}{' '}
-        {t('ui.import')}
+        {busyIcon('import', Download)} {t('ui.import')}
       </Button>
     </div>
   )
