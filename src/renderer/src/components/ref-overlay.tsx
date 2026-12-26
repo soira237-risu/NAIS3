@@ -10,7 +10,6 @@ import {
   X
 } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { modelCapabilities } from '@shared/nai-models'
 import {
   baseReferenceType,
@@ -27,6 +26,7 @@ import type { CharRefItem, CharRefType, VibeItem } from '@shared/types'
 import { useGenerationStore } from '../stores/generation-store'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
+import { useThumbHoverPreview } from '../lib/thumb-hover-preview'
 import { applyClickSelection, useSelectAllShortcut } from '../lib/edit-selection'
 import { buildDisplayRows } from '../lib/folder-list'
 import { isLeavingDropZone, useDragEndCleanup } from '../lib/drop-zone'
@@ -43,6 +43,7 @@ import { Input } from './ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 import { Slider } from './ui/slider'
 import { Switch } from './ui/switch'
+import { ThumbHoverPreview } from './thumb-hover-preview'
 
 /**
  * 바이브/캐릭레퍼 라이브러리 — 캐릭터 프롬프트와 동일한 얇은 카드 + 펼치기 방식.
@@ -69,7 +70,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
 
   const [search, setSearch] = useState('')
   const [expandedId, setExpandedId] = useState<number | null>(null)
-  const [preview, setPreview] = useState<{ src: string; top: number; left: number } | null>(null)
+  const { preview, setPreview, showPreview } = useThumbHoverPreview('[data-ref-card]')
   // 크게 보기 — 썸네일·펼친 이미지를 누르면 연다 (폰에는 호버 미리보기가 없다)
   const [viewing, setViewing] = useState<{ id: number; opener: HTMLElement } | null>(null)
   const viewingItem = viewing === null ? undefined : items.find((i) => i.id === viewing.id)
@@ -144,25 +145,6 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
     // 보이는 순서대로 복제
     for (const id of visibleIds.filter((id) => selected.has(id))) await duplicate(id)
     setSelected(new Set())
-  }
-
-  const showPreview = (e: React.PointerEvent, thumb: string): void => {
-    // 터치의 탭도 pointerenter를 내지만 떠날 때가 없어 미리보기가 남는다 — 마우스에서만
-    if (e.pointerType !== 'mouse') return
-    const card = (e.currentTarget as HTMLElement).closest('[data-ref-card]')
-    if (!card) return
-    const rect = card.getBoundingClientRect()
-    const size = 176
-    const top = Math.max(
-      8,
-      Math.min(rect.top + rect.height / 2 - size / 2, window.innerHeight - size - 8)
-    )
-    const rightSpace = window.innerWidth - (rect.right + 10)
-    const left =
-      rightSpace >= size + 8
-        ? rect.right + 10
-        : Math.max(8, Math.min(rect.left - size - 10, window.innerWidth - size - 8))
-    setPreview({ src: thumb, top, left })
   }
 
   const renderHeader = (row: { id: number }): React.ReactNode => {
@@ -529,16 +511,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
         />
       )}
 
-      {preview &&
-        createPortal(
-          <img
-            src={`data:image/webp;base64,${preview.src}`}
-            className="pointer-events-none fixed z-50 size-44 rounded-lg border border-line object-cover shadow-2xl"
-            style={{ top: preview.top, left: preview.left }}
-            alt=""
-          />,
-          document.body
-        )}
+      <ThumbHoverPreview preview={preview} />
     </div>
   )
 }

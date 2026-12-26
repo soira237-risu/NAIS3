@@ -15,7 +15,6 @@ import {
   X
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import type { CharacterCard } from '@shared/types'
 import {
   canEnableAnotherCharacter,
@@ -26,6 +25,7 @@ import {
 } from '@shared/nai-models'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
+import { useThumbHoverPreview } from '../lib/thumb-hover-preview'
 import { applyClickSelection, useSelectAllShortcut } from '../lib/edit-selection'
 import { buildDisplayRows } from '../lib/folder-list'
 import {
@@ -49,6 +49,7 @@ import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
 import { Input } from './ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Switch } from './ui/switch'
+import { ThumbHoverPreview } from './thumb-hover-preview'
 
 /** V4/V4.5 웹의 5×5 수동 배치 그리드 (실캡처: 0.1~0.9). V5는 자유 배치 편집기를 쓴다. */
 const GRID = [0.1, 0.3, 0.5, 0.7, 0.9]
@@ -130,34 +131,15 @@ export function CharacterOverlay(): React.JSX.Element {
     anchorRef.current = null
   }
   /** 썸네일 호버 미리보기 — 카드 오른쪽 바깥에 고정 위치로 (카드 내용을 가리지 않게) */
-  const [hoverPreview, setHoverPreview] = useState<{
-    src: string
-    top: number
-    left: number
-  } | null>(null)
+  const {
+    preview: hoverPreview,
+    setPreview: setHoverPreview,
+    showPreview
+  } = useThumbHoverPreview('[data-char-card]')
 
   // 크게 보기 — 썸네일을 누르면 연다 (터치에는 호버 미리보기가 없다)
   const [viewing, setViewing] = useState<{ id: number; opener: HTMLElement } | null>(null)
   const viewingCard = viewing === null ? undefined : items.find((c) => c.id === viewing.id)
-
-  const showPreview = (e: React.PointerEvent, src: string): void => {
-    // 터치의 탭도 pointerenter를 내지만 떠날 때가 없어 미리보기가 화면 구석에 남는다 — 마우스에서만
-    if (e.pointerType !== 'mouse') return
-    const card = (e.currentTarget as HTMLElement).closest('[data-char-card]')
-    if (!card) return
-    const rect = card.getBoundingClientRect()
-    const size = 176
-    const top = Math.max(
-      8,
-      Math.min(rect.top + rect.height / 2 - size / 2, window.innerHeight - size - 8)
-    )
-    const rightSpace = window.innerWidth - (rect.right + 10)
-    const left =
-      rightSpace >= size + 8
-        ? rect.right + 10
-        : Math.max(8, Math.min(rect.left - size - 10, window.innerWidth - size - 8))
-    setHoverPreview({ src, top, left })
-  }
 
   const searching = search.trim().length > 0
   const rows = useMemo(() => {
@@ -734,16 +716,7 @@ export function CharacterOverlay(): React.JSX.Element {
         />
       )}
 
-      {hoverPreview &&
-        createPortal(
-          <img
-            src={`data:image/webp;base64,${hoverPreview.src}`}
-            className="pointer-events-none fixed z-50 size-44 rounded-lg border border-line object-cover shadow-2xl"
-            style={{ top: hoverPreview.top, left: hoverPreview.left }}
-            alt=""
-          />,
-          document.body
-        )}
+      <ThumbHoverPreview preview={hoverPreview} />
 
       {v5 && (
         <CharacterPositionEditor
