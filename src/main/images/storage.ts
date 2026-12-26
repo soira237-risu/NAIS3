@@ -13,6 +13,7 @@ import type {
 } from '../../shared/types'
 import { getDb } from '../db'
 import { getSetting } from '../db/settings'
+import { placeholders } from '../db/sql'
 import { indexImage, isSearchAvailable } from '../search/indexer'
 import { buildSearchWhere, HISTORY_SCOPE } from '../search/query'
 import { compileSearchFilter } from '../../shared/search-query'
@@ -191,7 +192,7 @@ export async function saveEphemeralImage(input: {
     .all(EPHEMERAL_KEEP) as { id: number; file_path: string }[]
   if (stale.length > 0) {
     for (const s of stale) memoryImages.delete(s.file_path)
-    db.prepare(`DELETE FROM images WHERE id IN (${stale.map(() => '?').join(',')})`).run(
+    db.prepare(`DELETE FROM images WHERE id IN (${placeholders(stale.length)})`).run(
       ...stale.map((s) => s.id)
     )
   }

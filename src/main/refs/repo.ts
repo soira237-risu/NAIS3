@@ -21,7 +21,7 @@ import type {
 } from '../../shared/types'
 import { putVibeEncoding, vibeEncodingEntries, vibeEncodingModels } from './vibe-encoding-cache'
 import { getDb } from '../db'
-import { maxSortOrder } from '../db/sql'
+import { maxSortOrder, placeholders } from '../db/sql'
 import { getMemoryImage, isMemoryPath, isUnderImagesRoot } from '../images/storage'
 import { t } from '../i18n'
 
@@ -564,7 +564,7 @@ export function vibeRowsByIds(ids: number[]): ReturnType<typeof enabledVibeRows>
     getDb()
       .prepare(
         `SELECT id, file_path, strength, info_extracted, encoded, encoded_ie
-         FROM vibe_images WHERE id IN (${ids.map(() => '?').join(',')})`
+         FROM vibe_images WHERE id IN (${placeholders(ids.length)})`
       )
       .all(...ids) as {
       id: number
@@ -618,7 +618,7 @@ export function charRefRowsByIds(ids: number[]): ReturnType<typeof enabledCharRe
   const rows = getDb()
     .prepare(
       `SELECT id, file_path, ref_type, strength, fidelity
-       FROM charref_images WHERE id IN (${ids.map(() => '?').join(',')})`
+       FROM charref_images WHERE id IN (${placeholders(ids.length)})`
     )
     .all(...ids) as {
     id: number

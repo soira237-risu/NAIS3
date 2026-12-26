@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3'
+import { placeholders } from '../db/sql'
 import { normalizeSearchText } from '../../shared/search-extract'
 import {
   artistNeedle,
@@ -44,8 +45,6 @@ export interface SqlWhere {
   sql: string
   params: unknown[]
 }
-
-const placeholders = (n: number): string => Array.from({ length: n }, () => '?').join(',')
 
 function termColumns(scope: SearchScope, term: SearchTerm): readonly string[] {
   if (term.field === 'artist') return ['artist_text']

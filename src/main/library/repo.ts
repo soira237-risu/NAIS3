@@ -8,6 +8,7 @@ import sharp from '../sharp'
 import { compileSearchFilter } from '../../shared/search-query'
 import type { ImageSearchFilter, LibraryImage, LibraryStack } from '../../shared/types'
 import { getDb } from '../db'
+import { placeholders } from '../db/sql'
 import { t } from '../i18n'
 import { libraryRoot, storedThumbnailUrl } from '../images/storage'
 import { indexLibraryImage, isSearchAvailable } from '../search/indexer'
@@ -173,7 +174,7 @@ async function insertImage(
 export function reorderImages(ids: number[]): void {
   if (ids.length < 2) return
   const db = getDb()
-  const q = ids.map(() => '?').join(',')
+  const q = placeholders(ids.length)
   const rows = db
     .prepare(`SELECT sort_order FROM library_images WHERE id IN (${q})`)
     .all(...ids) as { sort_order: number }[]
@@ -224,7 +225,7 @@ export async function importBase64(
 export function deleteImages(ids: number[]): void {
   if (ids.length === 0) return
   const db = getDb()
-  const q = ids.map(() => '?').join(',')
+  const q = placeholders(ids.length)
   const rows = db
     .prepare(`SELECT file_path FROM library_images WHERE id IN (${q})`)
     .all(...ids) as { file_path: string }[]
@@ -272,7 +273,7 @@ export async function exportImages(ids: number[], prefix?: string): Promise<numb
   if (result.canceled || !result.filePaths[0]) return 0
   const dir = result.filePaths[0]
 
-  const q = ids.map(() => '?').join(',')
+  const q = placeholders(ids.length)
   const rows = getDb()
     .prepare(
       `SELECT file_path FROM library_images WHERE id IN (${q}) ORDER BY sort_order DESC, id DESC`
@@ -316,7 +317,7 @@ function safeFileName(s: string | undefined): string {
 
 export function setStack(imageIds: number[], stackId: number | null): void {
   if (imageIds.length === 0) return
-  const q = imageIds.map(() => '?').join(',')
+  const q = placeholders(imageIds.length)
   getDb()
     .prepare(`UPDATE library_images SET stack_id = ? WHERE id IN (${q})`)
     .run(stackId, ...imageIds)

@@ -14,7 +14,7 @@ import type {
   SceneReservation
 } from '../../shared/types'
 import { getDb } from '../db'
-import { maxSortOrder } from '../db/sql'
+import { maxSortOrder, placeholders } from '../db/sql'
 import {
   dropMemoryImage,
   isMemoryPath,
@@ -409,10 +409,6 @@ export function adjustReserveAll(presetId: number, castId: string, delta: number
     }
   })
   tx()
-}
-
-function placeholders(n: number): string {
-  return Array(n).fill('?').join(',')
 }
 
 export function bulkMove(ids: number[], presetId: number): void {

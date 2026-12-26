@@ -1,5 +1,10 @@
 import type Database from 'better-sqlite3'
 
+/** `?,?,…` for an `IN (…)` list of n values */
+export function placeholders(n: number): string {
+  return Array(n).fill('?').join(',')
+}
+
 /** Largest sort_order in `table` (only rows matching `where`, if given), 0 when it has none */
 export function maxSortOrder(
   db: Database.Database,
