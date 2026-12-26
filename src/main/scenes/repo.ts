@@ -1,6 +1,6 @@
 import { BrowserWindow } from 'electron'
 import { showOpenDialog, showSaveDialog } from '../dialogs'
-import { readFileSync, unlinkSync, writeFileSync } from 'fs'
+import { readFileSync, writeFileSync } from 'fs'
 import { extname, isAbsolute, relative } from 'path'
 import { writeZipFile } from '../zip-writer'
 import { planSceneReservations } from '../../shared/scene-request'
@@ -22,6 +22,7 @@ import {
   libraryRoot,
   storedThumbnailUrl
 } from '../images/storage'
+import { unlinkQuietly } from '../fs-utils'
 import { t } from '../i18n'
 import { sceneEvents } from './events'
 import { parseSceneImport } from './import-formats'
@@ -467,11 +468,7 @@ export function bulkClearImages(ids: number[]): number {
     .all(...ids) as { file_path: string }[]
   db.prepare(`DELETE FROM images WHERE scene_id IN (${placeholders(ids.length)})`).run(...ids)
   for (const r of rows) {
-    try {
-      unlinkSync(r.file_path)
-    } catch {
-      // 파일이 이미 없으면 무시
-    }
+    unlinkQuietly(r.file_path)
   }
   return rows.length
 }
@@ -519,11 +516,7 @@ export function deleteNonFavorites(sceneId: number): number {
     .all(sceneId) as { id: number; file_path: string }[]
   db.prepare('DELETE FROM images WHERE scene_id = ? AND favorite = 0').run(sceneId)
   for (const r of rows) {
-    try {
-      unlinkSync(r.file_path)
-    } catch {
-      // 무시
-    }
+    unlinkQuietly(r.file_path)
   }
   return rows.length
 }
@@ -539,11 +532,7 @@ function unlinkIfInternal(filePath: string): void {
   const rel = relative(libraryRoot(), filePath)
   if (rel.startsWith('..') || isAbsolute(rel)) return // 저장 폴더 파일 → 보존
   if (isRescuedImage(filePath)) return // 저장 폴더에 못 써서 대신 둔 파일 → 보존
-  try {
-    unlinkSync(filePath)
-  } catch {
-    // 무시
-  }
+  unlinkQuietly(filePath)
 }
 
 /** 히스토리 전체 비우기 — 기록만 삭제, 파일 보존 (내부 라이브러리 파일은 정리) */
@@ -571,11 +560,7 @@ export function deleteImage(id: number, deleteFile: boolean): void {
     return
   }
   if (deleteFile) {
-    try {
-      unlinkSync(r.file_path)
-    } catch {
-      // 무시
-    }
+    unlinkQuietly(r.file_path)
   } else {
     unlinkIfInternal(r.file_path)
   }

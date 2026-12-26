@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { basename, extname, join } from 'path'
 import { BrowserWindow } from 'electron'
 import { showOpenDialog } from '../dialogs'
@@ -10,6 +10,7 @@ import type { ImageSearchFilter, LibraryImage, LibraryStack } from '../../shared
 import { getDb } from '../db'
 import { placeholders } from '../db/sql'
 import { t } from '../i18n'
+import { unlinkQuietly } from '../fs-utils'
 import { libraryRoot, storedThumbnailUrl } from '../images/storage'
 import { indexLibraryImage, isSearchAvailable } from '../search/indexer'
 import { buildSearchWhere, LIBRARY_SCOPE } from '../search/query'
@@ -230,11 +231,8 @@ export function deleteImages(ids: number[]): void {
     .prepare(`SELECT file_path FROM library_images WHERE id IN (${q})`)
     .all(...ids) as { file_path: string }[]
   for (const r of rows) {
-    try {
-      if (existsSync(r.file_path)) unlinkSync(r.file_path)
-    } catch {
-      // 파일 삭제 실패해도 행은 지운다 (다음 스캔에서 고아 파일로 남을 뿐)
-    }
+    // 파일 삭제 실패해도 행은 지운다 (다음 스캔에서 고아 파일로 남을 뿐)
+    unlinkQuietly(r.file_path)
   }
   db.prepare(`DELETE FROM library_images WHERE id IN (${q})`).run(...ids)
 }

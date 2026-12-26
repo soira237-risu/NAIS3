@@ -22,6 +22,7 @@ import type {
 import { putVibeEncoding, vibeEncodingEntries, vibeEncodingModels } from './vibe-encoding-cache'
 import { getDb } from '../db'
 import { maxSortOrder, placeholders } from '../db/sql'
+import { unlinkQuietly } from '../fs-utils'
 import { getMemoryImage, isMemoryPath, isUnderImagesRoot } from '../images/storage'
 import { t } from '../i18n'
 
@@ -463,11 +464,7 @@ export function deleteRefImage(kind: Kind, id: number): void {
     { file_path: string } | undefined
   db.prepare(`DELETE FROM ${TABLES[kind].items} WHERE id = ?`).run(id)
   if (row && row.file_path.startsWith(refsDir())) {
-    try {
-      rmSync(row.file_path)
-    } catch {
-      // 파일이 이미 없으면 무시
-    }
+    unlinkQuietly(row.file_path)
   }
 }
 
