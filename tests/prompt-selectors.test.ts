@@ -49,8 +49,7 @@ beforeEach(() => {
         thumbnail: '',
         enabled: true,
         center: { x: 0.5, y: 0.5 },
-        folderId: null,
-        sortOrder: 0
+        folderId: null
       }
     ],
     folders: [],

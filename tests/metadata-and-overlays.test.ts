@@ -101,20 +101,7 @@ describe('refs-store pending patch flush', () => {
     window.nais = { invoke, on: () => () => {} } as unknown as NaisApi
     useVibesStore.setState({
       folders: [],
-      items: [
-        {
-          id: 7,
-          folderId: null,
-          name: 'old',
-          enabled: true,
-          strength: 0.6,
-          infoExtracted: 0.7,
-          thumbnail: '',
-          encodedOnly: false,
-          encodedModels: [],
-          sortOrder: 0
-        }
-      ] as unknown as ReturnType<typeof useVibesStore.getState>['items'],
+      items: [vibe(7)],
       loaded: true
     })
 
@@ -172,8 +159,8 @@ function vibe(id: number): ReturnType<typeof useVibesStore.getState>['items'][nu
     strength: 0.6,
     infoExtracted: 0.7,
     thumbnail: '',
+    encodedReady: false,
     encodedOnly: false,
-    encodedModels: [],
-    sortOrder: 0
-  } as unknown as ReturnType<typeof useVibesStore.getState>['items'][number]
+    encodedModels: []
+  }
 }
