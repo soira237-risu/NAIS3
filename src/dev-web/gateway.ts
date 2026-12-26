@@ -213,7 +213,6 @@ async function route(
             }
           }
         : {}),
-      transparentBackground: request.transparentBackground,
       vibes: preparedVibes.options,
       characterReferences
     }

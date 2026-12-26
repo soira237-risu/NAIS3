@@ -167,7 +167,9 @@ describe('지킴이 판정', () => {
   })
 
   it('이유와 설정 위치를 담은 문구를 만든다', () => {
-    const single = formatAnlasGuardBlock(checkAnlasGuard(BLOCK_PAID, [cref], 0)!)
+    const ko = (id: Parameters<typeof translate>[1], ...args: (string | number)[]): string =>
+      translate('ko', id, args)
+    const single = formatAnlasGuardBlock(checkAnlasGuard(BLOCK_PAID, [cref], 0)!, ko)
     expect(single).toContain('캐릭터 레퍼런스')
     expect(single).toContain('5 Anlas')
     expect(single).toContain('무료가 아니면 생성하지 않기')
@@ -177,7 +179,7 @@ describe('지킴이 판정', () => {
     const batch = formatAnlasGuardBlock(checkAnlasGuard(BLOCK_PAID, [free, free, cref], 0)!, en)
     expect(batch).toContain('1 of 3 images is outside the free range: character reference')
 
-    const cap = formatAnlasGuardBlock({ kind: 'dailyCap', cost: 20, spentToday: 81, cap: 100 })
+    const cap = formatAnlasGuardBlock({ kind: 'dailyCap', cost: 20, spentToday: 81, cap: 100 }, ko)
     expect(cap).toContain('오늘 81 + 이번 20 > 상한 100')
   })
 })

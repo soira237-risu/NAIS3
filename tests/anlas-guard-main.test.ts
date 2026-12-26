@@ -137,7 +137,7 @@ describe('보내기 직전 Anlas 가드 (메인 프로세스)', () => {
   it('자동 전환이 고를 계정의 잔액으로 판정하고 활성 계정은 바꾸지 않는다', async () => {
     state.settings.set('anlas_guard_block_paid', '1')
     expect(await anlasGuardBlockForQueue([V5])).toBeNull()
-    expect(state.fetchBalance).toHaveBeenCalledWith('token-b')
+    expect(state.fetchBalance).toHaveBeenCalledWith('token-b', undefined)
     expect(state.setActive).not.toHaveBeenCalled()
 
     // 자동 전환을 끄면 게이지가 바닥난 지금 계정으로 보내므로 막는다

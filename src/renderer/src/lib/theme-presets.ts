@@ -70,8 +70,8 @@ export interface Palette {
 interface ThemePreset {
   id: string
   name: string
-  dark?: Palette
-  light?: Palette
+  dark: Palette
+  light: Palette
 }
 
 export function buildWhimsTokens(palette: Palette, mode: ThemeMode): Record<string, string> {

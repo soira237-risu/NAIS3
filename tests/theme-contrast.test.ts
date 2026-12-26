@@ -207,7 +207,7 @@ describe('main.css 기본값', () => {
     ['light', light],
     ['dark', dark]
   ] as const)('%s', (mode, defaults) => {
-    const tokens = buildWhimsTokens(nais3[mode]!, mode)
+    const tokens = buildWhimsTokens(nais3[mode], mode)
     for (const [key, value] of Object.entries(tokens)) {
       expect(defaults[key], key).toBe(rgba(value))
     }

@@ -1,5 +1,5 @@
 import type { DirectorMethod, OpusUsageStatus } from './types'
-import { translate, type MessageId } from './i18n'
+import type { Translate } from './i18n'
 import { effectiveSteps, isMediumEffortModel } from './nai-models'
 
 export function displayOpusUsagePercent(usage: OpusUsageStatus): number {
@@ -29,11 +29,7 @@ export function opusUsageRefillPercentPerDay(usage: OpusUsageStatus): number {
  * 충전 상태 문구. NAI 웹은 100% 미만이고 주기가 양수일 때만 충전 속도를 보여 준다.
  * 100% 미만인데 주기가 0이면 서버가 충전을 멈춘 비정상 상태라 따로 알린다.
  */
-export function formatOpusUsageRefill(
-  usage: OpusUsageStatus,
-  tr: (id: MessageId, ...args: (string | number)[]) => string = (id, ...args) =>
-    translate('ko', id, args)
-): string {
+export function formatOpusUsageRefill(usage: OpusUsageStatus, tr: Translate): string {
   if (displayOpusUsagePercent(usage) >= 100) return tr('ui.v5RefillPausedAtOrAbove100')
   const perDay = opusUsageRefillPercentPerDay(usage)
   if (perDay <= 0) return tr('ui.v5RefillStalledBelow100')
@@ -112,9 +108,8 @@ export function effectiveGenerationStrength(
 
 export function formatAnlasEstimate(
   estimate: AnlasEstimate,
-  batchCount = 1,
-  tr: (id: MessageId, ...args: (string | number)[]) => string = (id, ...args) =>
-    translate('ko', id, args)
+  batchCount: number,
+  tr: Translate
 ): string {
   if (estimate.usesOpusUsage) {
     return batchCount > 1

@@ -41,7 +41,7 @@ describe('pwa: manifest', () => {
   })
 
   it("uses the default dark theme's paper for the theme and splash colours", () => {
-    const paper = getThemePreset('nais3').dark?.neutral
+    const paper = getThemePreset('nais3').dark.neutral
     expect(paper).toBe('#0f0f10')
     expect(manifest['theme_color']).toBe(paper)
     expect(manifest['background_color']).toBe(paper)

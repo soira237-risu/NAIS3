@@ -12,7 +12,10 @@ import {
   opusUsageRefillPercentPerDay,
   UPSCALE_ANLAS_COST
 } from '../src/shared/anlas'
+import { translate, type Translate } from '../src/shared/i18n'
 import type { OpusUsageStatus } from '../src/shared/types'
+
+const ko: Translate = (id, ...args) => translate('ko', id, args)
 
 const base = {
   model: 'nai-diffusion-4-5-full',
@@ -53,14 +56,14 @@ describe('Anlas 추정 (NAI 웹 공식 이식)', () => {
 
   it('충전 문구는 100% 이상과 100% 미만 정지를 구분한다', () => {
     expect(
-      formatOpusUsageRefill({ percent: 57, isNegative: false, timeUntilNextPercent: 7888 })
+      formatOpusUsageRefill({ percent: 57, isNegative: false, timeUntilNextPercent: 7888 }, ko)
     ).toBe('하루 약 11%씩 충전')
     expect(
-      formatOpusUsageRefill({ percent: 100, isNegative: false, timeUntilNextPercent: 0 })
+      formatOpusUsageRefill({ percent: 100, isNegative: false, timeUntilNextPercent: 0 }, ko)
     ).toBe('100% 이상에서는 충전이 멈춤')
-    expect(formatOpusUsageRefill({ percent: 57, isNegative: false, timeUntilNextPercent: 0 })).toBe(
-      '100% 미만인데 서버가 충전을 멈춘 상태로 보고함'
-    )
+    expect(
+      formatOpusUsageRefill({ percent: 57, isNegative: false, timeUntilNextPercent: 0 }, ko)
+    ).toBe('100% 미만인데 서버가 충전을 멈춘 상태로 보고함')
   })
 
   it('Extra Usage는 없거나 음수면 0으로 본다', () => {
@@ -224,7 +227,7 @@ describe('Anlas 추정 (NAI 웹 공식 이식)', () => {
 
   it('비용 안내는 무료 생성에 붙는 레퍼런스 비용까지 포함한 총액을 표시한다', () => {
     const r = estimateAnlas({ ...base, charRefCount: 1 })
-    expect(formatAnlasEstimate(r)).toBe('예상 5 Anlas (레퍼런스 5)')
+    expect(formatAnlasEstimate(r, 1, ko)).toBe('예상 5 Anlas (레퍼런스 5)')
   })
 
   it('V5 게이지 배치는 중간 고갈 시 후속 이미지가 Anlas를 쓸 수 있음을 알린다', () => {
@@ -234,7 +237,7 @@ describe('Anlas 추정 (NAI 웹 공식 이식)', () => {
       opusUsageExhausted: false,
       batchCount: 5
     })
-    expect(formatAnlasEstimate(r, 5)).toContain('중간에 고갈되면 후속 이미지는 Anlas 사용')
+    expect(formatAnlasEstimate(r, 5, ko)).toContain('중간에 고갈되면 후속 이미지는 Anlas 사용')
   })
 
   it('i2i strength는 비용을 비례 감소 (최소 2)', () => {

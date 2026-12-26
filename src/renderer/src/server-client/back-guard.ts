@@ -31,7 +31,6 @@ export interface BackGuardOptions {
   onBack: () => boolean
   /** Nothing was left: the next back press within the window leaves the app */
   onLeaveHint: () => void
-  leaveWindowMs?: number
   /** Whether the event is a click or tap of the user (the default: a trusted event) */
   isUserGesture?: (event: Event) => boolean
 }
@@ -51,7 +50,6 @@ export function installBackGuard({
   target,
   onBack,
   onLeaveHint,
-  leaveWindowMs = LEAVE_WINDOW_MS,
   isUserGesture = (event) => event.isTrusted
 }: BackGuardOptions): () => void {
   const { history } = target
@@ -108,7 +106,7 @@ export function installBackGuard({
       cancelLeave()
       const here = depthOf(history.state)
       if (here < restoreTo) history.go(restoreTo - here)
-    }, leaveWindowMs)
+    }, LEAVE_WINDOW_MS)
   }
 
   const onPopState = (): void => {

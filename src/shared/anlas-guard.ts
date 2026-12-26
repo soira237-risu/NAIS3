@@ -7,7 +7,7 @@ import {
   type AnlasEstimateInput,
   type OpusFreeMiss
 } from './anlas'
-import { translate, type MessageId } from './i18n'
+import type { MessageId, Translate } from './i18n'
 import type { DirectorMethod } from './types'
 
 /**
@@ -155,10 +155,6 @@ export function checkAnlasGuard(
   return null
 }
 
-type Translate = (id: MessageId, ...args: (string | number)[]) => string
-
-const koTranslate: Translate = (id, ...args) => translate('ko', id, args)
-
 const PAID_REASON_MESSAGES: Record<AnlasPaidReason, MessageId> = {
   notOpus: 'ui.anlasPaidReasonNotOpus',
   subscriptionUnknown: 'ui.anlasPaidReasonSubscriptionUnknown',
@@ -172,14 +168,11 @@ const PAID_REASON_MESSAGES: Record<AnlasPaidReason, MessageId> = {
   upscale: 'ui.anlasPaidReasonUpscale'
 }
 
-export function formatAnlasPaidReasons(
-  reasons: readonly AnlasPaidReason[],
-  tr: Translate = koTranslate
-): string {
+export function formatAnlasPaidReasons(reasons: readonly AnlasPaidReason[], tr: Translate): string {
   return reasons.map((reason) => tr(PAID_REASON_MESSAGES[reason])).join(', ')
 }
 
-export function formatAnlasGuardBlock(block: AnlasGuardBlock, tr: Translate = koTranslate): string {
+export function formatAnlasGuardBlock(block: AnlasGuardBlock, tr: Translate): string {
   if (block.kind === 'dailyCap') {
     return tr('ui.anlasGuardBlockedDailyCap', block.spentToday, block.cost, block.cap)
   }

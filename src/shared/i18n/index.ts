@@ -5,6 +5,9 @@ import { isLang, LANGUAGES, type Lang } from './locales'
 export type { MessageCatalog, MessageId } from './catalog-ko'
 export { LANGUAGES, SUPPORTED_LANGUAGES, isLang, localeToLang, type Lang } from './locales'
 
+/** A message lookup in the caller's language (the renderer's or main process's `t`) */
+export type Translate = (id: MessageId, ...args: (string | number)[]) => string
+
 /** Positional arguments and the existing two-form plural syntax used by the English catalog. */
 export function format(template: string, args: readonly (string | number)[]): string {
   if (args.length === 0) return template

@@ -134,8 +134,6 @@ export interface BuildOptions {
   vibes?: VibeOptions[]
   /** 출력 이미지 포맷 (NAI 지원: png/webp). 기본 png */
   imageFormat?: 'png' | 'webp'
-  /** V5 native alpha generation. */
-  transparentBackground?: boolean
 }
 
 /**
@@ -186,7 +184,7 @@ export function buildGenerateImagePayload(
         return [{ ...r, referenceType, strength, fidelity }]
       })
     : []
-  const transparent = v5 && (opts.transparentBackground ?? req.transparentBackground ?? false)
+  const transparent = v5 && (req.transparentBackground ?? false)
   const userPrompt = removeComments(req.prompt)
   const qualityPrompt = mergeQualityTags(userPrompt, req.qualityToggle)
   const promptWithQuality = transparent

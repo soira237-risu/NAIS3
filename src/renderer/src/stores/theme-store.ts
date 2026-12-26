@@ -50,9 +50,7 @@ interface ThemeState {
 
 function applyTheme(theme: Theme, presetId: string): void {
   const effective = resolveTheme(theme)
-  const preset = getThemePreset(presetId)
-  const palette = preset[effective] ?? preset.dark ?? preset.light
-  if (!palette) return
+  const palette = getThemePreset(presetId)[effective]
   const tokens = buildWhimsTokens(palette, effective)
   const style = document.documentElement.style
   for (const [key, value] of Object.entries(tokens)) style.setProperty(key, value)

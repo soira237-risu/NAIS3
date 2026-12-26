@@ -85,10 +85,9 @@ export async function previewNaiAccountForGeneration(
   if (!active) return null
   // 자동 전환을 끄면 게이지가 바닥나도 지금 계정으로 (Anlas를 써서) 생성한다
   const autoSwitch = getSetting('nai_auto_switch') !== '0'
-  const balanceFor = signal
-    ? (token: string) => fetchAnlasBalance(token, signal)
-    : fetchAnlasBalance
-  return chooseNaiAccount(getNaiAccounts(), active.id, usesV5Usage && autoSwitch, balanceFor)
+  return chooseNaiAccount(getNaiAccounts(), active.id, usesV5Usage && autoSwitch, (token) =>
+    fetchAnlasBalance(token, signal)
+  )
 }
 
 export function commitNaiAccountSelection(selection: NaiAccountSelection): void {

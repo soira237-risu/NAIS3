@@ -12,8 +12,6 @@ export interface ConnectionStatusOptions {
   /** Opens the event stream again */
   reconnect: () => void
   isHidden?: () => boolean
-  graceMs?: number
-  probeDelayMs?: (attempt: number) => number
 }
 
 export interface ConnectionStatus {
@@ -31,9 +29,7 @@ export interface ConnectionStatus {
 }
 
 export function createConnectionStatus(options: ConnectionStatusOptions): ConnectionStatus {
-  const graceMs = options.graceMs ?? STREAM_GRACE_MS
-  const probeDelay =
-    options.probeDelayMs ?? ((attempt: number) => Math.min(1000 * 2 ** attempt, 8000))
+  const probeDelay = (attempt: number): number => Math.min(1000 * 2 ** attempt, 8000)
   let streamOpen = true
   let streamLost = false
   let requestLost = false
@@ -59,7 +55,7 @@ export function createConnectionStatus(options: ConnectionStatusOptions): Connec
       if (streamOpen || options.isHidden?.()) return
       streamLost = true
       update()
-    }, graceMs)
+    }, STREAM_GRACE_MS)
   }
 
   /** While unreachable, asks now and then: a failed request alone would never be corrected */

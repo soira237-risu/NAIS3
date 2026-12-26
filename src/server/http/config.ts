@@ -1,4 +1,5 @@
 import { join, resolve } from 'node:path'
+import { DEFAULT_UPLOAD_LIMIT } from './file-transfer'
 import { parseAllowedHosts } from './security'
 
 // Environment for the HTTP server. NAIS_DATA_DIR is read by the shim (app.getPath).
@@ -23,7 +24,8 @@ export function readServerConfig(env: NodeJS.ProcessEnv, appPath: string): Serve
     throw new Error(`NAIS_PORT must be a port number (0-65535), got '${rawPort}'`)
   }
   const staticDir = env['NAIS_STATIC_DIR']?.trim()
-  const rawUploadMb = env['NAIS_UPLOAD_LIMIT_MB']?.trim() || '2048'
+  const rawUploadMb =
+    env['NAIS_UPLOAD_LIMIT_MB']?.trim() || String(DEFAULT_UPLOAD_LIMIT / (1024 * 1024))
   const uploadMb = Number(rawUploadMb)
   if (!/^\d+$/.test(rawUploadMb) || uploadMb < 1) {
     throw new Error(

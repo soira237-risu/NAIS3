@@ -21,9 +21,8 @@ const LOOK_LABELS: Record<Theme, MessageId> = {
   system: 'ui.followSystemSetting'
 }
 
-function paletteFor(presetId: string, mode: ThemeMode): Palette | undefined {
-  const preset = getThemePreset(presetId)
-  return preset[mode] ?? preset.dark ?? preset.light
+function paletteFor(presetId: string, mode: ThemeMode): Palette {
+  return getThemePreset(presetId)[mode]
 }
 
 /** OS 다크모드 설정을 실시간으로 구독한다 */
@@ -65,7 +64,6 @@ function ModeSplit({
 /** 앱 창 미니어처 — 현재 테마와 무관하게 선택한 팔레트 색으로 그린다 */
 function LookPane({ presetId, mode }: { presetId: string; mode: ThemeMode }): React.JSX.Element {
   const palette = paletteFor(presetId, mode)
-  if (!palette) return <div className="h-full" />
   const panel = mixHex(palette.neutral, palette.ink, 0.07)
   const bar = mixHex(palette.neutral, palette.ink, 0.22)
   return (
@@ -87,17 +85,9 @@ function LookPane({ presetId, mode }: { presetId: string; mode: ThemeMode }): Re
 function PaletteDots({ presetId, mode }: { presetId: string; mode: ThemeMode }): React.JSX.Element {
   const palette = paletteFor(presetId, mode)
   // 프리셋에 따라 강조색과 오류색이 같은 경우가 있어 중복은 한 번만
-  const colors = palette
-    ? [
-        ...new Set([
-          palette.primary,
-          palette.accent,
-          palette.success,
-          palette.warning,
-          palette.error
-        ])
-      ]
-    : []
+  const colors = [
+    ...new Set([palette.primary, palette.accent, palette.success, palette.warning, palette.error])
+  ]
   return (
     <span className="flex items-center -space-x-1" aria-hidden>
       {colors.map((color) => (

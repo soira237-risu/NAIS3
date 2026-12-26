@@ -222,7 +222,7 @@ export function DirectorMode(): React.JSX.Element {
   const [sourceInfo, setSourceInfo] = useState<{
     source: string
     dimensions: { width: number; height: number }
-    costs: { upscale: number; backgroundRemoval: number; standardAugment: number }
+    costs: { backgroundRemoval: number; standardAugment: number }
   } | null>(null)
   const sourceDims = sourceInfo?.source === source ? sourceInfo.dimensions : null
   const currentToolCosts = sourceInfo?.source === source ? sourceInfo.costs : null
@@ -241,7 +241,6 @@ export function DirectorMode(): React.JSX.Element {
         source,
         dimensions: { width, height },
         costs: {
-          upscale: UPSCALE_ANLAS_COST,
           backgroundRemoval: directorAugmentCost('bg-removal', width, height, isOpus),
           standardAugment: directorAugmentCost('lineart', width, height, isOpus)
         }
@@ -298,7 +297,7 @@ export function DirectorMode(): React.JSX.Element {
   function costOf(id: ToolId, group: ToolGroup): number | null {
     if (group === 'local') return 0
     if (group === 'main' || !currentToolCosts) return null
-    if (id === 'upscale') return currentToolCosts.upscale
+    if (id === 'upscale') return UPSCALE_ANLAS_COST
     if (id === 'bg-removal') return currentToolCosts.backgroundRemoval
     return currentToolCosts.standardAugment
   }
