@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { QUEUE_PATCH_PARAM, QUEUE_PATCH_VALUE } from '../../shared/queue-patch'
+import type { QueueStatus } from '../../shared/types'
 import { invoke, onBroadcast } from '../electron-shim/hub'
 import { FileTransfer } from './file-transfer'
 import { DEFAULT_BODY_LIMIT, handleInvoke, handleThumbs, sendJson } from './invoke'
@@ -13,7 +15,8 @@ import { serveStatic } from './static-files'
 // through these routes.
 //
 //   POST /api/invoke/:channel   ipcRenderer.invoke
-//   GET  /api/events?client=id  ipcRenderer.on (server-sent events)
+//   GET  /api/events?client=id  ipcRenderer.on (server-sent events; &queue=patch: the queue as
+//                               patches, see shared/queue-patch.ts)
 //   POST /api/thumbs            card thumbnails a client is missing (see ./thumb-refs)
 //   POST /api/upload            a file for an open dialog (see ./file-transfer)
 //   GET  /api/download/:token   a file a save dialog produced, once
@@ -43,6 +46,8 @@ export interface NaisHttpOptions {
   uploadLimit?: number
   /** Identifies this server process to clients (a random id when absent). */
   bootId?: string
+  /** The generation queue as it is now: where a stream that takes queue patches starts */
+  queueStatus?: () => QueueStatus | undefined
 }
 
 export interface NaisHttpServer {
@@ -96,7 +101,10 @@ async function healthz(res: ServerResponse, bootId: string): Promise<void> {
 export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
   const bodyLimit = options.bodyLimit ?? DEFAULT_BODY_LIMIT
   const bootId = options.bootId ?? randomUUID()
-  const events = new EventStreams(options.keepAliveMs)
+  const events = new EventStreams({
+    keepAliveMs: options.keepAliveMs,
+    queueStatus: options.queueStatus
+  })
   const stopBroadcasts = onBroadcast((channel, args) => events.broadcast(channel, args[0]))
   const files = options.tempDir
     ? new FileTransfer(options.tempDir, { uploadLimit: options.uploadLimit })
@@ -189,12 +197,14 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
         sendJson(res, 403, { error: 'Origin not allowed' })
         return
       }
-      const client = new URLSearchParams(search).get('client')
+      const query = new URLSearchParams(search)
+      const client = query.get('client')
       events.open(
         req,
         res,
         isValidClientId(client) ? client : null,
-        eventFrame(HELLO_EVENT, { bootId })
+        eventFrame(HELLO_EVENT, { bootId }),
+        query.get(QUEUE_PATCH_PARAM) === QUEUE_PATCH_VALUE
       )
       return
     }

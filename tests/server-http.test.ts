@@ -337,6 +337,75 @@ describe('server http: events', () => {
     expect(server.events.size).toBe(0)
   })
 
+  it('sends the queue as a snapshot and patches to streams that ask, the whole status to others', async () => {
+    type QueueStatus = import('../src/shared/types').QueueStatus
+    const item = (id: string, state = 'pending'): QueueStatus['items'][number] =>
+      ({ id, state, request: {} }) as QueueStatus['items'][number]
+    const first: QueueStatus = {
+      items: [item('a'), item('c'), item('d')],
+      running: false,
+      delayMs: 600
+    }
+    let now = first
+    const { hub, base, server } = await start({ queueStatus: () => now })
+    const patched = await openEvents(base, 'p&queue=patch')
+    const plain = await openEvents(base, 'q')
+    await vi.waitFor(() => expect(server.events.size).toBe(2))
+    const next: QueueStatus = {
+      items: [item('a', 'generating'), item('c'), item('d'), item('b')],
+      running: true,
+      delayMs: 600
+    }
+    now = next
+    hub.allClients.send('queue:changed', next)
+    await patched.waitFor(3)
+    await plain.waitFor(2)
+    expect(patched.frames.slice(1).map(({ event, data }) => [event, JSON.parse(data)])).toEqual([
+      ['queue:snapshot', { seq: 1, status: first }],
+      [
+        'queue:patch',
+        { seq: 2, running: true, delayMs: 600, items: [item('a', 'generating'), item('b')] }
+      ]
+    ])
+    expect(plain.frames.slice(1)).toEqual([{ event: 'queue:changed', data: JSON.stringify(next) }])
+
+    // A change the server did not broadcast reaches the open stream before a new one starts
+    now = { ...next, items: next.items.slice(1) }
+    const late = await openEvents(base, 'r&queue=patch')
+    await late.waitFor(2)
+    await patched.waitFor(4)
+    expect(JSON.parse(patched.frames[3].data)).toEqual({
+      seq: 3,
+      running: true,
+      delayMs: 600,
+      removed: ['a']
+    })
+    expect(JSON.parse(late.frames[1].data)).toEqual({ seq: 3, status: now })
+    expect(plain.frames).toHaveLength(2)
+    patched.close()
+    plain.close()
+    late.close()
+  })
+
+  it('starts a patch stream with the whole status when the queue was not known yet', async () => {
+    const { hub, base, server } = await start()
+    const patched = await openEvents(base, 'p&queue=patch')
+    await vi.waitFor(() => expect(server.events.size).toBe(1))
+    const first = {
+      items: [{ id: 'a', state: 'pending', request: {} }],
+      running: false,
+      delayMs: 0
+    }
+    hub.allClients.send('queue:changed', first)
+    hub.allClients.send('queue:changed', { ...first, running: true })
+    await patched.waitFor(3)
+    expect(patched.frames.slice(1).map(({ event, data }) => [event, JSON.parse(data)])).toEqual([
+      ['queue:patch', { seq: 1, running: false, delayMs: 0, items: first.items, replace: true }],
+      ['queue:patch', { seq: 2, running: true, delayMs: 0 }]
+    ])
+    patched.close()
+  })
+
   it('sends keep-alive comments', async () => {
     const { base } = await start({ keepAliveMs: 30 })
     const response = await fetch(`${base}/api/events?client=k`)

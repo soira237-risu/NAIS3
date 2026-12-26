@@ -1,5 +1,6 @@
 import { app } from 'electron'
 import { join } from 'path'
+import type { QueueStatus } from '../../shared/types'
 import type { GenerationQueue } from './generation-queue'
 import { SqliteQueueStore } from './queue-store'
 
@@ -36,6 +37,11 @@ export function startQueue(
 /** Starts nothing new and waits for the image NovelAI is making right now, which is already paid */
 export async function finishCurrentImage(timeoutMs: number): Promise<void> {
   await active?.drain(timeoutMs)
+}
+
+/** What 'queue:status' answers, for the server's event streams; undefined before the queue starts */
+export function currentQueueStatus(): QueueStatus | undefined {
+  return active?.summary()
 }
 
 export function closeQueue(): void {

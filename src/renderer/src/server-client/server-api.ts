@@ -1,4 +1,14 @@
 import type { NaisApi } from '../../../preload/index'
+import {
+  applyQueuePatch,
+  QUEUE_PATCH_EVENT,
+  QUEUE_PATCH_PARAM,
+  QUEUE_PATCH_VALUE,
+  QUEUE_SNAPSHOT_EVENT,
+  type QueueBase,
+  type QueuePatchFrame,
+  type QueueSnapshotFrame
+} from '@shared/queue-patch'
 import type { IpcEventMap, IpcInvokeMap } from '@shared/types'
 import { createFileChannels, type FileIo, type RemoteTransfer } from './file-channels'
 import type { LocalChannelTable } from './local-channels'
@@ -160,6 +170,8 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   let resyncTimer: ReturnType<typeof setTimeout> | undefined
   /** Counts 'queue:changed' from the stream: one that arrives during a re-read is the newer one */
   let queueEvents = 0
+  /** The queue as the current stream last told it, for its next patch (shared/queue-patch.ts) */
+  let queueBase: QueueBase | null = null
   let hiddenAt: number | null = null
   let lastBalanceAt = Number.NEGATIVE_INFINITY
 
@@ -283,6 +295,53 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
     }
   }
 
+  /** Parses a queue frame of `current`, or undefined when it is not for the stream in use */
+  function queueFrame<T>(
+    current: EventSourceLike,
+    event: MessageEvent,
+    name: string
+  ): T | undefined {
+    if (source !== current) return undefined
+    try {
+      return parseServerJson(String(event.data)) as T
+    } catch (error) {
+      console.error(`nais event '${name}' carried invalid JSON:`, error)
+      return undefined
+    }
+  }
+
+  /**
+   * The queue as it is when the stream opened. Only kept: the page reads the queue itself when it
+   * starts or comes back (hydrate, resync), as it did before streams sent snapshots.
+   */
+  function onQueueSnapshot(current: EventSourceLike): (event: MessageEvent) => void {
+    return (event) => {
+      const frame = queueFrame<QueueSnapshotFrame>(current, event, QUEUE_SNAPSHOT_EVENT)
+      if (frame) queueBase = { seq: frame.seq, status: frame.status }
+    }
+  }
+
+  /** A queue change, handed on as the whole status ('queue:changed') */
+  function onQueuePatch(current: EventSourceLike): (event: MessageEvent) => void {
+    return (event) => {
+      const frame = queueFrame<QueuePatchFrame>(current, event, QUEUE_PATCH_EVENT)
+      if (!frame) return
+      const next = applyQueuePatch(queueBase, frame)
+      if (!next) {
+        // A change this page did not get: a new stream starts from a fresh snapshot
+        console.warn(
+          `nais queue: patch ${frame.seq} does not follow ${queueBase?.seq ?? 'nothing'}`
+        )
+        queueBase = null
+        connect()
+        return
+      }
+      queueBase = next
+      queueEvents++
+      emit('queue:changed', next.status)
+    }
+  }
+
   /**
    * After a gap in the event stream nothing guarantees the missed events, so the stores are told to
    * read again what they keep from events ('events:missed'), and the queue status is replayed as
@@ -357,7 +416,10 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
       reconnectTimer = undefined
     }
     source?.close()
-    const current = options.createEventSource(`/api/events?client=${encodeURIComponent(clientId)}`)
+    queueBase = null
+    const current = options.createEventSource(
+      `/api/events?client=${encodeURIComponent(clientId)}&${QUEUE_PATCH_PARAM}=${QUEUE_PATCH_VALUE}`
+    )
     source = current
     options.onEventSource?.(current)
     current.addEventListener('open', () => {
@@ -370,6 +432,8 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
     })
     current.addEventListener('error', () => {
       if (source !== current) return
+      // The stream that comes next (the browser's own retry too) starts with its own snapshot
+      queueBase = null
       options.connection?.streamFailed()
       // CONNECTING = the browser retries by itself; CLOSED = it gave up (e.g. server restarting
       // answered with an error status), so retry here with a growing delay
@@ -377,6 +441,8 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
       current.close()
       reconnectTimer = setTimeout(connect, reconnectDelay(reconnectAttempt++))
     })
+    current.addEventListener(QUEUE_SNAPSHOT_EVENT, onQueueSnapshot(current))
+    current.addEventListener(QUEUE_PATCH_EVENT, onQueuePatch(current))
     for (const channel of listeners.keys()) current.addEventListener(channel, dispatch(channel))
   }
 
