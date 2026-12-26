@@ -1,6 +1,9 @@
 // 메인 프로세스와 렌더러가 공유하는 타입.
 // 규칙: 렌더러는 이 타입들로만 메인과 대화한다 (IPC 계약).
 
+import type { TagEntry } from './tag-search'
+import type { ZoomCommand } from './zoom'
+
 export interface CharacterPromptInput {
   prompt: string
   negativePrompt: string
@@ -716,7 +719,7 @@ export interface IpcInvokeMap {
   /** 앱 화면 배율 (1 = 100%) */
   'window:getZoom': { req: void; res: { factor: number } }
   /** 단축키와 같은 단계로 확대·축소하거나 100%로 되돌린다 */
-  'window:zoom': { req: { command: 'in' | 'out' | 'reset' }; res: { factor: number } }
+  'window:zoom': { req: { command: ZoomCommand }; res: { factor: number } }
   'chars:list': { req: void; res: { folders: ListFolder[]; items: CharacterCard[] } }
   'chars:create': { req: { name: string; folderId: number | null }; res: { id: number } }
   'chars:update': { req: { id: number; patch: CharacterCardPatch }; res: void }
@@ -754,7 +757,7 @@ export interface IpcInvokeMap {
   'frags:folderDelete': { req: { id: number }; res: void }
   'tags:search': {
     req: { query: string; limit?: number }
-    res: { items: { tag: string; count: number; type: string; rank: number }[] }
+    res: { items: TagEntry[] }
   }
   /** 모델별 토큰 카운트 (V5=Qwen 3.5, 이전 모델=T5) */
   'tokens:count': { req: { texts: string[]; model: string }; res: { counts: number[] } }
