@@ -9,6 +9,13 @@ function segmentFor(text: string, sub: string): number {
   return seg.weight
 }
 
+/** The ranges start at 0, end at `length` and follow each other without gaps. */
+function expectCoverage(ranges: { start: number; end: number }[], length: number): void {
+  expect(ranges[0].start).toBe(0)
+  expect(ranges[ranges.length - 1].end).toBe(length)
+  for (let i = 1; i < ranges.length; i++) expect(ranges[i].start).toBe(ranges[i - 1].end)
+}
+
 describe('NAI 가중치 파서', () => {
   it('가중치 없는 텍스트는 단일 세그먼트 1.0', () => {
     expect(parseWeights('1girl, solo')).toEqual([{ start: 0, end: 11, weight: 1 }])
@@ -40,12 +47,7 @@ describe('NAI 가중치 파서', () => {
 
   it('세그먼트는 전체 텍스트를 빈틈없이 덮는다', () => {
     const text = '{{masterpiece}}, 1.5::glow::, [dark], plain'
-    const segs = parseWeights(text)
-    expect(segs[0].start).toBe(0)
-    expect(segs[segs.length - 1].end).toBe(text.length)
-    for (let i = 1; i < segs.length; i++) {
-      expect(segs[i].start).toBe(segs[i - 1].end)
-    }
+    expectCoverage(parseWeights(text), text.length)
   })
 
   it('짝이 안 맞는 닫는 괄호는 무시 (음수 깊이 방지)', () => {
@@ -61,12 +63,8 @@ describe('NAI 가중치 파서', () => {
   it('highlightRanges는 주석 > 조각 > 가중치 우선순위로 빈틈없이 병합한다', () => {
     const text = '# {comment <frag>}\n{{a <hair> b}}, 1.5::c::'
     const ranges = highlightRanges(text)
-    expect(ranges[0].start).toBe(0)
-    expect(ranges[ranges.length - 1].end).toBe(text.length)
-    for (let i = 1; i < ranges.length; i++) {
-      expect(ranges[i].start).toBe(ranges[i - 1].end)
-      expect(ranges[i].bg).not.toBe(ranges[i - 1].bg)
-    }
+    expectCoverage(ranges, text.length)
+    for (let i = 1; i < ranges.length; i++) expect(ranges[i].bg).not.toBe(ranges[i - 1].bg)
     // 첫 줄 전체가 주석 배경으로 단일 병합
     expect(ranges[0].end).toBe('# {comment <frag>}'.length)
     expect(ranges[0].bg).toContain('--comment-mark')
@@ -79,11 +77,6 @@ describe('NAI 가중치 파서', () => {
   it('대용량 프롬프트에서도 모든 구간을 정확히 덮는다', () => {
     const chunk = '1girl, {masterpiece}, 1.2::lighting::, <style/base>, # note\n'
     const text = chunk.repeat(400)
-    const ranges = highlightRanges(text)
-    expect(ranges[0].start).toBe(0)
-    expect(ranges[ranges.length - 1].end).toBe(text.length)
-    for (let i = 1; i < ranges.length; i++) {
-      expect(ranges[i].start).toBe(ranges[i - 1].end)
-    }
+    expectCoverage(highlightRanges(text), text.length)
   })
 })
