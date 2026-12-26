@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { hasActiveSearchFilter } from '@shared/search-query'
 import type { ImageSearchFilter, LibraryImage, LibraryStack } from '@shared/types'
 import { t } from '../lib/i18n'
+import { keepUnchanged } from '../lib/list-merge'
 import { toast } from './toast-store'
 
 const PAGE = 80 // 페이지 크기 (수만 장 대비: 한 번에 전부 로드 금지 — 씬 상세와 동일)
@@ -95,7 +96,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       })
       if (seq !== loadSeq) return // 더 최신 로드가 있으면 폐기
       set({
-        images: reset ? res.items : [...get().images, ...res.items],
+        // Unchanged rows keep their objects so memoized grid cards do not re-render on a reload
+        images: reset ? keepUnchanged(get().images, res.items) : [...get().images, ...res.items],
         // 루트나 전체 스택 검색 중엔 최신 스택 목록을 반영한다 (필터 중 새 스택을 만들어도 메뉴에 바로 뜨게)
         stacks: !currentStack || (filtered && searchAllStacks) ? res.stacks : get().stacks,
         total: res.total,
