@@ -8,7 +8,6 @@ import {
   BACKUP_TABLES,
   type BackupArchiveSource,
   type BackupDatabaseV1,
-  type BackupFile,
   type BackupRow,
   type BackupSourceFile,
   type BackupTableName,
@@ -98,43 +97,6 @@ export function captureBackupSource(): BackupArchiveSource {
     mainParams: getSetting('main_params') || null,
     files
   }
-}
-
-/**
- * In-memory snapshot with every file read, for restoring without an archive round trip.
- * Rows whose source file is missing are skipped.
- */
-export function captureBackupDatabase(): {
-  database: BackupDatabaseV1
-  skippedFiles: number
-} {
-  const source = captureBackupSource()
-  const sources = new Map(source.files.map((file) => [`${file.table}:${file.rowId}`, file]))
-  const files: BackupFile[] = []
-  const tables: BackupDatabaseV1['tables'] = {}
-  let skippedFiles = 0
-
-  for (const table of source.includedTables) {
-    tables[table] = (source.tables[table] ?? []).filter((row) => {
-      const file = sources.get(`${table}:${row.id}`)
-      if (!file) return true
-      try {
-        files.push({
-          table,
-          rowId: file.rowId,
-          column: 'file_path',
-          extension: file.extension,
-          data: readFileSync(file.sourcePath)
-        })
-        return true
-      } catch {
-        skippedFiles++
-        return false
-      }
-    })
-  }
-
-  return { database: { ...source, tables, files }, skippedFiles }
 }
 
 /** Write a .nais archive of the workspace to `destination` (replaced only once it is complete). */
