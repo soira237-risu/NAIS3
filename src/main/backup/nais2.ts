@@ -3,6 +3,7 @@ import { maxSortOrder } from '../db/sql'
 import { getSetting, setSetting } from '../db/settings'
 import { t } from '../i18n'
 import { createPromptPreset } from '../prompts/repo'
+import { removeComments } from '../../shared/nai-presets'
 import type { PresetParams } from '../../shared/types'
 import type { ImportOptions } from './types'
 
@@ -26,12 +27,6 @@ type Obj = Record<string, unknown>
 function state(data: Obj, key: string): Obj {
   const wrap = data[key] as Obj | undefined
   return (wrap?.state ?? {}) as Obj
-}
-function removeComments(s: string): string {
-  return s
-    .split('\n')
-    .filter((l) => !l.trimStart().startsWith('#'))
-    .join('\n')
 }
 
 /** base+additional+detail를 NAIS2 규칙(주석 제거, ', ' 결합)으로 합친다 */
