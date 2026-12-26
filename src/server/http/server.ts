@@ -71,9 +71,19 @@ function splitUrl(raw: string | undefined): { path: string; search: string } {
     : { path: url.slice(0, query), search: url.slice(query) }
 }
 
-function methodNotAllowed(res: ServerResponse, allow: string): void {
+/** 405. Given `req`, its unread body is drained first */
+function methodNotAllowed(res: ServerResponse, allow: string, req?: IncomingMessage): void {
+  req?.resume()
   res.setHeader('allow', allow)
   sendJson(res, 405, { error: 'Method not allowed' })
+}
+
+/** 403 for a request that does not come from the page itself; true when it was rejected */
+function rejectCrossOrigin(req: IncomingMessage, res: ServerResponse, drainBody: boolean): boolean {
+  if (isSameOriginRequest(req)) return false
+  if (drainBody) req.resume()
+  sendJson(res, 403, { error: 'Origin not allowed' })
+  return true
 }
 
 async function healthz(res: ServerResponse, bootId: string): Promise<void> {
@@ -114,11 +124,7 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
 
     if (path.startsWith(INVOKE_PREFIX)) {
       if (method !== 'POST') return methodNotAllowed(res, 'POST')
-      if (!isSameOriginRequest(req)) {
-        req.resume()
-        sendJson(res, 403, { error: 'Origin not allowed' })
-        return
-      }
+      if (rejectCrossOrigin(req, res, true)) return
       await handleInvoke(req, res, path.slice(INVOKE_PREFIX.length), {
         bodyLimit,
         senderFor: (clientId) =>
@@ -129,29 +135,15 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
     }
 
     if (path === THUMBS_PATH) {
-      if (method !== 'POST') {
-        req.resume()
-        return methodNotAllowed(res, 'POST')
-      }
-      if (!isSameOriginRequest(req)) {
-        req.resume()
-        sendJson(res, 403, { error: 'Origin not allowed' })
-        return
-      }
+      if (method !== 'POST') return methodNotAllowed(res, 'POST', req)
+      if (rejectCrossOrigin(req, res, true)) return
       await handleThumbs(req, res, THUMBS_BODY_LIMIT)
       return
     }
 
     if (path === '/api/upload') {
-      if (method !== 'POST') {
-        req.resume()
-        return methodNotAllowed(res, 'POST')
-      }
-      if (!isSameOriginRequest(req)) {
-        req.resume()
-        sendJson(res, 403, { error: 'Origin not allowed' })
-        return
-      }
+      if (method !== 'POST') return methodNotAllowed(res, 'POST', req)
+      if (rejectCrossOrigin(req, res, true)) return
       if (!files) {
         req.resume()
         sendJson(res, 503, { error: 'File uploads are not available' })
@@ -163,14 +155,8 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
 
     if (path.startsWith(DOWNLOAD_PREFIX)) {
       // GET only: a HEAD would use up the one-time token without delivering the file
-      if (method !== 'GET') {
-        req.resume()
-        return methodNotAllowed(res, 'GET')
-      }
-      if (!isSameOriginRequest(req)) {
-        sendJson(res, 403, { error: 'Origin not allowed' })
-        return
-      }
+      if (method !== 'GET') return methodNotAllowed(res, 'GET', req)
+      if (rejectCrossOrigin(req, res, false)) return
       if (!files) {
         sendJson(res, 404, { error: 'Download not found or already used' })
         return
@@ -179,16 +165,10 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
       return
     }
 
-    if (method !== 'GET' && method !== 'HEAD') {
-      req.resume()
-      return methodNotAllowed(res, 'GET, HEAD')
-    }
+    if (method !== 'GET' && method !== 'HEAD') return methodNotAllowed(res, 'GET, HEAD', req)
 
     if (path === '/api/events') {
-      if (!isSameOriginRequest(req)) {
-        sendJson(res, 403, { error: 'Origin not allowed' })
-        return
-      }
+      if (rejectCrossOrigin(req, res, false)) return
       const client = new URLSearchParams(search).get('client')
       events.open(
         req,
