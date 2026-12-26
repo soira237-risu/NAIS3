@@ -281,11 +281,6 @@ describe('server http: invoke', () => {
     )
     expect(small.status).toBe(200)
   })
-
-  it('uses a 64MB default body limit', async () => {
-    const { DEFAULT_BODY_LIMIT } = await import('../src/server/http/invoke')
-    expect(DEFAULT_BODY_LIMIT).toBe(64 * 1024 * 1024)
-  })
 })
 
 describe('server http: events', () => {

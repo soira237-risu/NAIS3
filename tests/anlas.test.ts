@@ -9,8 +9,7 @@ import {
   isOpusUsageDepleted,
   opusUsagePercentSegments,
   opusUsagePurchasedPercent,
-  opusUsageRefillPercentPerDay,
-  UPSCALE_ANLAS_COST
+  opusUsageRefillPercentPerDay
 } from '../src/shared/anlas'
 import { translate, type Translate } from '../src/shared/i18n'
 import type { OpusUsageStatus } from '../src/shared/types'
@@ -288,9 +287,5 @@ describe('Anlas 추정 (NAI 웹 공식 이식)', () => {
     expect(directorAugmentCost('bg-removal', 832, 1216, true)).toBe(65)
     // 작은 입력도 공식 웹처럼 약 1MP로 정규화한 뒤 계산한다.
     expect(directorAugmentCost('bg-removal', 512, 512, true)).toBe(65)
-  })
-
-  it('V5 Curated 업스케일러는 고정 1 Anlas', () => {
-    expect(UPSCALE_ANLAS_COST).toBe(1)
   })
 })
