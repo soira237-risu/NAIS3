@@ -1,5 +1,6 @@
 import { DOWNLOAD_HEADER, FILES_HEADER, type DownloadInfo } from '@shared/server-protocol'
 import type { IpcInvokeMap } from '@shared/types'
+import { base64ToBytes } from '../lib/decode-image'
 
 // File dialogs for the web client of the NAIS3 server. The server cannot open a file dialog in
 // the browser, so for the channels below the client does the dialog's part:
@@ -124,10 +125,7 @@ export function pathFileName(path: string): string {
 
 /** Decodes base64 (optionally a data URL) into bytes. */
 export function base64Bytes(value: string): Uint8Array<ArrayBuffer> {
-  const binary = atob(value.replace(/^data:[^,]+,/, ''))
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  return bytes
+  return base64ToBytes(value.replace(/^data:[^,]+,/, ''))
 }
 
 function readDownloads(body: Record<string, unknown>): DownloadInfo[] {
