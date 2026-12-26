@@ -1,5 +1,5 @@
 import { EN } from './catalog-en'
-import { KO, type MessageId } from './catalog-ko'
+import type { MessageId } from './catalog-ko'
 import { isLang, LANGUAGES, type Lang } from './locales'
 
 export type { MessageCatalog, MessageId } from './catalog-ko'
@@ -22,5 +22,5 @@ export function format(template: string, args: readonly (string | number)[]): st
 export function translate(lang: Lang, id: MessageId, args: readonly (string | number)[]): string {
   // Catalog completeness is checked before merge; a stale runtime must still render usable text.
   const translated = isLang(lang) ? LANGUAGES[lang].catalog[id] : undefined
-  return format(translated ?? EN[id] ?? KO[id] ?? id, args)
+  return format(translated ?? EN[id] ?? id, args)
 }

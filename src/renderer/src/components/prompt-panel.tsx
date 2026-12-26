@@ -643,9 +643,7 @@ const QuickGenerationControls = memo(function QuickGenerationControls(): React.J
             const raw = event.target.value
             setStepsDraft(raw)
             const parsed = Number.parseInt(raw, 10)
-            if (!Number.isNaN(parsed) && parsed >= 1) {
-              patch({ steps: Math.max(1, Math.min(50, parsed)) })
-            }
+            if (parsed >= 1) patch({ steps: Math.min(50, parsed) })
           }}
           onBlur={() => {
             if (stepsDraft !== null) {

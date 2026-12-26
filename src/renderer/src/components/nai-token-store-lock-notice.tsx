@@ -33,7 +33,6 @@ export function NaiTokenStoreLockNotice({
   const server = isServerRuntime()
 
   async function clearLockedTokens(): Promise<void> {
-    if (busy) return
     const confirm = server
       ? t('ui.serverClearLockedNaiTokensConfirm')
       : t('ui.clearLockedNaiTokensConfirm')

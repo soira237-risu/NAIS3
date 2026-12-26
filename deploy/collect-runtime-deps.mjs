@@ -104,7 +104,7 @@ while (queue.length > 0) {
   }
 }
 
-if (PRUNE['better-sqlite3'] && !existsSync(join(modulesOut, 'better-sqlite3', ...prebuild.split('/')))) {
+if (!existsSync(join(modulesOut, 'better-sqlite3', ...prebuild.split('/')))) {
   throw new Error(`better-sqlite3 has no ${prebuild}; this platform needs a source build`)
 }
 

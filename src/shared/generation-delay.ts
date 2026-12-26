@@ -19,10 +19,9 @@ export function randomizedGenerationDelayMs(
   randomization: GenerationDelayRandomization,
   random: () => number = Math.random
 ): number {
-  const base = normalizeDelayMs(delayMs)
-  if (!randomization.enabled) return base
-  const { minusMs, plusMs } = normalizeDelayRandomization(randomization)
-  const min = Math.max(0, base - minusMs)
-  const max = base + plusMs
+  if (!randomization.enabled) return delayMs
+  const { minusMs, plusMs } = randomization
+  const min = Math.max(0, delayMs - minusMs)
+  const max = delayMs + plusMs
   return Math.round(min + (max - min) * random())
 }

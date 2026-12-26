@@ -151,7 +151,7 @@ export async function regenerateFromImage(
     toast(t('ui.regenerateFailed', e instanceof Error ? e.message : String(e)), 'error')
     return
   }
-  if (enqueued?.blocked) {
+  if (enqueued.blocked) {
     toast(enqueued.blocked, 'error')
     restoreViewing()
   }

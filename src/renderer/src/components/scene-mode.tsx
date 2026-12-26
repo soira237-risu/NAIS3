@@ -609,7 +609,7 @@ function SceneGrid(): React.JSX.Element {
               >
                 {dragScene.thumbnailUrl || dragScene.thumbnailPath ? (
                   <img
-                    src={dragScene.thumbnailUrl || imageUrl(dragScene.thumbnailPath!)}
+                    src={dragScene.thumbnailUrl || imageUrl(dragScene.thumbnailPath)}
                     className="h-full w-full object-cover"
                     draggable={false}
                     alt=""

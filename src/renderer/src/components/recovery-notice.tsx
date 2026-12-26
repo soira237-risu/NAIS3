@@ -83,7 +83,6 @@ export function RecoveryNotice({ ready }: { ready: boolean }): React.JSX.Element
                 autoFocus
                 disabled={busy || restarting}
                 onClick={async () => {
-                  if (busy || restarting) return
                   setBusy(true)
                   try {
                     if (await restoreRecoverableBackup(backup)) {

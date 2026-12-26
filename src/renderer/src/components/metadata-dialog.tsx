@@ -531,7 +531,6 @@ function CopyButton({ value, label }: { value: string; label: string }): React.J
       title={label}
       disabled={!value}
       onClick={() => {
-        if (!value) return
         void navigator.clipboard
           .writeText(value)
           .then(() => {

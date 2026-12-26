@@ -276,7 +276,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
   generate: async () => {
     const { request, seedLocked, batchCount, promptSplitEnabled } = get()
     const seed = seedLocked && request.seed >= 0 ? request.seed : randomSeed()
-    const baseRequest = withoutTransientSource({ ...request, seed })
+    const baseRequest: GenerationRequest = { ...request, seed }
     // 3분할 꺼진 상태로 뽑은 이미지에 promptParts 메타데이터가 담기면 안 됨
     if (!promptSplitEnabled) delete baseRequest.promptParts
     // 캐릭터는 라이브러리의 enabled 카드에서 구성 (리스트 순서 = v4 use_order 순서)
@@ -333,7 +333,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
         ...(randomCharacterPrompts.length > 0 ? { randomCharacterPrompts } : {})
       })
       // 무료 범위 지킴이가 예약 전에 막음
-      if (res?.blocked) notQueued(res.blocked)
+      if (res.blocked) notQueued(res.blocked)
     } catch (error) {
       notQueued(error instanceof Error ? error.message : String(error))
     }
@@ -637,8 +637,7 @@ export function bindGenerationEvents(): () => void {
       batchFailed += failedNow
       if (prevActive && !stillActive && (batchDone + batchFailed > 0 || haltReason)) {
         // 멈춘 이유는 가드가 큐를 세웠을 때만 넘긴다
-        if (haltReason) void queueDoneAlert(batchDone, batchFailed, haltReason)
-        else void queueDoneAlert(batchDone, batchFailed)
+        void queueDoneAlert(batchDone, batchFailed, haltReason)
         haltReason = undefined
       }
     }

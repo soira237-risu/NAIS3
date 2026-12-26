@@ -1655,7 +1655,6 @@ async function libraryDispatch(
 }
 
 function install(): void {
-  if (window.nais) return
   const api: NaisApi = {
     runtime: 'browser',
     invoke<C extends keyof IpcInvokeMap>(channel: C, request: IpcInvokeMap[C]['req']) {

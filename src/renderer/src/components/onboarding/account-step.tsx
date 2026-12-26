@@ -1,5 +1,5 @@
 import { ExternalLink, Eye, EyeOff, KeyRound } from 'lucide-react'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import type { IpcInvokeMap, NaiTokenStoreLockReason } from '@shared/types'
 import { isServerRuntime } from '../../lib/compact'
 import { useT } from '../../lib/i18n'
@@ -24,14 +24,6 @@ export function AccountStep({ done, onDone, onBusyChange }: StepProps): React.JS
   const [showToken, setShowToken] = useState(false)
   const [status, setStatus] = useState<'idle' | 'checking' | 'fail'>('idle')
   const [error, setError] = useState('')
-  const mountedRef = useRef(true)
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
   // 연결된 계정 라벨 (이전 단계에서 돌아왔거나 백업에 계정이 있던 경우 포함)
   const [connected, setConnected] = useState<string[]>([])
   // 저장된 토큰이 있지만 읽을 수 없는 이유 — 이 동안은 새 토큰을 받지 않는다
@@ -73,13 +65,10 @@ export function AccountStep({ done, onDone, onBusyChange }: StepProps): React.JS
       } catch {
         // 통신 실패, 또는 브라우저 gateway가 잘못된 토큰 응답을 예외로 바꾼 경우 — 예외 원문은
         // "Error invoking remote method ..." 같은 내부 문구라 번역된 안내로 바꿔 보여 준다
-        if (mountedRef.current) {
-          setStatus('fail')
-          setError(t('ui.tokenValidationFailed'))
-        }
+        setStatus('fail')
+        setError(t('ui.tokenValidationFailed'))
         return
       }
-      if (!mountedRef.current) return
       if (!result.valid) {
         setStatus('fail')
         setError(result.error ?? t('ui.tokenValidationFailed'))

@@ -277,9 +277,9 @@ async function metadataSourceThumbnail(source: {
 }): Promise<Buffer | null> {
   try {
     let buf: Buffer | null = null
-    if (source?.base64) {
+    if (source.base64) {
       buf = Buffer.from(source.base64.replace(/^data:[^,]+,/, ''), 'base64')
-    } else if (source?.filePath) {
+    } else if (source.filePath) {
       if (isMemoryPath(source.filePath)) buf = getMemoryImage(source.filePath)
       else if (isUnderImagesRoot(source.filePath)) buf = readFileSync(source.filePath)
     }
@@ -970,24 +970,20 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
 
   handle('images:upscale', async ({ imageBase64 }) => {
     const account = getActiveNaiAccount()
-    const token = getNaiToken()
-    if (!account || !token) return { error: t('ui.naiTokenIsNotConfigured') }
+    if (!account?.token) return { error: t('ui.naiTokenIsNotConfigured') }
     try {
       // 업스케일은 항상 1 Anlas — 무료 범위 지킴이가 켜져 있으면 보내기 전에 확인
-      const blocked = await anlasGuardBlockForDirect(
-        { id: account.id, token },
-        () => UPSCALE_CHARGE
-      )
+      const blocked = await anlasGuardBlockForDirect(account, () => UPSCALE_CHARGE)
       if (blocked) return { error: blocked }
       const input = Buffer.from(imageBase64.replace(/^data:[^,]+,/, ''), 'base64')
-      const png = await upscaleImage(token, input.toString('base64'))
+      const png = await upscaleImage(account.token, input.toString('base64'))
       const saved = await saveGeneratedImage({
         png,
         sentPayload: JSON.stringify({ upscale: UPSCALE_SCALE, model: UPSCALE_MODEL }),
         seed: 0,
         kind: 'upscale'
       })
-      void fetchAnlasBalance(token).then(({ anlas, tier, usage }) => {
+      void fetchAnlasBalance(account.token).then(({ anlas, tier, usage }) => {
         if (anlas !== null) {
           logBalance(anlas, account.id)
           broadcast('anlas:balance', { anlas, tier, ...(usage ? { usage } : {}) })
@@ -1016,12 +1012,11 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
 
   handle('director:run', async ({ method, imageBase64, prompt, defry }) => {
     const account = getActiveNaiAccount()
-    const token = getNaiToken()
-    if (!account || !token) return { error: t('ui.naiTokenIsNotConfigured') }
+    if (!account?.token) return { error: t('ui.naiTokenIsNotConfigured') }
     try {
       const input = Buffer.from(imageBase64.replace(/^data:[^,]+,/, ''), 'base64')
       const meta = await sharp(input).metadata()
-      const blocked = await anlasGuardBlockForDirect({ id: account.id, token }, (balance) =>
+      const blocked = await anlasGuardBlockForDirect(account, (balance) =>
         directorCharge(
           method,
           meta.width ?? 0,
@@ -1031,7 +1026,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
         )
       )
       if (blocked) return { error: blocked }
-      const png = await augmentImage(token, {
+      const png = await augmentImage(account.token, {
         method,
         imageBase64: input.toString('base64'),
         width: meta.width ?? 0,
@@ -1046,7 +1041,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
         kind: method // 툴별 kind (bg-removal 등) → 히스토리 뱃지 구분
       })
       // 잔액 갱신 (디렉터 툴도 Anlas 소모, Opus는 소형 무료)
-      void fetchAnlasBalance(token).then(({ anlas, tier, usage }) => {
+      void fetchAnlasBalance(account.token).then(({ anlas, tier, usage }) => {
         if (anlas !== null) {
           logBalance(anlas, account.id)
           broadcast('anlas:balance', { anlas, tier, ...(usage ? { usage } : {}) })

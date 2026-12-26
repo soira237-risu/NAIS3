@@ -330,11 +330,7 @@ function payloadWithLocalMetadata(
   const names = (characterNames ?? []).map((n) => n.trim()).filter(Boolean)
   if (!localMetadata && names.length === 0) return sentPayload
   const nais3 = { ...localMetadata, ...(names.length > 0 ? { characterNames: names } : {}) }
-  try {
-    return JSON.stringify({ ...JSON.parse(sentPayload), nais3 })
-  } catch {
-    return sentPayload
-  }
+  return JSON.stringify({ ...JSON.parse(sentPayload), nais3 })
 }
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])

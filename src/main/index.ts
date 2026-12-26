@@ -248,10 +248,7 @@ const startup = app.whenReady().then(async () => {
     // 캐릭레퍼는 실제로 보낼 모델 기준 — 인페인트면 인페인트 모델로 바뀐 뒤의 규칙
     // (V5 인페인트는 레퍼런스 미지원, V5 Curated 인페인트는 V4.5 인페인트 모델로 간다)
     const hasMask = Boolean(request.source?.maskBase64)
-    const referenceModel =
-      hasMask && !request.model.includes('inpainting')
-        ? inpaintingModelFor(request.model)
-        : request.model
+    const referenceModel = hasMask ? inpaintingModelFor(request.model) : request.model
     const characterReferences = referencesSentFor(referenceModel, hasMask)
       ? await prepareCharRefs(referenceModel, request.charRefIds)
       : []
@@ -273,7 +270,7 @@ const startup = app.whenReady().then(async () => {
     const normalizedMaskBase64 = source?.maskBase64
       ? await normalizeInpaintMask(source.maskBase64, request.width, request.height)
       : undefined
-    if (source?.maskBase64 && !request.model.includes('inpainting')) {
+    if (source?.maskBase64) {
       // TODO(fixture): 인페인트 실캡처로 모델 스위칭 여부 확정 필요 (웹 enum에 -inpainting 존재)
       request = { ...request, model: inpaintingModelFor(request.model) }
     }
