@@ -6,6 +6,7 @@ import { useCompactLayout } from '../lib/compact'
 import { useGenerationStore } from '../stores/generation-store'
 import { useMetadataStore } from '../stores/metadata-store'
 import { toast } from '../stores/toast-store'
+import { readFileAsDataUrl } from '../lib/read-file'
 import { cn } from '../lib/utils'
 import { isLeavingDropZone, useDragEndCleanup } from '../lib/drop-zone'
 import { useT } from '../lib/i18n'
@@ -139,13 +140,10 @@ export function PreviewPane(): React.JSX.Element {
           toast(t('ui.imageFilesOnly'), 'info')
           return
         }
-        const reader = new FileReader()
-        reader.onload = (ev) => {
-          const base64 = (ev.target?.result as string) ?? ''
-          void showMeta({ base64 })
-        }
-        reader.onerror = () => toast(t('ui.fileReadFailed'), 'error')
-        reader.readAsDataURL(file)
+        readFileAsDataUrl(file).then(
+          (base64) => void showMeta({ base64 }),
+          () => toast(t('ui.fileReadFailed'), 'error')
+        )
       }}
     >
       {/* 상단 스트립을 창 드래그 영역으로 (이미지 위쪽) */}

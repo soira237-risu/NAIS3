@@ -4,6 +4,7 @@ import type { BaseReferenceType } from '@shared/precise-reference'
 import type { CharRefItem, ListFolder, VibeItem } from '@shared/types'
 import { canonicalize } from '../lib/folder-list'
 import { t } from '../lib/i18n'
+import { readFileAsDataUrl } from '../lib/read-file'
 import { folderListActions, type FolderListActions } from './folder-actions'
 import { toast } from './toast-store'
 
@@ -136,13 +137,8 @@ export interface RefImageSource {
   files?: File[]
 }
 
-function readImageFile(file: File): Promise<{ name: string; base64: string }> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve({ name: file.name, base64: String(reader.result ?? '') })
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(file)
-  })
+async function readImageFile(file: File): Promise<{ name: string; base64: string }> {
+  return { name: file.name, base64: await readFileAsDataUrl(file) }
 }
 
 export const useVibesStore = makeRefsStore<VibeItem>('vibes')

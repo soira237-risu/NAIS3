@@ -7,6 +7,7 @@ import { metadataFromPayloadJson } from '@shared/image-metadata'
 import { compileSearchFilter } from '@shared/search-query'
 import { applyRandomCharacterPrompt } from '@shared/random-character'
 import { UPSCALE_MODEL, UPSCALE_SCALE } from '../../../main/nai/upscale-request'
+import { readFileAsDataUrl } from '../lib/read-file'
 import {
   normalizeDelayMs,
   normalizeDelayRandomization,
@@ -153,12 +154,7 @@ async function pickFiles(accept: string, multiple = false): Promise<File[]> {
 }
 
 async function fileBase64(file: File): Promise<string> {
-  const url = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error ?? new Error('File read failed'))
-    reader.readAsDataURL(file)
-  })
+  const url = await readFileAsDataUrl(file)
   return url.slice(url.indexOf(',') + 1)
 }
 

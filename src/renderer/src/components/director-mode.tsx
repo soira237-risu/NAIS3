@@ -31,6 +31,7 @@ import {
   type LocalEditKind
 } from '@shared/types'
 import { useT } from '../lib/i18n'
+import { readFileAsDataUrl } from '../lib/read-file'
 import { hasOpenModal, isEditableTarget } from '../lib/modal-guard'
 import { useArtistTagsStore } from '../stores/artist-tags-store'
 import { askConfirm } from '../stores/dialog-store'
@@ -359,13 +360,10 @@ export function DirectorMode(): React.JSX.Element {
   const selectedTool = TOOLS.find((tool) => tool.id === selected) ?? null
 
   function loadFile(file: File): void {
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      const result = e.target?.result as string
-      setSource(result.replace(/^data:[^,]+,/, ''))
-    }
-    reader.onerror = () => toast(t('ui.fileReadFailed'), 'error')
-    reader.readAsDataURL(file)
+    readFileAsDataUrl(file).then(
+      (url) => setSource(url.replace(/^data:[^,]+,/, '')),
+      () => toast(t('ui.fileReadFailed'), 'error')
+    )
   }
 
   const shown = source ? `data:image/png;base64,${source}` : null

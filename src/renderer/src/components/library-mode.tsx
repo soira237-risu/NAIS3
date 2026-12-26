@@ -27,6 +27,7 @@ import { hasActiveSearchFilter } from '@shared/search-query'
 import type { LibraryImage, LibraryStack } from '@shared/types'
 import { imageUrl, thumbnailFallback } from '../lib/constants'
 import { useT } from '../lib/i18n'
+import { readFileAsDataUrl } from '../lib/read-file'
 import { cn } from '../lib/utils'
 import { useCompactLayout } from '../lib/compact'
 import { mouseDragListeners, signalTouchDragStart, useDragSensors } from '../lib/dnd-sensors'
@@ -234,15 +235,10 @@ export function LibraryMode(): React.JSX.Element {
       if (allFiles.length > 0) toast(t('ui.imageFilesOnly'), 'info')
       return
     }
-    const read = (f: File): Promise<{ name: string; base64: string }> =>
-      new Promise((resolve, reject) => {
-        const reader = new FileReader()
-        reader.onload = (ev) =>
-          resolve({ name: f.name, base64: (ev.target?.result as string) ?? '' })
-        reader.onerror = () => reject(reader.error ?? new Error('read error'))
-        reader.onabort = () => reject(new Error('read aborted'))
-        reader.readAsDataURL(f)
-      })
+    const read = async (f: File): Promise<{ name: string; base64: string }> => ({
+      name: f.name,
+      base64: await readFileAsDataUrl(f)
+    })
     const results = await Promise.allSettled(files.map(read))
     const ok = results
       .filter(
