@@ -1,63 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { keychain as env } from './support/keychain-fake'
 
-/**
- * safeStorage를 흉내 낸다. 실제 OS 암호문처럼 "v10" 머리 + 인쇄 불가 바이트로 만들어,
- * 키체인이 없는 실행이 이를 평문으로 오인하면 쓰레기 문자열이 되도록 한다.
- */
-const env = vi.hoisted(() => {
-  const settings = new Map<string, string>()
-  const state = { available: true, writes: 0 }
-  const encryptString = (value: string): Buffer => {
-    const body = Buffer.from(value, 'utf-8').map((byte) => byte ^ 0xa5)
-    return Buffer.concat([Buffer.from('v10'), body])
-  }
-  const decryptString = (buf: Buffer): string => {
-    if (!state.available) throw new Error('safeStorage unavailable')
-    if (buf.subarray(0, 3).toString() !== 'v10') throw new Error('bad ciphertext')
-    return Buffer.from(buf.subarray(3).map((byte) => byte ^ 0xa5)).toString('utf-8')
-  }
-  const db = {
-    prepare(sql: string) {
-      return {
-        get: (key: string) => {
-          const value = settings.get(key)
-          return value === undefined ? undefined : { value }
-        },
-        run: (key: string, value?: string) => {
-          state.writes++
-          if (sql.startsWith('DELETE')) settings.delete(key)
-          else settings.set(key, value as string)
-        }
-      }
-    },
-    transaction<T>(fn: () => T) {
-      // better-sqlite3처럼 실패하면 트랜잭션 안의 변경을 모두 되돌린다
-      return () => {
-        const snapshot = new Map(settings)
-        try {
-          return fn()
-        } catch (err) {
-          settings.clear()
-          for (const [k, v] of snapshot) settings.set(k, v)
-          throw err
-        }
-      }
-    }
-  }
-  return { settings, state, encryptString, decryptString, db }
-})
-
-vi.mock('electron', () => ({
-  safeStorage: {
-    isEncryptionAvailable: () => env.state.available,
-    encryptString: (value: string) => {
-      if (!env.state.available) throw new Error('safeStorage unavailable')
-      return env.encryptString(value)
-    },
-    decryptString: (buf: Buffer) => env.decryptString(buf)
-  }
-}))
-vi.mock('../src/main/db/index', () => ({ getDb: () => env.db }))
+vi.mock('electron', () => import('./support/keychain-fake').then((m) => m.electronMock))
+vi.mock('../src/main/db/index', () => import('./support/keychain-fake').then((m) => m.dbMock))
 
 const store = await import('../src/main/db/settings')
 
