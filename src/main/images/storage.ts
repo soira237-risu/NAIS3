@@ -15,6 +15,7 @@ import { getDb } from '../db'
 import { getSetting } from '../db/settings'
 import { placeholders } from '../db/sql'
 import { indexImage, isSearchAvailable } from '../search/indexer'
+import { PNG_SIG } from './metadata'
 import { buildSearchWhere, HISTORY_SCOPE } from '../search/query'
 import { compileSearchFilter } from '../../shared/search-query'
 
@@ -332,7 +333,6 @@ function payloadWithLocalMetadata(
   return JSON.stringify({ ...JSON.parse(sentPayload), nais3 })
 }
 
-const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const NAIS3_KEYWORD = 'nais3-params'
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256)
