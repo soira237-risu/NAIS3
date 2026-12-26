@@ -524,8 +524,20 @@ export function deleteRefFolder(kind: Kind, id: number): void {
   })()
 }
 
-/** 생성 시 사용할 enabled 항목들의 원본 데이터 */
-export function enabledVibeRows(): {
+interface VibeDbRow {
+  id: number
+  file_path: string
+  strength: number
+  info_extracted: number
+  encoded: string | null
+  encoded_ie: number | null
+}
+
+/** vibe_images rows matching `where` (which may end in ORDER BY), as the generator reads them */
+function vibeRows(
+  where: string,
+  params: number[] = []
+): {
   id: number
   filePath: string
   strength: number
@@ -533,21 +545,13 @@ export function enabledVibeRows(): {
   encoded: string | null
   encodedIe: number | null
 }[] {
-  return (
-    getDb()
-      .prepare(
-        `SELECT id, file_path, strength, info_extracted, encoded, encoded_ie
-         FROM vibe_images WHERE enabled = 1 ORDER BY sort_order, id`
-      )
-      .all() as {
-      id: number
-      file_path: string
-      strength: number
-      info_extracted: number
-      encoded: string | null
-      encoded_ie: number | null
-    }[]
-  ).map((r) => ({
+  const rows = getDb()
+    .prepare(
+      `SELECT id, file_path, strength, info_extracted, encoded, encoded_ie
+       FROM vibe_images WHERE ${where}`
+    )
+    .all(...params) as VibeDbRow[]
+  return rows.map((r) => ({
     id: r.id,
     filePath: r.file_path,
     strength: r.strength,
@@ -557,32 +561,15 @@ export function enabledVibeRows(): {
   }))
 }
 
+/** 생성 시 사용할 enabled 항목들의 원본 데이터 */
+export function enabledVibeRows(): ReturnType<typeof vibeRows> {
+  return vibeRows('enabled = 1 ORDER BY sort_order, id')
+}
+
 /** id 목록으로 조회 (출연 예약 — enabled 무시). 입력 순서 유지 */
-export function vibeRowsByIds(ids: number[]): ReturnType<typeof enabledVibeRows> {
+export function vibeRowsByIds(ids: number[]): ReturnType<typeof vibeRows> {
   if (ids.length === 0) return []
-  const rows = (
-    getDb()
-      .prepare(
-        `SELECT id, file_path, strength, info_extracted, encoded, encoded_ie
-         FROM vibe_images WHERE id IN (${placeholders(ids.length)})`
-      )
-      .all(...ids) as {
-      id: number
-      file_path: string
-      strength: number
-      info_extracted: number
-      encoded: string | null
-      encoded_ie: number | null
-    }[]
-  ).map((r) => ({
-    id: r.id,
-    filePath: r.file_path,
-    strength: r.strength,
-    infoExtracted: r.info_extracted,
-    encoded: r.encoded,
-    encodedIe: r.encoded_ie
-  }))
-  const byId = new Map(rows.map((r) => [r.id, r]))
+  const byId = new Map(vibeRows(`id IN (${placeholders(ids.length)})`, ids).map((r) => [r.id, r]))
   return ids.flatMap((id) => byId.get(id) ?? [])
 }
 
@@ -592,60 +579,44 @@ export function saveVibeEncoding(id: number, encoded: string, ie: number): void 
     .run(encoded, ie, id)
 }
 
-export function enabledCharRefRows(): {
+interface CharRefDbRow {
+  file_path: string
+  ref_type: string
+  strength: number
+  fidelity: number
+}
+
+function charRefRow(r: CharRefDbRow): {
   filePath: string
   refType: string
   strength: number
   fidelity: number
-}[] {
+} {
+  return { filePath: r.file_path, refType: r.ref_type, strength: r.strength, fidelity: r.fidelity }
+}
+
+export function enabledCharRefRows(): ReturnType<typeof charRefRow>[] {
   const rows = getDb()
     .prepare(
       `SELECT file_path, ref_type, strength, fidelity
        FROM charref_images WHERE enabled = 1 ORDER BY sort_order, id`
     )
-    .all() as { file_path: string; ref_type: string; strength: number; fidelity: number }[]
-  return rows.map((r) => ({
-    filePath: r.file_path,
-    refType: r.ref_type,
-    strength: r.strength,
-    fidelity: r.fidelity
-  }))
+    .all() as CharRefDbRow[]
+  return rows.map(charRefRow)
 }
 
 /** id 목록으로 조회 (출연 예약 — enabled 무시). 입력 순서 유지 */
-export function charRefRowsByIds(ids: number[]): ReturnType<typeof enabledCharRefRows> {
+export function charRefRowsByIds(ids: number[]): ReturnType<typeof charRefRow>[] {
   if (ids.length === 0) return []
   const rows = getDb()
     .prepare(
       `SELECT id, file_path, ref_type, strength, fidelity
        FROM charref_images WHERE id IN (${placeholders(ids.length)})`
     )
-    .all(...ids) as {
-    id: number
-    file_path: string
-    ref_type: string
-    strength: number
-    fidelity: number
-  }[]
-  const mapped = rows.map((r) => ({
-    filePath: r.file_path,
-    refType: r.ref_type,
-    strength: r.strength,
-    fidelity: r.fidelity,
-    id: r.id
-  }))
-  const byId = new Map(mapped.map((r) => [r.id, r]))
+    .all(...ids) as (CharRefDbRow & { id: number })[]
+  const byId = new Map(rows.map((r) => [r.id, r]))
   return ids.flatMap((id) => {
     const row = byId.get(id)
-    return row
-      ? [
-          {
-            filePath: row.filePath,
-            refType: row.refType,
-            strength: row.strength,
-            fidelity: row.fidelity
-          }
-        ]
-      : []
+    return row ? [charRefRow(row)] : []
   })
 }
