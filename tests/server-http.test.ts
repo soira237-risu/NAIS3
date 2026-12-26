@@ -54,29 +54,15 @@ type RawResponse = {
 }
 
 /** node:http request, so Host/Origin and unnormalized paths go out exactly as written. */
-function raw(
+async function raw(
   port: number,
   method: string,
   path: string,
   headers: Record<string, string> = {},
   body?: string | Buffer
 ): Promise<RawResponse> {
-  return new Promise((resolve, reject) => {
-    const req = httpRequest({ host: '127.0.0.1', port, method, path, headers }, (res) => {
-      const chunks: Buffer[] = []
-      res.on('data', (chunk: Buffer) => chunks.push(chunk))
-      res.on('end', () =>
-        resolve({
-          status: res.statusCode ?? 0,
-          headers: res.headers,
-          body: Buffer.concat(chunks).toString('utf-8')
-        })
-      )
-      res.on('error', reject)
-    })
-    req.on('error', reject)
-    req.end(body)
-  })
+  const response = await rawBytes(port, method, path, headers, body)
+  return { ...response, body: response.body.toString('utf-8') }
 }
 
 /** raw() with the body as bytes and no decoding, for compressed answers. */
