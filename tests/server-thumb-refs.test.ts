@@ -4,10 +4,10 @@ import * as client from '../src/renderer/src/server-client/thumb-cache'
 import { createMemoryThumbCache } from './support/memory-thumb-cache'
 import {
   createServerApi,
-  type EventSourceLike,
   type ServerApiOptions,
   type ServerNaisApi
 } from '../src/renderer/src/server-client/server-api'
+import { FakeEventSource } from './support/fake-event-source'
 
 // Card list thumbnails as references: the server side (src/server/http/thumb-refs.ts) and the
 // web client side (server-client/thumb-cache.ts), joined by a fake server that answers exactly
@@ -63,13 +63,6 @@ type FakeServer = {
   set: (next: Card[]) => void
 }
 
-/** No events in these tests */
-const silentEvents = (): EventSourceLike => ({
-  readyState: 0,
-  addEventListener: () => undefined,
-  close: () => undefined
-})
-
 /** A fake server with the real invoke/thumbs behaviour over a mutable card list. */
 function fakeServer(initial: Card[]): FakeServer {
   let cards = initial
@@ -102,7 +95,7 @@ function fakeServer(initial: Card[]): FakeServer {
 function api(fake: FakeServer, thumbCache: ServerApiOptions['thumbCache']): ServerNaisApi {
   return createServerApi({
     fetch: fake.fetch,
-    createEventSource: silentEvents,
+    createEventSource: () => new FakeEventSource(),
     clientId: 'client-1',
     thumbCache
   })
@@ -170,7 +163,7 @@ describe('thumbnail references: web client', () => {
     }) as unknown as typeof fetch
     const raced = await createServerApi({
       fetch: racing,
-      createEventSource: silentEvents,
+      createEventSource: () => new FakeEventSource(),
       thumbCache: vanishing
     }).invoke('chars:list', undefined)
     expect(raced).toEqual(cardList([{ ...cards[0], thumbnail: picture('z') }]))
