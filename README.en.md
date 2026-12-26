@@ -1,13 +1,13 @@
 <div align="center">
 
-# NAIS3
+# NAIS3 Web
 
 <img src="build/icon-win.png" width="128" alt="NAIS3" />
 
-**NovelAI Image Studio 3** — A desktop app for NovelAI image generation
+**A fork that runs NAIS3 as a Docker server, used from a PC, tablet, or phone browser**
 
-[![Discord](https://img.shields.io/badge/Discord-Contact-5865F2?logo=discord&logoColor=white)](https://discord.gg/29XXFxHhyu)
-[![Patreon](https://img.shields.io/badge/Patreon-Support-FF424D?logo=patreon&logoColor=white)](https://www.patreon.com/c/sunakgo)
+[![Docker](https://github.com/soira237-risu/NAIS3/actions/workflows/docker.yml/badge.svg?branch=web)](https://github.com/soira237-risu/NAIS3/actions/workflows/docker.yml)
+[![Image](https://img.shields.io/badge/ghcr.io-nais3-2496ED?logo=docker&logoColor=white)](https://github.com/soira237-risu/NAIS3/pkgs/container/nais3)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue)](LICENSE)
 
 [한국어](README.md) · English
@@ -16,75 +16,136 @@
 
 ---
 
-NAIS3 is the successor to NAIS2, a desktop application built to make NovelAI image generation fast and reliable. It is designed for heavy users who manage hundreds of characters and presets and generate tens of thousands of images.
+[NAIS3](https://github.com/sunanakgo/NAIS3) is a desktop app for NovelAI image generation. This repository is an unofficial fork that runs it in a Docker container on a NAS or other server. The server does the generating and saving, so the queue keeps going after you close the browser, and every device opens the same workspace.
 
-## Features
+> [!WARNING]
+> **The app has no login.** Anyone who can reach it can generate images with your registered NovelAI account. Do not expose the port to your LAN or the internet; use it only inside a private network such as [Tailscale](https://tailscale.com/).
 
-- **Generation** — Text-to-image, image-to-image, and inpainting. Byte-for-byte payload parity with the NovelAI web app for consistent seeds, plus live streaming previews
-- **Prompt comments** — Text from `#` to the end of the line is treated as a comment and excluded from requests (supported in base, character, and fragment prompts; shown with a gray background)
-- **Character prompts** — Save characters to a library, organize them into folders, set their positions, and activate up to six at once
-- **Fragments (wildcards)** — Insert fragments into prompts with `<name>`; randomly select one of multiple lines
-- **Vibe Transfer / Character Reference** — Manage images in a library with cached encodings
-- **Scene mode** — Save prompts for each scene, queue them, and generate in batches
-- **Director tools** — Background removal, line art, sketches, colorization, expression changes, image cleanup, and upscaling
-- **Metadata** — Read prompts, parameters, characters, UC presets, and quality tags from PNG metadata and stealth chunks
-- **Prompt presets** — Save and load frequently used prompt and negative prompt pairs
-- **Backups** — Export and import workspace data and library assets as `.nais` files (also supports importing legacy NAIS3 and NAIS2 JSON backups)
-- **Automatic updates** — Based on GitHub Releases
-- **More** — Light and dark themes, estimated Anlas usage, tag autocomplete (including artist tags), and keyboard shortcuts
+For the desktop app (Windows and macOS), use the [upstream releases](https://github.com/sunanakgo/NAIS3/releases). This fork does not publish desktop installers.
 
-## Download
+## What this fork changes
 
-Get the latest version from [Releases](../../releases). (macOS `.dmg` / Windows `.exe`)
+- **Docker server** — The app's main process runs on Node.js without Electron. GitHub Actions builds and tests the image, then publishes it to GHCR.
+- **Phone and tablet layouts** — Bottom tabs on phones and two columns on tablets, with pinch zoom, touch reordering, and back-button support. It can be installed to the home screen as a PWA.
+- **Files through the browser** — Uploads and downloads replace the desktop file dialogs, including saving images and importing or exporting `.nais` backups.
+- **Queue kept across restarts** — Unfinished items are saved. After a restart they come back on hold, and you choose whether to resume.
+- **Anlas protection on failures** — A request that may already have been charged is never resent automatically. Account or balance errors and repeated failures stop the queue.
+- **Less traffic** — Responses are compressed, and thumbnails and full images are reused from the browser cache.
 
-## Tech stack
+Generation, image-to-image, inpainting, character prompts, fragments, Vibe Transfer, scene mode, Director tools, and the rest work as they do upstream. See the [upstream README](https://github.com/sunanakgo/NAIS3/blob/main/README.en.md) for the full feature list.
 
-- [Electron](https://www.electronjs.org/) + [electron-vite](https://electron-vite.org/)
-- [React](https://react.dev/) 19 + [TypeScript](https://www.typescriptlang.org/)
-- [Tailwind CSS](https://tailwindcss.com/) v4
-- [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) (local database) · [Zustand](https://github.com/pmndrs/zustand) · [sharp](https://sharp.pixelplumbing.com/)
+### Not available on the web
+
+- The embedded web browser, opening folders in the file manager, and in-app updates
+- Changing the save folder in the app's settings (Docker volumes set it)
+- Inpaint mask editing and Director tools on phones (use a tablet or PC)
+
+## Quick start
+
+You need Docker on an x86-64 (amd64) machine. There is no ARM image.
+
+```sh
+docker run -d --name nais3 \
+  -p 127.0.0.1:8585:8080 \
+  -v nais3-data:/data \
+  ghcr.io/soira237-risu/nais3:latest
+```
+
+Open <http://127.0.0.1:8585> on the same computer and register your NovelAI token. This setup stores the token unencrypted, so use the installation below for a server you intend to keep.
+
+## Install on a NAS or server
+
+This needs Docker Compose v2. The paths below are Synology examples.
+
+**1. Download the files**
+
+```sh
+mkdir -p /volume1/docker/nais3 && cd /volume1/docker/nais3
+base=https://raw.githubusercontent.com/soira237-risu/NAIS3/web/deploy
+curl -fsSLO $base/docker-compose.yml
+curl -fsSLO $base/nas-deploy.sh
+curl -fsSL $base/.env.example -o .env
+chmod 600 .env && chmod +x nas-deploy.sh
+```
+
+**2. Fill in `.env`**
+
+| Variable | Meaning |
+|---|---|
+| `NAIS3_DATA_DIR` | Folder for the database, backups, and library. Must be a local volume, not SMB or NFS |
+| `NAIS3_PICTURES_DIR` | Folder for generated images |
+| `PUID` / `PGID` | Owner of both folders. Check with `id <user>` |
+| `NAIS_SECRET_KEY` | Key that encrypts your NovelAI tokens. Generate it with `openssl rand -base64 32` and keep a copy; if you lose it, you must register the tokens again |
+| `NAIS_ALLOWED_HOSTS` | Host names the server accepts, e.g. `nas.example.ts.net` |
+| `NAIS3_MEM_LIMIT` | Container memory limit. Default `768m` |
+
+Comments in [`.env.example`](deploy/.env.example) describe the other variables.
+
+**3. Start it**
+
+```sh
+sudo ./nas-deploy.sh
+```
+
+The script prepares the folders, pulls the image, starts the container, and waits until it is healthy.
+
+**4. Connect from other devices**
+
+The port is open only to the server itself (`127.0.0.1`). With Tailscale, run this on the server:
+
+```sh
+sudo tailscale serve --bg --https=8443 http://127.0.0.1:8585
+```
+
+Devices on the same tailnet can then open `https://<server's tailnet name>:8443/`. Copying images to the clipboard, notifications, and home screen installation need an HTTPS address like this one.
+
+### Moving from the desktop app
+
+Export a `.nais` backup from the desktop app, then import it on the web under Settings → Storage. The server restarts by itself after the restore. `NAIS_UPLOAD_LIMIT_MB` sets the upload limit (512 MB by default).
+
+### Updating and rolling back
+
+```sh
+sudo ./nas-deploy.sh                 # update to the latest version
+sudo ./nas-deploy.sh <commit SHA>    # run a specific version
+```
+
+Image tags are `latest` and the full 40-character commit SHA on the `web` branch. If a newer version changed the database format, an older one may not be able to open it, so make a backup before updating.
 
 ## Development
 
-```bash
-pnpm install      # Install dependencies
-pnpm run dev      # Start development mode
-pnpm run dev:web  # Start browser development mode (127.0.0.1:5173)
-pnpm run build    # Typecheck and build
-pnpm test         # Run tests
-pnpm run test:db  # Verify real SQLite upgrades and backups (Electron Node mode)
+Use Node.js 22.13 or later and the pnpm version pinned in `package.json`.
 
-# Packaging
-pnpm run build:mac    # macOS (.dmg)
-pnpm run build:win    # Windows (.exe)
+The server commands need `NAIS_DATA_DIR`. Point it at a development folder, never at data you use.
+
+```bash
+pnpm install
+export NAIS_DATA_DIR=/tmp/nais3-dev
+pnpm run build:server-all   # Build the server and web client
+pnpm run start:server       # Run the built server (127.0.0.1:8080 by default)
+pnpm run dev:server         # Development mode (http://127.0.0.1:5273)
+
+pnpm run typecheck
+pnpm test                   # Unit and SQLite tests
+pnpm run test:server        # Server generation flow against a fake NovelAI
+
+docker build -f deploy/Dockerfile -t nais3 .
 ```
 
-Browser development mode uses an IndexedDB workspace separate from Electron.
-API tokens are stored in the development browser profile and are not included in workspace JSON backups.
-Browser backups are restored in browser mode, and restoring preserves the currently registered accounts.
-Scene/fragment ZIP handling and the embedded webview are only available in Electron.
+| Path | Contents |
+|---|---|
+| `src/server/` | HTTP server and Electron replacement modules |
+| `src/renderer/src/server-client/` | Browser client and PWA |
+| `deploy/` | Dockerfile, Compose file, and deployment scripts |
 
-See the [release guide](RELEASING.md) for tag builds, draft validation, and publishing releases.
+`main` mirrors upstream; this fork's work is on `web`.
 
-## Contributing translations
+## Upstream project
 
-The UI supports Korean, English, and Simplified Chinese. You can change the language under Settings → Appearance → Language.
-Translations are managed in per-language catalogs with stable message IDs.
-See the [translation contribution guide](CONTRIBUTING.md) for instructions on editing text and adding languages.
-Validate translation changes with `pnpm i18n:check`.
+NAIS3 is made by [sunanakgo](https://github.com/sunanakgo). For questions about the original app or to support its author, use their [Discord](https://discord.gg/29XXFxHhyu) and [Patreon](https://www.patreon.com/c/sunakgo). Problems specific to the Docker or web version belong to this fork, so please do not report them to the upstream author.
 
-## Contact & support
-
-- 💬 **Discord**: <https://discord.gg/29XXFxHhyu>
-- ❤️ **Patreon**: <https://www.patreon.com/c/sunakgo>
-
-## Thanks to
-
-The following projects served as references for understanding the NovelAI API:
-
-- **SDStudio**
-- **NAIA 2.0**
+Upstream used **SDStudio** and **NAIA 2.0** as references for understanding the NovelAI API.
 
 ## License
 
-This project is distributed under the [GNU General Public License v3.0](LICENSE).
+Distributed under the [GNU General Public License v3.0](LICENSE), the same as upstream.
