@@ -70,7 +70,7 @@ export function setSearchProgressListener(listener: (status: SearchIndexStatus) 
   progressListener = listener
 }
 
-function upsertImageDoc(
+export function upsertImageDoc(
   db: Database.Database,
   id: number,
   doc: SearchDocument,

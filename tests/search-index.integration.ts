@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { migrations } from '../src/main/db/migrations'
+import { upsertImageDoc } from '../src/main/search/indexer'
 import { ensureSearchSchema, SEARCH_INDEX_REVISION } from '../src/main/search/schema'
 import {
   buildSearchWhere,
@@ -8,7 +9,7 @@ import {
   LIBRARY_SCOPE,
   searchFacets
 } from '../src/main/search/query'
-import { searchDocumentFromPayload, type SearchDocument } from '../src/shared/search-extract'
+import { searchDocumentFromPayload } from '../src/shared/search-extract'
 import { compileSearchFilter } from '../src/shared/search-query'
 import type { ImageSearchFilter } from '../src/shared/types'
 
@@ -23,27 +24,6 @@ beforeEach(() => {
 afterEach(() => {
   db.close()
 })
-
-function upsertImageMeta(id: number, doc: SearchDocument, createdAt: string): void {
-  db.prepare(
-    `INSERT INTO image_search_meta
-       (image_id, kind, model_id, seed, created_at, prompt_text, artist_text, character_text)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(image_id) DO UPDATE SET
-       kind = excluded.kind, model_id = excluded.model_id, seed = excluded.seed,
-       created_at = excluded.created_at, prompt_text = excluded.prompt_text,
-       artist_text = excluded.artist_text, character_text = excluded.character_text`
-  ).run(
-    id,
-    doc.kind,
-    doc.modelId,
-    doc.seed,
-    createdAt,
-    doc.promptText,
-    doc.artistText,
-    doc.characterText
-  )
-}
 
 function addImage(input: {
   kind: string
@@ -75,7 +55,8 @@ function addImage(input: {
         input.favorite ? 1 : 0
       ).lastInsertRowid
   )
-  upsertImageMeta(
+  upsertImageDoc(
+    db,
     id,
     searchDocumentFromPayload(payload, { kind: input.kind, seed: input.seed }),
     createdAt
@@ -281,7 +262,8 @@ describe('history search', () => {
   })
 
   it('keeps the full-text index in step with updates and deletes', () => {
-    upsertImageMeta(
+    upsertImageDoc(
+      db,
       blue,
       searchDocumentFromPayload(JSON.stringify({ input: 'green eyes' }), {
         kind: 't2i',
