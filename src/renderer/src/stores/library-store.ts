@@ -59,8 +59,6 @@ interface LibraryState {
   moveToStack: (imageIds: number[], stackId: number | null) => Promise<void>
   /** 임의 이미지들로 새 스택 생성 (우클릭 "새 스택…") */
   createStackWith: (name: string, imageIds: number[]) => Promise<void>
-  /** 파일 경로들을 특정 스택으로 가져오기 (스택 카드에 드롭) */
-  importToStack: (stackId: number, filePaths: string[]) => Promise<void>
 }
 
 export const useLibraryStore = create<LibraryState>((set, get) => ({
@@ -259,13 +257,6 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     set({ selection: new Set() })
     toast(t('ui.stackValueCreated', name), 'success')
     await get().load(true)
-  },
-  importToStack: async (stackId, filePaths) => {
-    const { count } = await window.nais.invoke('library:importPaths', { filePaths, stackId })
-    if (count > 0) {
-      toast(t('ui.valueImagesAddedToStack', count), 'success')
-      await get().load(true)
-    }
   }
 }))
 

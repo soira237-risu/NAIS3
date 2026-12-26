@@ -12,7 +12,6 @@ import { t } from '../lib/i18n'
 interface CharactersState {
   folders: ListFolder[]
   items: CharacterCard[]
-  loaded: boolean
   overlayOpen: boolean
   /** Candidate range from the last random call; retained only for this renderer session. */
   randomCandidateIds: number[]
@@ -45,7 +44,6 @@ interface CharactersState {
 export const useCharactersStore = create<CharactersState>((set, get) => ({
   folders: [],
   items: [],
-  loaded: false,
   overlayOpen: false,
   randomCandidateIds: [],
   toggleOverlay: () => set({ overlayOpen: !get().overlayOpen }),
@@ -53,7 +51,7 @@ export const useCharactersStore = create<CharactersState>((set, get) => ({
 
   load: async () => {
     const { folders, items } = await window.nais.invoke('chars:list', undefined)
-    set({ folders, items: canonicalize(folders, items), loaded: true })
+    set({ folders, items: canonicalize(folders, items) })
   },
 
   createCard: async (folderId, maxCharacters = 6) => {

@@ -32,7 +32,6 @@ describe('random character generation handoff', () => {
     useCharactersStore.setState({
       folders: [],
       items: [character(1, 'alpha'), character(2, 'beta')],
-      loaded: true,
       randomCandidateIds: []
     })
     useGenerationStore.setState({

@@ -9,7 +9,6 @@ interface FragmentsState {
   items: Fragment[]
   /** Generation resolves duplicate normalized paths in database order, not folder display order. */
   referenceOrder: number[]
-  loaded: boolean
   overlayOpen: boolean
   setOverlayOpen: (open: boolean) => void
   editingId: number | null
@@ -38,7 +37,6 @@ export const useFragmentsStore = create<FragmentsState>((set, get) => ({
   folders: [],
   items: [],
   referenceOrder: [],
-  loaded: false,
   overlayOpen: false,
   setOverlayOpen: (overlayOpen) => set({ overlayOpen }),
   editingId: null,
@@ -58,8 +56,7 @@ export const useFragmentsStore = create<FragmentsState>((set, get) => ({
     set({
       folders,
       items: canonicalize(folders, items),
-      referenceOrder: items.map((f) => f.id),
-      loaded: true
+      referenceOrder: items.map((f) => f.id)
     })
   },
 

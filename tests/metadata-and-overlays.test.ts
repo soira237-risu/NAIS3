@@ -51,7 +51,7 @@ describe('metadataRequestPatch UC preset handling', () => {
 describe('async dialog stores race and error guards', () => {
   beforeEach(() => {
     useArtistTagsStore.setState({ open: false, loading: false, tags: [], error: null })
-    useMetadataStore.setState({ open: false, loading: false, meta: null, error: null })
+    useMetadataStore.setState({ open: false, loading: false, meta: null })
     useToastStore.setState({ toasts: [] })
   })
 
@@ -135,7 +135,7 @@ describe('refs-store pending patch flush', () => {
       }),
       on: () => () => {}
     } as unknown as NaisApi
-    useVibesStore.setState({ folders: [], items: [vibe(8)], loaded: true })
+    useVibesStore.setState({ folders: [], items: [vibe(8)] })
 
     useVibesStore.getState().update(8, { strength: 0.4 })
     await useVibesStore.getState().load()
@@ -154,7 +154,7 @@ describe('refs-store pending patch flush', () => {
       }),
       on: () => () => {}
     } as unknown as NaisApi
-    useVibesStore.setState({ folders: [], items: [vibe(9)], loaded: true })
+    useVibesStore.setState({ folders: [], items: [vibe(9)] })
 
     useVibesStore.getState().update(9, { strength: 0.3 })
     await useVibesStore.getState().duplicate(9)

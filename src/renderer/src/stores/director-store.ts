@@ -9,7 +9,6 @@ interface DirectorState {
   /** 이미지 스택(base64) — 마지막이 현재. 툴 적용 시 결과가 자동으로 push되어 이어서 처리 */
   stack: string[]
   loading: boolean
-  error: string | null
   /** 툴 클릭 한 번으로 바로 실행 (기본 off — 고른 뒤 하단 버튼으로 실행) */
   instantRun: boolean
   /** 무료 배경 제거(HF Space) 진행 상태 — 실행 중일 때만 */
@@ -36,7 +35,6 @@ interface DirectorState {
 export const useDirectorStore = create<DirectorState>((set, get) => ({
   stack: [],
   loading: false,
-  error: null,
   instantRun: false,
   freeBgProgress: null,
   freeBgConsent: false,
@@ -45,12 +43,12 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
     const s = get().stack
     return s.length > 0 ? s[s.length - 1] : null
   },
-  setSource: (base64) => set({ stack: base64 ? [base64] : [], error: null }),
+  setSource: (base64) => set({ stack: base64 ? [base64] : [] }),
 
   run: async (method, opts) => {
     const cur = get().current()
     if (!cur || get().loading) return
-    set({ loading: true, error: null })
+    set({ loading: true })
     const stack = get().stack
     try {
       const res = await window.nais.invoke('director:run', {
@@ -60,7 +58,7 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
         defry: opts?.defry
       })
       if ('error' in res) {
-        set({ loading: false, error: null })
+        set({ loading: false })
         toast(res.error, 'error')
         return
       }
@@ -68,7 +66,7 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
       settleResult(stack, res.base64, { loading: false })
       void useGenerationStore.getState().refreshHistory()
     } catch (e) {
-      set({ loading: false, error: null })
+      set({ loading: false })
       toast(e instanceof Error ? e.message : String(e), 'error')
     }
   },
@@ -76,19 +74,19 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
   upscale: async () => {
     const cur = get().current()
     if (!cur || get().loading) return
-    set({ loading: true, error: null })
+    set({ loading: true })
     const stack = get().stack
     try {
       const res = await window.nais.invoke('images:upscale', { imageBase64: cur })
       if ('error' in res) {
-        set({ loading: false, error: null })
+        set({ loading: false })
         toast(res.error, 'error')
         return
       }
       settleResult(stack, res.base64, { loading: false })
       void useGenerationStore.getState().refreshHistory()
     } catch (e) {
-      set({ loading: false, error: null })
+      set({ loading: false })
       toast(e instanceof Error ? e.message : String(e), 'error')
     }
   },
@@ -96,7 +94,7 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
   removeBackgroundFree: async () => {
     const cur = get().current()
     if (!cur || get().loading) return
-    set({ loading: true, error: null, freeBgProgress: null })
+    set({ loading: true, freeBgProgress: null })
     const off = window.nais.on('images:removeBackgroundFreeProgress', (freeBgProgress) => {
       if (get().loading) set({ freeBgProgress })
     })
@@ -121,7 +119,7 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
 
   applyLocal: async (base64, kind) => {
     // 로컬 연산이라 loading 없이 즉시 push — undo/결과 뱃지는 스택 기반이라 그대로 동작
-    set({ stack: [...get().stack, base64], error: null })
+    set({ stack: [...get().stack, base64] })
     try {
       const res = await window.nais.invoke('images:saveLocal', { base64, kind })
       if ('error' in res) {
@@ -136,7 +134,7 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
 
   undo: () => {
     const s = get().stack
-    if (s.length > 1) set({ stack: s.slice(0, -1), error: null })
+    if (s.length > 1) set({ stack: s.slice(0, -1) })
   },
 
   clear: () => {
@@ -144,7 +142,7 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
     const gen = useGenerationStore.getState()
     if (gen.source && stack.includes(gen.source.imageBase64)) gen.setSource(null)
     if (gen.inpaintTarget && stack.includes(gen.inpaintTarget.base64)) gen.cancelInpaint()
-    set({ stack: [], error: null })
+    set({ stack: [] })
   },
 
   setInstantRun: (instantRun) => {

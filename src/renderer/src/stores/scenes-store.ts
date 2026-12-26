@@ -8,8 +8,6 @@ import type { GenerationRequest, Scene, SceneCast, SceneImage, ScenePreset } fro
 import { enabledCharacters, useCharactersStore } from './characters-store'
 import { randomSeed, useGenerationStore } from './generation-store'
 
-export { appendPrompt } from '@shared/scene-request'
-
 const PAGE = 80 // 씬 상세 이미지 페이지 크기 (수만 장 대비: 한 번에 전부 로드 금지)
 let reserving = false
 let loadSeq = 0 // load() 비동기 응답 순서 보장용
@@ -529,7 +527,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     const castId = get().activeCastId
     const cast = castId === '' ? null : (get().casts.find((c) => c.id === castId) ?? null)
     const { blocked } = await window.nais.invoke('queue:enqueue', {
-      request: { ...applySceneRequest(buildCastRequest(cast), scene), seed: sceneSeed(0) },
+      request: { ...applySceneRequest(buildCastRequest(cast), scene), seed: sceneSeed() },
       count: 1
     })
     if (blocked) toast(blocked, 'error')
@@ -570,9 +568,9 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
 }))
 
 /** 씬 생성 시드 — 시드 고정을 존중 (고정이면 base+offset, 아니면 랜덤) */
-function sceneSeed(offset: number): number {
+function sceneSeed(): number {
   const g = useGenerationStore.getState()
-  return g.seedLocked && g.request.seed >= 0 ? (g.request.seed + offset) % 4294967296 : randomSeed()
+  return g.seedLocked && g.request.seed >= 0 ? g.request.seed % 4294967296 : randomSeed()
 }
 
 /**

@@ -60,7 +60,6 @@ export function MetadataDialog(): React.JSX.Element {
   const open = useMetadataStore((s) => s.open)
   const loading = useMetadataStore((s) => s.loading)
   const meta = useMetadataStore((s) => s.meta)
-  const error = useMetadataStore((s) => s.error)
   const imageSrc = useMetadataStore((s) => s.imageSrc)
   const close = useMetadataStore((s) => s.close)
   const applyToMain = useMetadataStore((s) => s.applyToMain)
@@ -103,11 +102,6 @@ export function MetadataDialog(): React.JSX.Element {
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-16 text-muted">
             <Loader2 size={18} className="animate-spin" /> {t('ui.reading')}
-          </div>
-        ) : error ? (
-          <div className="flex flex-col items-center gap-3 py-14 text-danger-ink">
-            <ImageOff size={30} strokeWidth={1.4} />
-            <p className="text-[13px]">{error}</p>
           </div>
         ) : meta ? (
           <div className="flex min-h-0 flex-1 gap-4 overflow-y-auto p-5 max-md:flex-col max-md:p-4">

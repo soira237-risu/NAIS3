@@ -14,9 +14,7 @@ import { toast } from './toast-store'
 interface RefsState<T extends { id: number; folderId: number | null }> {
   folders: ListFolder[]
   items: T[]
-  loaded: boolean
   overlayOpen: boolean
-  toggleOverlay: () => void
   setOverlayOpen: (open: boolean) => void
   load: () => Promise<void>
   add: (folderId: number | null) => Promise<void>
@@ -75,15 +73,13 @@ function makeRefsStore<T extends { id: number; folderId: number | null }>(ns: st
   return create<RefsState<T>>((set, get) => ({
     folders: [],
     items: [],
-    loaded: false,
     overlayOpen: false,
-    toggleOverlay: () => set({ overlayOpen: !get().overlayOpen }),
     setOverlayOpen: (overlayOpen) => set({ overlayOpen }),
 
     load: async () => {
       await flushAllPatches()
       const { folders, items } = await window.nais.invoke(ch.list, undefined)
-      set({ folders, items: canonicalize(folders, items as T[]), loaded: true })
+      set({ folders, items: canonicalize(folders, items as T[]) })
     },
     add: async (folderId) => {
       const { count } = await window.nais.invoke(ch.add, { folderId })
@@ -213,11 +209,4 @@ export const REFERENCE_TYPE_LABELS: Record<BaseReferenceType, MessageId> = {
   style: 'ui.referenceTypeStyle',
   costume: 'ui.referenceTypeOutfit',
   delta: 'ui.referenceTypeDelta'
-}
-
-export function enabledRefCount(): { vibes: number; crefs: number } {
-  return {
-    vibes: useVibesStore.getState().items.filter((v) => v.enabled).length,
-    crefs: useCharRefsStore.getState().items.filter((c) => c.enabled).length
-  }
 }

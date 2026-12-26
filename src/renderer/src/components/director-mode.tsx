@@ -181,7 +181,6 @@ export function DirectorMode(): React.JSX.Element {
   const t = useT()
   const stack = useDirectorStore((s) => s.stack)
   const loading = useDirectorStore((s) => s.loading)
-  const error = useDirectorStore((s) => s.error)
   const setSource = useDirectorStore((s) => s.setSource)
   const run = useDirectorStore((s) => s.run)
   const upscale = useDirectorStore((s) => s.upscale)
@@ -507,11 +506,6 @@ export function DirectorMode(): React.JSX.Element {
           <h2 className="text-[13px] font-medium">{t('ui.directorTools')}</h2>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2 no-scrollbar">
-          {error && (
-            <p className="mb-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] text-danger-ink">
-              {error}
-            </p>
-          )}
           {GROUPS.map((group) => (
             <section key={group.id} className="mb-2 last:mb-0">
               <h3 className="px-2.5 pb-1 pt-2 text-[11px] font-medium text-muted">

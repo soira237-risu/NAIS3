@@ -147,7 +147,6 @@ interface MetadataState {
   open: boolean
   loading: boolean
   meta: ImageMetadata | null
-  error: string | null
   /** 팝업에 표시할 이미지 src (파일=nais-image, 드롭=data URL) */
   imageSrc: string | null
   /** 메타데이터를 읽은 원본 (바이브 카드 썸네일용) */
@@ -166,7 +165,6 @@ export const useMetadataStore = create<MetadataState>((set, get) => ({
   open: false,
   loading: false,
   meta: null,
-  error: null,
   imageSrc: null,
   source: null,
 
@@ -179,7 +177,7 @@ export const useMetadataStore = create<MetadataState>((set, get) => ({
       : src.filePath
         ? imageUrl(src.filePath)
         : null
-    set({ open: true, loading: true, meta: null, error: null, imageSrc, source: src })
+    set({ open: true, loading: true, meta: null, imageSrc, source: src })
     try {
       const res = await window.nais.invoke('images:readMetadata', src)
       if (seq !== metadataShowSeq) return
