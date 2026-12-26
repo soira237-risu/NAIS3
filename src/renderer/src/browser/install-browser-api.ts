@@ -249,6 +249,13 @@ async function recordAnlasSpend<T>(
   return result
 }
 
+type TokenFields = Pick<BrowserAccount, 'token' | 'prefix' | 'suffix' | 'length'>
+
+/** A stored token and the parts of it that the account list shows */
+function tokenFields(token: string): TokenFields {
+  return { token, prefix: token.slice(0, 4), suffix: token.slice(-4), length: token.length }
+}
+
 function browserLang(state: { settings: Record<string, string> }): Lang {
   const lang = state.settings.ui_language
   return isLang(lang) ? lang : 'en'
@@ -422,19 +429,13 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
         const token = String(request.token).trim()
         const existing = activeAccount(state)
         if (existing) {
-          existing.token = token
-          existing.prefix = token.slice(0, 4)
-          existing.suffix = token.slice(-4)
-          existing.length = token.length
+          Object.assign(existing, tokenFields(token))
         } else {
           const id = crypto.randomUUID()
           state.accounts.push({
             id,
             label: 'Account 1',
-            token,
-            prefix: token.slice(0, 4),
-            suffix: token.slice(-4),
-            length: token.length,
+            ...tokenFields(token),
             active: true
           })
           state.activeAccountId = id
@@ -503,10 +504,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
       const account = {
         id: crypto.randomUUID(),
         label: String(request.label ?? '').trim() || `Account ${state.accounts.length + 1}`,
-        token,
-        prefix: token.slice(0, 4),
-        suffix: token.slice(-4),
-        length: token.length,
+        ...tokenFields(token),
         active: true
       }
       state.accounts.push(account)
