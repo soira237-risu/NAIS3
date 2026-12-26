@@ -20,3 +20,13 @@ export function hasOpenModal(except: readonly string[] = []): boolean {
   }
   return false
 }
+
+/**
+ * True when a key event goes to a text field (input, textarea or contenteditable), so a
+ * shortcut should leave the key to it. Compares tag names, so checkboxes and readOnly inputs
+ * count too (unlike compact.ts isTextEntry, which asks whether a soft keyboard opens).
+ */
+export function isEditableTarget(target: EventTarget | null): target is HTMLElement {
+  const el = target as HTMLElement | null
+  return el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || !!el?.isContentEditable
+}

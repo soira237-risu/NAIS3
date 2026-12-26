@@ -18,7 +18,7 @@ import { PromptEditor } from './prompt-editor'
 import { ReserveCount } from './reserve-count'
 import { Button } from './ui/button'
 import { useT } from '../lib/i18n'
-import { hasOpenModal } from '../lib/modal-guard'
+import { hasOpenModal, isEditableTarget } from '../lib/modal-guard'
 import { sceneInGeneration } from '../lib/queue-view'
 
 export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
@@ -153,13 +153,8 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       if (lightboxIdx >= 0) return
       if (hasOpenModal() || document.querySelector('[role="menu"][data-state="open"]')) return
-      const target = e.target as HTMLElement | null
-      if (
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.isContentEditable
-      ) {
-        target.blur()
+      if (isEditableTarget(e.target)) {
+        e.target.blur()
         return
       }
       select(null)

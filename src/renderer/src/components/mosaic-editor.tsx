@@ -2,7 +2,7 @@ import { Brush, Eraser, Grid3x3, Loader2, Redo2, RotateCcw, Undo2 } from 'lucide
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useT } from '../lib/i18n'
 import { useImageData } from '../lib/image-data'
-import { hasOpenModal } from '../lib/modal-guard'
+import { hasOpenModal, isEditableTarget } from '../lib/modal-guard'
 import { intSetting, useStoredSetting } from '../lib/stored-setting'
 import { cn } from '../lib/utils'
 import { askConfirm } from '../stores/dialog-store'
@@ -219,13 +219,7 @@ export function MosaicEditorPage({
     const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented) return
       if (hasOpenModal()) return
-      const target = e.target as HTMLElement | null
-      if (
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.isContentEditable
-      )
-        return
+      if (isEditableTarget(e.target)) return
       const hasMod = e.metaKey || e.ctrlKey
       if (hasMod && e.code === 'KeyZ') {
         e.preventDefault()

@@ -31,7 +31,7 @@ import {
   type LocalEditKind
 } from '@shared/types'
 import { useT } from '../lib/i18n'
-import { hasOpenModal } from '../lib/modal-guard'
+import { hasOpenModal, isEditableTarget } from '../lib/modal-guard'
 import { useArtistTagsStore } from '../stores/artist-tags-store'
 import { askConfirm } from '../stores/dialog-store'
 import { openInDirector, useDirectorStore } from '../stores/director-store'
@@ -257,13 +257,7 @@ export function DirectorMode(): React.JSX.Element {
       if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.code !== 'KeyZ') return
       if (inpaint || loading || !isResult || useSidePageStore.getState().page) return
       if (hasOpenModal()) return
-      const target = e.target as HTMLElement | null
-      if (
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.isContentEditable
-      )
-        return
+      if (isEditableTarget(e.target)) return
       e.preventDefault()
       undo()
     }
