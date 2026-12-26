@@ -881,8 +881,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
         { base64: string; space: string } | { attempts: FreeBgRemovalAttempt[] }
       >('remove-background-free', { imageBase64: request.imageBase64 })
       if ('attempts' in result) {
-        const lang = (await readBrowserState()).settings.ui_language
-        const locale = isLang(lang) ? lang : 'en'
+        const locale = browserLang(await readBrowserState())
         return {
           error: freeBgRemovalFailureMessage(result.attempts, (id, ...args) =>
             translate(locale, id, args)
@@ -1270,11 +1269,10 @@ async function promptPresetsDispatch(
       const source = state.promptPresets.find((item) => item.id === request.id)
       if (!source) return { id: 0 }
       const id = nextBrowserId(state)
-      const lang = state.settings.ui_language
       state.promptPresets.push({
         ...structuredClone(source),
         id,
-        name: translate(isLang(lang) ? lang : 'en', 'ui.valueCopy', [source.name])
+        name: translate(browserLang(state), 'ui.valueCopy', [source.name])
       })
       return { id }
     }
