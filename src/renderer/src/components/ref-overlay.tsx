@@ -168,6 +168,13 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
   const renderHeader = (row: { id: number }): React.ReactNode => {
     const item = byId.get(row.id)
     if (!item) return null
+    const badge = (
+      <span className="shrink-0 font-mono text-[10px] text-faint">
+        {kind === 'vibe'
+          ? `s${(item as VibeItem).strength.toFixed(2)}`
+          : referenceTypeBadge((item as CharRefItem).refType)}
+      </span>
+    )
     if (editMode) {
       const checked = selected.has(item.id)
       return (
@@ -198,11 +205,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
           <span className="min-w-0 flex-1 truncate text-[13px] text-ink">
             {item.name || <span className="text-faint">{t('ui.unnamed')}</span>}
           </span>
-          <span className="shrink-0 font-mono text-[10px] text-faint">
-            {kind === 'vibe'
-              ? `s${(item as VibeItem).strength.toFixed(2)}`
-              : referenceTypeBadge((item as CharRefItem).refType)}
-          </span>
+          {badge}
         </div>
       )
     }
@@ -255,11 +258,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
             }
           />
         )}
-        <span className="shrink-0 font-mono text-[10px] text-faint">
-          {kind === 'vibe'
-            ? `s${(item as VibeItem).strength.toFixed(2)}`
-            : referenceTypeBadge((item as CharRefItem).refType)}
-        </span>
+        {badge}
       </div>
     )
   }
