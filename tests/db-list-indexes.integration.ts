@@ -331,7 +331,8 @@ describe('scene lists without reading images rows', () => {
         id,
         filePath: `/s3/${id}.png`,
         seed: id % 6 === 0 ? null : id * 7,
-        favorite: true
+        favorite: true,
+        thumbnailUrl: thumbnailUrl('image', id, `2025-01-01 00:00:${id}`, 3000 + id)
       }))
     })
   })
