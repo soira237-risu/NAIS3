@@ -31,6 +31,7 @@ import { sentReferenceCount } from '@shared/precise-reference'
 import { snapNaiResolution } from '@shared/nai-resolution'
 import { PageNav } from './page-nav'
 import { ThemeToggle } from './theme-toggle'
+import { MAX_PURCHASED_PERCENT, UsageMeter } from './usage-meter'
 
 const isMac = typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac')
 
@@ -164,39 +165,6 @@ function OpusUsageChip(): React.JSX.Element | null {
           <span aria-hidden>{purchased}%</span>
         </>
       )}
-    </span>
-  )
-}
-
-/** NAI 웹 `MaxPurchasedPercent` — 추가 사용량 칸의 최대치 */
-const MAX_PURCHASED_PERCENT = 400
-
-function UsageMeter({
-  fill,
-  className,
-  barClassName
-}: {
-  fill: number
-  className: string
-  barClassName: string
-}): React.JSX.Element {
-  // 빈 트랙(paper)은 칩 배경(surface-2)과 대비가 1.2:1뿐이라, 3:1이 보장된 faint 테두리로
-  // 칸 경계를 그린다 — 추가 사용량 100%일 때 남은 칸도 보이도록
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        'h-1.5 overflow-hidden rounded-full bg-paper inset-ring inset-ring-faint',
-        className
-      )}
-    >
-      <span
-        className={cn(
-          'block h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none',
-          barClassName
-        )}
-        style={{ width: `${Math.min(1, Math.max(0, fill)) * 100}%` }}
-      />
     </span>
   )
 }

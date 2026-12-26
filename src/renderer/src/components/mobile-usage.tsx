@@ -20,9 +20,7 @@ import { cn } from '../lib/utils'
 import { useGenerationStore } from '../stores/generation-store'
 import { useCharRefsStore, useVibesStore } from '../stores/refs-store'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
-
-/** NAI 웹 `MaxPurchasedPercent` — 추가 사용량 칸의 최대치 (타이틀 바와 같다) */
-const MAX_PURCHASED_PERCENT = 400
+import { MAX_PURCHASED_PERCENT, UsageMeter } from './usage-meter'
 
 /**
  * 지금 설정으로 생성하면 드는 Anlas 추정. 프롬프트 패널의 생성 버튼 설명과 같은 입력을 쓴다
@@ -173,7 +171,11 @@ export function MobileUsageButton(): React.JSX.Element | null {
                 {percent}%
               </span>
             </div>
-            <Meter fill={percent / 100} barClassName={depleted ? 'bg-danger' : 'bg-accent'} />
+            <UsageMeter
+              fill={percent / 100}
+              className="block"
+              barClassName={depleted ? 'bg-danger' : 'bg-accent'}
+            />
             <p className="text-[11.5px] leading-snug text-muted">
               {gauge.isNegative
                 ? `${t('ui.v5RechargeGaugeDepletedAnlasIsUsedUntilItRecharges')} · ${formatOpusUsageRefill(gauge, t)}`
@@ -185,10 +187,10 @@ export function MobileUsageButton(): React.JSX.Element | null {
                 <span className="flex-1 text-muted">{t('ui.v5ExtraUsageValue', purchased)}</span>
                 <span className="flex gap-0.5" aria-hidden>
                   {Array.from({ length: MAX_PURCHASED_PERCENT / 100 }, (_, index) => (
-                    <Meter
+                    <UsageMeter
                       key={index}
                       fill={(purchased - index * 100) / 100}
-                      className="w-4"
+                      className="block w-4"
                       barClassName="bg-hue-violet"
                     />
                   ))}
@@ -232,34 +234,5 @@ export function MobileUsageButton(): React.JSX.Element | null {
         </section>
       </PopoverContent>
     </Popover>
-  )
-}
-
-function Meter({
-  fill,
-  className,
-  barClassName
-}: {
-  fill: number
-  className?: string
-  barClassName: string
-}): React.JSX.Element {
-  // 빈 트랙은 faint 테두리로 칸 경계를 그린다 (타이틀 바 UsageMeter와 같은 이유 — 배경 대비가 낮다)
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        'block h-1.5 overflow-hidden rounded-full bg-paper inset-ring inset-ring-faint',
-        className
-      )}
-    >
-      <span
-        className={cn(
-          'block h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none',
-          barClassName
-        )}
-        style={{ width: `${Math.min(1, Math.max(0, fill)) * 100}%` }}
-      />
-    </span>
   )
 }
