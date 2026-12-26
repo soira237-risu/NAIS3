@@ -110,6 +110,12 @@ describe('shortcuts-store formatting and guards', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true }))
     expect(useLayoutStore.getState().leftOpen).toBe(true)
     expect(useLayoutStore.getState().paramsOpen).toBe(true)
+
+    useGenerationStore.setState((s) => ({
+      request: { ...s.request, model: 'nai-diffusion-4-5-full' }
+    }))
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'i', ctrlKey: true }))
+    expect(useVibesStore.getState().overlayOpen).toBe(true)
     unbind()
   })
 
