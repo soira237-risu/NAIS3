@@ -14,6 +14,7 @@ import type {
 import {
   EventLog,
   fake,
+  generationRequest,
   invoke,
   pngTextChunks,
   startServer,
@@ -38,26 +39,13 @@ let server: RunningServer
 let events: EventLog
 
 function request(patch: Partial<GenerationRequest> = {}): GenerationRequest {
-  return {
+  return generationRequest({
     prompt: PROMPT,
     promptParts: { base: 'w4 server flow', additional: '1girl', detail: 'red ribbon' },
     negativePrompt: 'lowres',
-    model: 'nai-diffusion-5-curated',
-    width: 832,
-    height: 1216,
-    steps: 23,
-    cfgScale: 7,
-    cfgRescale: 0,
-    sampler: 'k_euler_ancestral',
-    noiseSchedule: 'karras',
     seed: SEED,
-    variety: false,
-    qualityToggle: true,
-    ucPreset: 0,
-    characterPrompts: [],
-    useCoords: false,
     ...patch
-  }
+  })
 }
 
 async function enqueue(req: GenerationRequest, count = 1): Promise<string[]> {
