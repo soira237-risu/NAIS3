@@ -45,51 +45,17 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
   },
   setSource: (base64) => set({ stack: base64 ? [base64] : [] }),
 
-  run: async (method, opts) => {
-    const cur = get().current()
-    if (!cur || get().loading) return
-    set({ loading: true })
-    const stack = get().stack
-    try {
-      const res = await window.nais.invoke('director:run', {
+  run: (method, opts) =>
+    runApiTool((imageBase64) =>
+      window.nais.invoke('director:run', {
         method,
-        imageBase64: cur,
+        imageBase64,
         prompt: opts?.prompt,
         defry: opts?.defry
       })
-      if ('error' in res) {
-        set({ loading: false })
-        toast(res.error, 'error')
-        return
-      }
-      // 요청 도중 다른 이미지를 열거나 비웠으면 이전 결과를 새 스택에 덧붙이지 않는다
-      settleResult(stack, res.base64, { loading: false })
-      void useGenerationStore.getState().refreshHistory()
-    } catch (e) {
-      set({ loading: false })
-      toast(e instanceof Error ? e.message : String(e), 'error')
-    }
-  },
+    ),
 
-  upscale: async () => {
-    const cur = get().current()
-    if (!cur || get().loading) return
-    set({ loading: true })
-    const stack = get().stack
-    try {
-      const res = await window.nais.invoke('images:upscale', { imageBase64: cur })
-      if ('error' in res) {
-        set({ loading: false })
-        toast(res.error, 'error')
-        return
-      }
-      settleResult(stack, res.base64, { loading: false })
-      void useGenerationStore.getState().refreshHistory()
-    } catch (e) {
-      set({ loading: false })
-      toast(e instanceof Error ? e.message : String(e), 'error')
-    }
-  },
+  upscale: () => runApiTool((imageBase64) => window.nais.invoke('images:upscale', { imageBase64 })),
 
   removeBackgroundFree: async () => {
     const cur = get().current()
@@ -166,6 +132,31 @@ export const useDirectorStore = create<DirectorState>((set, get) => ({
     set({ instantRun: instant.value === '1', freeBgConsent: consent.value === '1' })
   }
 }))
+
+/** Anlas를 쓰는 디렉터 툴(run·upscale) 실행 — 결과는 스택 push + 히스토리 갱신, 실패는 토스트 */
+async function runApiTool(
+  request: (imageBase64: string) => Promise<{ base64: string } | { error: string }>
+): Promise<void> {
+  const { current, loading } = useDirectorStore.getState()
+  const cur = current()
+  if (!cur || loading) return
+  useDirectorStore.setState({ loading: true })
+  const stack = useDirectorStore.getState().stack
+  try {
+    const res = await request(cur)
+    if ('error' in res) {
+      useDirectorStore.setState({ loading: false })
+      toast(res.error, 'error')
+      return
+    }
+    // 요청 도중 다른 이미지를 열거나 비웠으면 이전 결과를 새 스택에 덧붙이지 않는다
+    settleResult(stack, res.base64, { loading: false })
+    void useGenerationStore.getState().refreshHistory()
+  } catch (e) {
+    useDirectorStore.setState({ loading: false })
+    toast(e instanceof Error ? e.message : String(e), 'error')
+  }
+}
 
 /**
  * 요청을 보낼 때의 스택이 그대로면 결과를 쌓는다. 그사이 다른 이미지를 열거나 비웠으면
