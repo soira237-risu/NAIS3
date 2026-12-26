@@ -105,14 +105,10 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
 
   const searching = search.trim().length > 0
   const rows = useMemo(() => {
-    const all = buildDisplayRows(folders, items as { id: number; folderId: number | null }[])
+    const all = buildDisplayRows(folders, items)
     if (!searching) return all
     const q = search.trim().toLowerCase()
-    return all.filter(
-      (r) =>
-        r.type === 'item' &&
-        (items.find((i) => i.id === r.item.id)?.name ?? '').toLowerCase().includes(q)
-    )
+    return all.filter((r) => r.type === 'item' && r.item.name.toLowerCase().includes(q))
   }, [folders, items, searching, search])
 
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items])

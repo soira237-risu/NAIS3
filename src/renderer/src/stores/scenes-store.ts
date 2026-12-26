@@ -189,7 +189,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
   },
   reorderPresets: async (ids) => {
     const byId = new Map(get().presets.map((p) => [p.id, p]))
-    set({ presets: ids.map((pid) => byId.get(pid)!).filter(Boolean) })
+    set({ presets: ids.flatMap((pid) => byId.get(pid) ?? []) })
     await window.nais.invoke('scenePresets:reorder', { ids })
   },
   setPresetDefaultResolution: async (id, width, height) => {
@@ -277,7 +277,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     await get().load()
   },
   reorder: async (ids) => {
-    set({ scenes: ids.map((id) => get().scenes.find((s) => s.id === id)!).filter(Boolean) })
+    set({ scenes: ids.flatMap((id) => get().scenes.find((s) => s.id === id) ?? []) })
     await window.nais.invoke('scenes:reorder', { ids })
   },
 

@@ -161,7 +161,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
 
   reorder: async (ids) => {
     const byId = new Map(get().images.map((i) => [i.id, i]))
-    set({ images: ids.map((id) => byId.get(id)!).filter(Boolean) })
+    set({ images: ids.flatMap((id) => byId.get(id) ?? []) })
     await window.nais.invoke('library:reorder', { ids })
   },
 

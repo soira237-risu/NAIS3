@@ -147,7 +147,7 @@ export const usePromptPresetsStore = create<PromptPresetsState>((set, get) => ({
   },
   reorder: async (ids) => {
     const byId = new Map(get().presets.map((p) => [p.id, p]))
-    set({ presets: ids.map((id) => byId.get(id)!).filter(Boolean) })
+    set({ presets: ids.flatMap((id) => byId.get(id) ?? []) })
     await window.nais.invoke('promptPresets:reorder', { ids })
   },
   duplicate: async (id) => {

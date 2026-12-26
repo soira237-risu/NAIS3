@@ -696,7 +696,7 @@ function ImageCard({
   orientation: CardOrientation
   checked: boolean
   editMode: boolean
-  onClick: (e: React.MouseEvent) => void
+  onClick: (e: React.MouseEvent | React.KeyboardEvent) => void
   onDelete: () => void
   menuExtra?: React.ReactNode
   /** 필터 중 — 끌어서 정렬·스택 이동을 막는다 */
@@ -722,7 +722,7 @@ function ImageCard({
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault()
-            onClick(e as unknown as React.MouseEvent)
+            onClick(e)
           }
         }}
       >
