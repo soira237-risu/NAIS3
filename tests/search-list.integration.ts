@@ -105,7 +105,7 @@ function addLibrary(input: {
 describe('listImages search SQL', () => {
   it('pages and sorts filtered history rows in descending id order with accurate totals', () => {
     const a = addHistory({ prompt: '1girl, blue sky', seed: 101 })
-    const b = addHistory({ prompt: '1girl, red sky', seed: 102, favorite: true })
+    addHistory({ prompt: '1girl, red sky', seed: 102, favorite: true })
     const c = addHistory({ prompt: '1girl, blue ocean', seed: 103, favorite: true })
     const d = addHistory({ prompt: '1girl, blue night', seed: 104 })
     const e = addHistory({ prompt: '1girl, blue forest', seed: 105, favorite: true })
@@ -129,9 +129,6 @@ describe('listImages search SQL', () => {
     expect(favBlue.items.map((i) => i.id)).toEqual([e, c])
     expect(favBlue.total).toBe(2)
     expect(favBlue.unfilteredTotal).toBe(5)
-
-    // b is favorite but not blue
-    expect(favBlue.items.map((i) => i.id)).not.toContain(b)
   })
 })
 
@@ -155,7 +152,7 @@ describe('listLibrary search SQL', () => {
       stackId: stackA,
       sortOrder: 30
     })
-    const inAOther = addLibrary({
+    addLibrary({
       name: 'a-other.png',
       prompt: 'sunset',
       stackId: stackA,
@@ -201,7 +198,6 @@ describe('listLibrary search SQL', () => {
     expect(stackFiltered.total).toBe(1)
     expect(stackFiltered.unfilteredTotal).toBe(2)
     expect(stackFiltered.stacks).toEqual([])
-    expect(inAOther).toBeGreaterThan(0)
 
     // 5) 스택 내부 필터 (searchAllStacks=true): 전체 범위 + 최신 stacks 반환
     const stackAll = listLibrary(stackA, 10, 0, { query: 'starlight' }, true)
