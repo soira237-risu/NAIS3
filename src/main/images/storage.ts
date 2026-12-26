@@ -397,6 +397,24 @@ const HISTORY_COLUMNS =
  */
 const HISTORY_SOURCE = 'images i INDEXED BY idx_images_history'
 
+/**
+ * INDEXED BY fails the query when the index is missing, so it is named only after checking that
+ * this connection has it (once per connection). Without it the list reads the table as before.
+ */
+const historySources = new WeakMap<object, string>()
+
+function historySource(db: ReturnType<typeof getDb>): string {
+  let source = historySources.get(db)
+  if (source === undefined) {
+    const hasIndex = db
+      .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_images_history'`)
+      .get()
+    source = hasIndex ? HISTORY_SOURCE : 'images i'
+    historySources.set(db, source)
+  }
+  return source
+}
+
 function toHistoryItem(r: HistoryRow): HistoryItem {
   return {
     id: r.id,
@@ -424,7 +442,7 @@ export function listImages(
   if (!search) {
     const rows = db
       .prepare(
-        `SELECT ${HISTORY_COLUMNS} FROM ${HISTORY_SOURCE} ORDER BY i.id DESC LIMIT ? OFFSET ?`
+        `SELECT ${HISTORY_COLUMNS} FROM ${historySource(db)} ORDER BY i.id DESC LIMIT ? OFFSET ?`
       )
       .all(limit, offset) as HistoryRow[]
     return { total: unfilteredTotal, unfilteredTotal, items: rows.map(toHistoryItem) }
@@ -437,7 +455,7 @@ export function listImages(
     .get(...where.params) as number
   const rows = db
     .prepare(
-      `SELECT ${HISTORY_COLUMNS} FROM ${HISTORY_SOURCE}
+      `SELECT ${HISTORY_COLUMNS} FROM ${historySource(db)}
        WHERE i.id IN (
          SELECT m.image_id FROM image_search_meta m WHERE ${where.sql}
          ORDER BY m.image_id DESC LIMIT ? OFFSET ?
