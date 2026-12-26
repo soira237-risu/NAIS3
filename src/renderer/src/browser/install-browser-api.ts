@@ -1397,9 +1397,14 @@ async function mutateScenes(channel: string, request: Record<string, unknown>): 
           item.reserves = Number(request.count) > 0 ? { '': Number(request.count) } : {}
           item.reserveCount = Number(request.count)
         })
-    if (channel === 'scenes:adjustReserveAll') {
+    if (channel === 'scenes:adjustReserveAll' || channel === 'scenes:bulkAdjustReserve') {
+      // 프리셋 전체 또는 선택한 씬들
       state.scenes
-        .filter((item) => item.presetId === request.presetId)
+        .filter((item) =>
+          channel === 'scenes:adjustReserveAll'
+            ? item.presetId === request.presetId
+            : (request.ids as number[]).includes(item.id)
+        )
         .forEach((item) => {
           const castId = String(request.castId)
           item.reserves[castId] = Math.max(0, (item.reserves[castId] ?? 0) + Number(request.delta))
@@ -1445,15 +1450,6 @@ async function mutateScenes(channel: string, request: Record<string, unknown>): 
           item.width = Number(request.width)
           item.height = Number(request.height)
         })
-    if (channel === 'scenes:bulkAdjustReserve') {
-      state.scenes
-        .filter((item) => (request.ids as number[]).includes(item.id))
-        .forEach((item) => {
-          const castId = String(request.castId)
-          item.reserves[castId] = Math.max(0, (item.reserves[castId] ?? 0) + Number(request.delta))
-          item.reserveCount = Object.values(item.reserves).reduce((sum, value) => sum + value, 0)
-        })
-    }
     if (channel === 'scenes:bulkClearFavorites') {
       state.images
         .filter((image) => (request.ids as number[]).includes(image.sceneId ?? -1))
