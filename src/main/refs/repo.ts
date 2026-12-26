@@ -1,5 +1,5 @@
-import { app, BrowserWindow } from 'electron'
-import { showOpenDialog } from '../dialogs'
+import { app } from 'electron'
+import { focusedOrFirstWindow, showOpenDialog } from '../dialogs'
 import {
   copyFileSync,
   existsSync,
@@ -205,8 +205,7 @@ async function insertRefImages(
 
 /** 파일 다이얼로그(다중 선택) → refs/로 복사 + 썸네일 생성 + 행 삽입 */
 export async function addRefImages(kind: Kind, folderId: number | null): Promise<number> {
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const result = await showOpenDialog(win, {
+  const result = await showOpenDialog(focusedOrFirstWindow(), {
     title: kind === 'vibe' ? t('ui.addVibeImages') : t('ui.addReferenceImages'),
     properties: ['openFile', 'multiSelections'],
     filters: [{ name: t('ui.image'), extensions: REF_IMAGE_EXTENSIONS }]

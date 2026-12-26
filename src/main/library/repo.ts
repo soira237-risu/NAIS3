@@ -2,8 +2,7 @@ import type Database from 'better-sqlite3'
 import { randomUUID } from 'crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { basename, extname, join } from 'path'
-import { BrowserWindow } from 'electron'
-import { showOpenDialog } from '../dialogs'
+import { focusedOrFirstWindow, showOpenDialog } from '../dialogs'
 import sharp from '../sharp'
 import { compileSearchFilter } from '../../shared/search-query'
 import type { ImageSearchFilter, LibraryImage, LibraryStack } from '../../shared/types'
@@ -188,8 +187,7 @@ export function reorderImages(ids: number[]): void {
 
 /** 파일 다이얼로그(다중 선택)로 가져오기 */
 export async function importViaDialog(stackId: number | null): Promise<number> {
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const result = await showOpenDialog(win, {
+  const result = await showOpenDialog(focusedOrFirstWindow(), {
     title: t('ui.addImagesToLibrary'),
     properties: ['openFile', 'multiSelections'],
     filters: [{ name: t('ui.image'), extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
@@ -263,8 +261,7 @@ export function deleteStack(id: number): void {
  */
 export async function exportImages(ids: number[], prefix?: string): Promise<number> {
   if (ids.length === 0) return 0
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const result = await showOpenDialog(win, {
+  const result = await showOpenDialog(focusedOrFirstWindow(), {
     title: t('ui.chooseExportFolder'),
     properties: ['openDirectory', 'createDirectory']
   })

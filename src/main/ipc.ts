@@ -9,7 +9,7 @@ import {
   shell
 } from 'electron'
 import type { IpcMainInvokeEvent, NativeImage } from 'electron'
-import { showOpenDialog, showSaveDialog } from './dialogs'
+import { focusedOrFirstWindow, showOpenDialog, showSaveDialog } from './dialogs'
 import { applyZoom } from './zoom'
 import type {
   IpcEventMap,
@@ -459,9 +459,8 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('backup:export', async () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     const stamp = localDateStamp()
-    const result = await showSaveDialog(win, {
+    const result = await showSaveDialog(focusedOrFirstWindow(), {
       title: t('ui.exportData'),
       defaultPath: `NAIS3-backup-${stamp}.nais`,
       filters: [{ name: t('ui.naisBackup'), extensions: ['nais'] }]
@@ -476,8 +475,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('backup:exportLegacy', async () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const result = await showSaveDialog(win, {
+    const result = await showSaveDialog(focusedOrFirstWindow(), {
       title: t('ui.exportLegacyJson'),
       defaultPath: `NAIS3-backup-${localDateStamp()}.json`,
       filters: [{ name: 'JSON', extensions: ['json'] }]
@@ -492,8 +490,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('backup:import', async () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const result = await showOpenDialog(win, {
+    const result = await showOpenDialog(focusedOrFirstWindow(), {
       title: t('ui.importArchiveOrLegacyBackup'),
       filters: [{ name: t('ui.naisBackup'), extensions: ['nais', 'json'] }],
       properties: ['openFile']
@@ -769,8 +766,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     if (!memory && !isUnderImagesRoot(filePath)) return { saved: false }
     const memBuf = memory ? getMemoryImage(filePath) : null
     if (memory && !memBuf) return { saved: false } // 원본 만료 (자동저장 꺼짐 생성분)
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const result = await showSaveDialog(win, {
+    const result = await showSaveDialog(focusedOrFirstWindow(), {
       title: t('ui.saveAs'),
       defaultPath: memory ? `NAIS3_${Date.now()}.png` : basename(filePath),
       filters: [{ name: 'PNG', extensions: ['png'] }]
@@ -782,8 +778,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('images:saveBase64As', async ({ base64, defaultName }) => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const result = await showSaveDialog(win, {
+    const result = await showSaveDialog(focusedOrFirstWindow(), {
       title: t('ui.saveImage'),
       defaultPath: defaultName ?? `NAIS3_${Date.now()}.png`,
       filters: [{ name: 'PNG', extensions: ['png'] }]
@@ -824,8 +819,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     }
   })
   handle('settings:pickSaveDir', async (req) => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const result = await showOpenDialog(win, {
+    const result = await showOpenDialog(focusedOrFirstWindow(), {
       title: req?.target === 'scene' ? t('ui.chooseSceneSaveFolder') : t('ui.chooseSaveFolder'),
       properties: ['openDirectory', 'createDirectory']
     })
@@ -1131,7 +1125,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('window:control', ({ action }) => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const win = focusedOrFirstWindow()
     if (!win) return
     if (action === 'minimize') win.minimize()
     else if (action === 'maximize') win.isMaximized() ? win.unmaximize() : win.maximize()
@@ -1144,12 +1138,12 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('window:getZoom', () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const win = focusedOrFirstWindow()
     return { factor: win ? win.webContents.getZoomFactor() : 1 }
   })
 
   handle('window:zoom', ({ command }) => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const win = focusedOrFirstWindow()
     if (!win || !['in', 'out', 'reset'].includes(command)) return { factor: 1 }
     return { factor: applyZoom(win.webContents, command) }
   })

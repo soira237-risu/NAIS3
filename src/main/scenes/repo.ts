@@ -1,5 +1,4 @@
-import { BrowserWindow } from 'electron'
-import { showOpenDialog, showSaveDialog } from '../dialogs'
+import { focusedOrFirstWindow, showOpenDialog, showSaveDialog } from '../dialogs'
 import { readFileSync, writeFileSync } from 'fs'
 import { extname, isAbsolute, relative } from 'path'
 import { writeZipFile } from '../zip-writer'
@@ -572,8 +571,7 @@ export async function exportScenesJson(presetId: number): Promise<boolean> {
       'SELECT name, prompt, negative_prompt, width, height FROM gen_scenes WHERE preset_id = ? ORDER BY sort_order, id'
     )
     .all(presetId) as Row[]
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const result = await showSaveDialog(win, {
+  const result = await showSaveDialog(focusedOrFirstWindow(), {
     title: t('ui.exportScenes'),
     defaultPath: 'nais3-scenes.json',
     filters: [{ name: 'JSON', extensions: ['json'] }]
@@ -593,8 +591,7 @@ export async function exportScenesJson(presetId: number): Promise<boolean> {
 export async function importScenesJson(
   presetId: number
 ): Promise<IpcInvokeMap['scenes:importJson']['res']> {
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const result = await showOpenDialog(win, {
+  const result = await showOpenDialog(focusedOrFirstWindow(), {
     title: t('ui.importScenes'),
     properties: ['openFile'],
     filters: [{ name: 'JSON', extensions: ['json'] }]
@@ -627,8 +624,7 @@ type ZipEntry = { file_path: string; name: string }
 
 async function zipFiles(entries: ZipEntry[], defaultName: string): Promise<number> {
   if (entries.length === 0) return 0
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const result = await showSaveDialog(win, {
+  const result = await showSaveDialog(focusedOrFirstWindow(), {
     title: t('ui.exportZip'),
     defaultPath: defaultName,
     filters: [{ name: 'ZIP', extensions: ['zip'] }]
