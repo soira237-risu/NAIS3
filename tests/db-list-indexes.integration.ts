@@ -252,3 +252,113 @@ describe('v21 history list index', () => {
     expect(items.map((item) => item.filePath)).toEqual(['/out/a.png'])
   })
 })
+
+describe('scene lists without reading images rows', () => {
+  let root: string
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'nais3-scene-lists-'))
+    environment.directory = root
+    initDb()
+    getDb().exec(`
+      INSERT INTO gen_scenes (id, preset_id, name, sort_order) VALUES
+        (1, 1, 'empty', 3), (2, 1, 'plain', 1), (3, 1, 'favorites', 2), (4, 1, 'no thumbnail', 0);
+    `)
+    const insert = getDb().prepare(
+      'INSERT INTO images (id, file_path, thumbnail, seed, payload_json, created_at, scene_id, favorite) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+    )
+    for (let id = 1; id <= 40; id++) {
+      const scene = id <= 15 ? 2 : id <= 39 ? 3 : 4
+      insert.run(
+        id,
+        `/s${scene}/${id}.png`,
+        id === 40 ? null : Buffer.alloc(3000 + id),
+        id % 6 === 0 ? null : id * 7,
+        JSON.stringify({ pad: 'x'.repeat(id * 200) }),
+        `2025-01-01 00:00:${String(id).padStart(2, '0')}`,
+        scene,
+        scene === 3 && id % 4 === 0 ? 1 : 0
+      )
+    }
+  })
+  afterEach(() => {
+    closeDb()
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  const pages: [number, number, number, boolean][] = [
+    [3, 10, 0, false],
+    [3, 10, 10, false],
+    [3, 5, 2, true],
+    [3, 50, 0, true],
+    [2, 100, 0, false],
+    [2, 4, 13, false],
+    [4, 10, 0, false],
+    [1, 10, 0, false]
+  ]
+
+  function snapshot(): unknown {
+    return {
+      scenes: listScenes(1),
+      pages: pages.map(([scene, limit, offset, favorites]) =>
+        sceneImages(scene, limit, offset, favorites)
+      )
+    }
+  }
+
+  function dropHistoryIndex(): void {
+    closeDb()
+    const file = new Database(join(root, 'nais3.db'))
+    file.exec('DROP INDEX idx_images_history')
+    file.close()
+    initDb()
+  }
+
+  it('returns the same scenes and scene pages with the history index as without it', () => {
+    const indexed = snapshot()
+    dropHistoryIndex()
+    expect(snapshot()).toEqual(indexed)
+    // Spot-check the expectations themselves, not only parity between the two paths.
+    const { scenes } = indexed as { scenes: ReturnType<typeof listScenes> }
+    expect(scenes.map((s) => s.id)).toEqual([4, 2, 3, 1])
+    expect(scenes[1]).toMatchObject({ imageCount: 15, hasFavorite: false })
+    expect(scenes[1].thumbnailUrl).toBe(thumbnailUrl('image', 15, '2025-01-01 00:00:15', 3015))
+    expect(scenes[2]).toMatchObject({ thumbnailPath: '/s3/36.png', hasFavorite: true })
+    expect(scenes[0]).toMatchObject({ thumbnailUrl: '', thumbnailPath: '/s4/40.png' })
+    expect(scenes[3]).toMatchObject({ imageCount: 0, thumbnailUrl: '', thumbnailPath: '' })
+    expect(sceneImages(3, 5, 2, true)).toEqual({
+      total: 6,
+      items: [28, 24, 20, 16].map((id) => ({
+        id,
+        filePath: `/s3/${id}.png`,
+        seed: id % 6 === 0 ? null : id * 7,
+        favorite: true
+      }))
+    })
+  })
+
+  it('reads the scene covers and scene pages from indexes alone', () => {
+    const db = getDb()
+    const statements: string[] = []
+    const prepare = db.prepare.bind(db)
+    const spy = vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
+      statements.push(sql)
+      return prepare(sql)
+    })
+    listScenes(1)
+    sceneImages(3, 10, 0)
+    sceneImages(3, 10, 0, true)
+    spy.mockRestore()
+    const plans = statements
+      .filter((sql) => !sql.includes('sqlite_master') && !sql.includes('COUNT(*) AS c'))
+      .map((sql) =>
+        plan(db, sql, ...Array.from({ length: (sql.match(/\?/g) ?? []).length }, () => 3))
+      )
+    expect(plans).toHaveLength(3)
+    for (const detail of plans) {
+      expect(detail).toContain('idx_images_history')
+      // An images row is read only through a rowid search; every images lookup here is an index
+      expect(detail).not.toMatch(/SEARCH (images|cover|h|f) USING INTEGER PRIMARY KEY/)
+      expect(detail).not.toMatch(/SCAN (images|cover|h|f)\b/)
+    }
+  })
+})
