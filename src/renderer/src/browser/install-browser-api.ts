@@ -803,6 +803,8 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
 
   // 브라우저 작업 공간은 원본 이미지를 썸네일 자리에 그대로 두므로 따로 줄 미리보기가 없다
   if (channel === 'vibes:image' || channel === 'crefs:image') return { image: null }
+  if (channel.startsWith('vibes:folder')) return folderDispatch(channel, request, 'vibe')
+  if (channel.startsWith('crefs:folder')) return folderDispatch(channel, request, 'charRef')
   if (channel.startsWith('vibes:') || channel.startsWith('crefs:'))
     return refsDispatch(channel, request)
   if (channel === 'tags:search') return gateway('tags', request)
@@ -1029,11 +1031,15 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
 async function folderDispatch(
   channel: string,
   request: Record<string, unknown>,
-  kind: 'character' | 'fragment'
+  kind: 'character' | 'fragment' | 'vibe' | 'charRef'
 ): Promise<unknown> {
   return mutateBrowserState((state) => {
-    const folders = kind === 'character' ? state.characterFolders : state.fragmentFolders
-    const items = kind === 'character' ? state.characters : state.fragments
+    const { folders, items } = {
+      character: { folders: state.characterFolders, items: state.characters },
+      fragment: { folders: state.fragmentFolders, items: state.fragments },
+      vibe: { folders: state.vibeFolders, items: state.vibes },
+      charRef: { folders: state.charRefFolders, items: state.charRefs }
+    }[kind]
     if (channel.endsWith('folderCreate')) {
       const id = nextBrowserId(state)
       folders.push({ id, name: String(request.name), collapsed: false, color: null })
@@ -1209,22 +1215,6 @@ async function refsDispatch(channel: string, request: Record<string, unknown>): 
         state.charRefs = ordered.items
       }
       return undefined
-    }
-    if (action === 'folderCreate') {
-      const id = nextBrowserId(state)
-      folders.push({ id, name: String(request.name), collapsed: false, color: null })
-      return { id }
-    }
-    const folder = folders.find((candidate) => candidate.id === request.id)
-    if (action === 'folderRename' && folder) folder.name = String(request.name)
-    if (action === 'folderCollapse' && folder) folder.collapsed = Boolean(request.collapsed)
-    if (action === 'folderColor' && folder) folder.color = request.color as string | null
-    if (action === 'folderDelete') {
-      const index = folders.findIndex((candidate) => candidate.id === request.id)
-      if (index >= 0) folders.splice(index, 1)
-      items.forEach((item) => {
-        if (item.folderId === request.id) item.folderId = null
-      })
     }
     return undefined
   })
