@@ -102,6 +102,9 @@ export function PreviewPane(): React.JSX.Element {
     progress && progress.totalSteps > 0
       ? Math.min(100, Math.round((progress.stepIx / progress.totalSteps) * 100))
       : 0
+  // 보고 있는 이미지의 시드가 지금 고정된 시드인지 (시드 버튼)
+  const seedIsLocked = seedLocked && requestSeed === info?.seed
+  const seedLockLabel = seedIsLocked ? t('ui.seedLockedClickToUnlock') : t('ui.clickToLockThisSeed')
 
   return (
     <div
@@ -239,23 +242,15 @@ export function PreviewPane(): React.JSX.Element {
             {info.seed != null && (
               <button
                 type="button"
-                aria-pressed={seedLocked && requestSeed === info.seed}
-                aria-label={`${t('ui.seed')} ${info.seed} — ${
-                  seedLocked && requestSeed === info.seed
-                    ? t('ui.seedLockedClickToUnlock')
-                    : t('ui.clickToLockThisSeed')
-                }`}
+                aria-pressed={seedIsLocked}
+                aria-label={`${t('ui.seed')} ${info.seed} — ${seedLockLabel}`}
                 className={cn(
                   'flex items-center gap-1 rounded outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
-                  seedLocked && requestSeed === info.seed ? 'text-accent-ink' : 'hover:text-ink'
+                  seedIsLocked ? 'text-accent-ink' : 'hover:text-ink'
                 )}
-                title={
-                  seedLocked && requestSeed === info.seed
-                    ? t('ui.seedLockedClickToUnlock')
-                    : t('ui.clickToLockThisSeed')
-                }
+                title={seedLockLabel}
                 onClick={() => {
-                  if (seedLocked && requestSeed === info.seed) {
+                  if (seedIsLocked) {
                     setSeedLocked(false)
                   } else {
                     patchRequest({ seed: info.seed! })
@@ -263,11 +258,7 @@ export function PreviewPane(): React.JSX.Element {
                   }
                 }}
               >
-                {seedLocked && requestSeed === info.seed ? (
-                  <Lock size={11} />
-                ) : (
-                  <LockOpen size={11} />
-                )}
+                {seedIsLocked ? <Lock size={11} /> : <LockOpen size={11} />}
                 {info.seed}
               </button>
             )}
