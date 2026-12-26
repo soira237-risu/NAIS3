@@ -124,10 +124,6 @@ export const EN = {
   'ui.browserWorkspaceBackup': 'Browser workspace JSON (API tokens excluded)',
   'ui.browserAccountStorage':
     'Tokens are stored in the development browser profile. Generation uses the selected account.',
-  'ui.account1': 'Account 1',
-  'ui.account2': 'Account 2',
-  'ui.account3': 'Account 3',
-  'ui.account4': 'Account 4',
   'ui.castValue': 'Cast {0}',
   'ui.newFragment': 'New Fragment',
   'ui.importedCharacterValue': 'Imported Character {0}',
@@ -267,7 +263,6 @@ export const EN = {
   'ui.organizedUnderThisFolderByPresetSceneName':
     'Organized under this folder by preset/scene name',
   'ui.dataBackup': 'Data Backup',
-  'ui.fullLibraryJsonNais2BackupCompatible': 'Full library JSON (NAIS2 backup compatible)',
   'ui.exportComplete': 'Export complete',
   'ui.export': 'Export',
   'ui.importData': 'Import Data',
@@ -396,8 +391,6 @@ export const EN = {
   'ui.disableAll': 'Disable All',
   'ui.basePromptCharacterPromptsCombinedSharedTokenLimit':
     'Base prompt + character prompts combined (shared {0} tokens)',
-  'ui.basePromptCharacterPromptsCombinedShared512Tokens':
-    'Base prompt + character prompts combined (shared 512 tokens)',
   'ui.offAiSChoiceNaiDecidesPositions': "Off = AI's Choice (NAI decides positions)",
   'ui.setPositions': 'Set positions',
   'ui.searchNameOrPrompt': 'Search name or prompt',
@@ -619,7 +612,6 @@ export const EN = {
   'ui.directorTools': 'Director Tools',
   'ui.img2imgWithThisImageGoesToMain': 'img2img with this image (goes to main)',
   'ui.inpaint': 'Inpaint',
-  'ui.paintAMaskToRegenerateAnAreaGoesToMain': 'Paint a mask to regenerate an area (goes to main)',
   'ui.mosaic': 'Mosaic',
   'ui.paintWithABrushToPixelateLocalFree': 'Paint with a brush to pixelate (local, free)',
   'ui.pixelArt': 'Pixel art',
@@ -661,7 +653,6 @@ export const EN = {
   'ui.additionalPromptOptional': 'Additional prompt (optional)',
   'ui.colorGuidancePromptOptional': 'Color guidance prompt (optional)',
   'ui.upscale': 'Upscale',
-  'ui.scaleResolutionByAMultiple': 'Scale resolution by a multiple',
   'ui.defryValue': 'Defry {0}',
   'ui.removeBg': 'Remove BG',
   'ui.makeTheBackgroundTransparentKeepingOnlyTheCharacter':
@@ -917,8 +908,6 @@ export const EN = {
   'ui.automaticInstallFailedOpeningTheReleasePageValue':
     'Automatic install failed — opening the release page ({0})',
   'ui.exportData': 'Export Data',
-  'ui.importDataNais3Nais2Backup': 'Import Data (NAIS3 / NAIS2 backup)',
-  'ui.nais3BackupRestoredValueItems': 'NAIS3 backup restored ({0} {0|item|items})',
   'ui.valuePresets': '{0} {0|preset|presets}',
   'ui.valueFragments': '{0} {0|fragment|fragments}',
   'ui.valueScenes': '{0} {0|scene|scenes}',
@@ -966,7 +955,6 @@ export const EN = {
   'ui.chooseExportFolder': 'Choose Export Folder',
   'ui.importedPreset': 'Imported Preset',
   'ui.importedScenes': 'Imported Scenes',
-  'ui.estValueAnlasValue': 'Est. {0} Anlas{1}',
   'ui.t2i': 't2i',
   'ui.i2i': 'i2i',
   'ui.inlineRandomSyntax': '<a|b|c>',
