@@ -10,6 +10,7 @@ import {
   type SearchTerm
 } from '../../shared/search-query'
 import type { SearchFacetCount, SearchFacets } from '../../shared/types'
+import { ensureFacetIndex } from './schema'
 
 /**
  * 검색 필터 → SQL. 조건은 모두 *_search_meta(m)와 FTS5에만 건다 — payload_json을 LIKE로 훑지
@@ -184,15 +185,19 @@ function facetsFor(db: Database.Database, scope: SearchScope): SearchFacets {
     if (group) kindCounts.set(group, (kindCounts.get(group) ?? 0) + row.count)
   }
 
-  // 작가 수는 행마다 다르다 — artist_text를 나눠 센다 (meta 행은 작아 전체를 훑어도 가볍다)
+  // 작가 수는 행마다 다르다 — artist_text를 나눠 센다. 같은 프롬프트로 여러 장을 뽑아 같은 조합이
+  // 여러 행에 되풀이되므로, 조합마다 행 수를 SQL로 먼저 세고 서로 다른 조합만 나눈다. 히스토리는
+  // artist_text 인덱스(idx_image_search_meta_artist, 처음 집계할 때 만든다)를 순서대로 읽어 정렬도 테이블 읽기도 없다.
+  const combinations = db
+    .prepare(
+      `SELECT artist_text AS text, COUNT(*) AS rows FROM ${scope.meta}
+       WHERE artist_text != '' GROUP BY artist_text`
+    )
+    .all() as { text: string; rows: number }[]
   const artistCounts = new Map<string, number>()
-  const artistRows = db
-    .prepare(`SELECT artist_text FROM ${scope.meta} WHERE artist_text != ''`)
-    .pluck()
-    .iterate() as IterableIterator<string>
-  for (const text of artistRows) {
+  for (const { text, rows } of combinations) {
     for (const name of new Set(text.split(' '))) {
-      if (name) artistCounts.set(name, (artistCounts.get(name) ?? 0) + 1)
+      if (name) artistCounts.set(name, (artistCounts.get(name) ?? 0) + rows)
     }
   }
   const topArtists = [...artistCounts.entries()]
@@ -207,6 +212,82 @@ function facetsFor(db: Database.Database, scope: SearchScope): SearchFacets {
   }
 }
 
-export function searchFacets(db: Database.Database, scope: 'history' | 'library'): SearchFacets {
-  return facetsFor(db, scope === 'history' ? HISTORY_SCOPE : LIBRARY_SCOPE)
+// ── 집계 캐시 ──────────────────────────────────────────
+// 팝오버를 열 때마다 meta 전체를 다시 세면 20만 장에서 메인 스레드가 0.2초 넘게 멈춘다. 집계는
+// *_search_meta에만 기대므로 그 테이블이 바뀌지 않았으면 직전 결과를 그대로 돌려준다.
+// - 이 연결의 쓰기: 연결 전용 TEMP 트리거가 meta의 INSERT·UPDATE·DELETE마다 범위별 카운터를 올린다
+//   (새 이미지 색인, 삭제(images 삭제 트리거 포함), 백필, 색인 초기화, 백업 복원이 모두 여기를 지난다).
+//   DB 파일의 스키마는 건드리지 않는다.
+// - 다른 연결의 커밋: PRAGMA data_version이 바뀐다.
+// - 연결을 새로 열면(복구·재시작) WeakMap 키가 달라 처음부터 다시 센다.
+// 트랜잭션 안에서 센 값은 롤백되면 틀리므로 담아 두지 않는다. 트리거를 걸 수 없으면 캐시 없이 센다.
+
+type FacetScope = 'history' | 'library'
+
+interface FacetsCache {
+  /** meta 테이블이 이 연결에서 바뀐 횟수 (범위별) */
+  changes: Record<FacetScope, number>
+  entries: Map<FacetScope, { changes: number; dataVersion: number; facets: SearchFacets }>
+}
+
+const META_CHANGED_FUNCTION = 'nais_search_meta_changed'
+
+function facetTriggers(scope: FacetScope, table: string): string {
+  return (['INSERT', 'UPDATE', 'DELETE'] as const)
+    .map(
+      (event) => `CREATE TEMP TRIGGER IF NOT EXISTS nais_facets_${scope}_${event.toLowerCase()}
+        AFTER ${event} ON main.${table} BEGIN SELECT ${META_CHANGED_FUNCTION}('${scope}'); END;`
+    )
+    .join('\n')
+}
+
+const facetsCaches = new WeakMap<Database.Database, FacetsCache | null>()
+
+function facetsCacheFor(db: Database.Database): FacetsCache | null {
+  let cache = facetsCaches.get(db)
+  if (cache !== undefined) return cache
+  const state: FacetsCache = { changes: { history: 0, library: 0 }, entries: new Map() }
+  try {
+    db.function(META_CHANGED_FUNCTION, { deterministic: false }, (scope: unknown) => {
+      if (scope === 'history' || scope === 'library') state.changes[scope]++
+      return null
+    })
+    db.exec(
+      facetTriggers('history', HISTORY_SCOPE.meta) + facetTriggers('library', LIBRARY_SCOPE.meta)
+    )
+    cache = state
+  } catch {
+    cache = null
+  }
+  facetsCaches.set(db, cache)
+  return cache
+}
+
+const facetIndexChecked = new WeakSet<Database.Database>()
+
+/** 연결마다 한 번 작가 인덱스를 확인한다. 못 만들면(잠김 등) 인덱스 없이 센다 */
+function ensureFacetIndexOnce(db: Database.Database): void {
+  if (facetIndexChecked.has(db)) return
+  facetIndexChecked.add(db)
+  try {
+    ensureFacetIndex(db)
+  } catch (error) {
+    console.warn('Could not create the search facet index:', error)
+  }
+}
+
+export function searchFacets(db: Database.Database, scope: FacetScope): SearchFacets {
+  if (scope === 'history') ensureFacetIndexOnce(db)
+  const searchScope = scope === 'history' ? HISTORY_SCOPE : LIBRARY_SCOPE
+  const cache = facetsCacheFor(db)
+  if (!cache) return facetsFor(db, searchScope)
+  const changes = cache.changes[scope]
+  const dataVersion = db.pragma('data_version', { simple: true }) as number
+  const cached = cache.entries.get(scope)
+  if (cached && cached.changes === changes && cached.dataVersion === dataVersion) {
+    return cached.facets
+  }
+  const facets = facetsFor(db, searchScope)
+  if (!db.inTransaction) cache.entries.set(scope, { changes, dataVersion, facets })
+  return facets
 }
