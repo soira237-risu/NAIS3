@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url'
 // into it, and everything else goes through HTTP only.
 
 const root = resolve(__dirname, '../..')
-export const SERVER_BUNDLE = join(root, 'out', 'server', 'index.js')
+const SERVER_BUNDLE = join(root, 'out', 'server', 'index.js')
 const FAKE_NAI = pathToFileURL(join(root, 'tests', 'support', 'fake-nai.mjs')).href
 
 export interface RunningServer {
@@ -40,10 +40,8 @@ export interface StartOptions {
 
 export async function startServer(
   dataDir: string,
-  timeoutOrOptions: number | StartOptions = 30_000
+  options: StartOptions = {}
 ): Promise<RunningServer> {
-  const options =
-    typeof timeoutOrOptions === 'number' ? { timeoutMs: timeoutOrOptions } : timeoutOrOptions
   const timeoutMs = options.timeoutMs ?? 30_000
   if (!existsSync(SERVER_BUNDLE)) {
     throw new Error(`${SERVER_BUNDLE} is missing — run \`pnpm run build:server\` first`)
@@ -128,15 +126,6 @@ export async function startServer(
   }
 }
 
-export class InvokeError extends Error {
-  constructor(
-    readonly status: number,
-    message: string
-  ) {
-    super(message)
-  }
-}
-
 export async function invoke<T = unknown>(
   base: string,
   channel: string,
@@ -148,7 +137,7 @@ export async function invoke<T = unknown>(
     body: request === undefined ? '' : JSON.stringify(request)
   })
   const body = (await response.json()) as { result?: T; error?: string }
-  if (!response.ok) throw new InvokeError(response.status, body.error ?? `HTTP ${response.status}`)
+  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
   return body.result as T
 }
 
@@ -244,10 +233,8 @@ export interface FakeRequest {
   token: string | null
   accept: string | null
   status?: number
-  injected?: boolean
   aborted?: boolean
   completed?: boolean
-  framesSent?: number
   payload?: {
     action: string
     model: string

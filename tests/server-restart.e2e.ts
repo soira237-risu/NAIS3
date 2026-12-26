@@ -104,8 +104,6 @@ describe('server restart after backup:restore', () => {
       const code = await server.waitForExit()
       expect(code).toBe(0)
       expect(server.output()).toContain('restart requested')
-      // The stream was ended by the server, not cut by the test
-      await events.close()
     } finally {
       await events?.close()
       await server.stop()

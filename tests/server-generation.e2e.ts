@@ -193,7 +193,6 @@ describe('generation flow on the server with a fake NovelAI', () => {
 
     const states = events
       .of<QueueStatus>('queue:changed')
-      .slice(0)
       .map((s) => itemIn(s, id)?.state)
       .filter(Boolean)
     expect(states).toContain('pending')
@@ -366,12 +365,7 @@ describe('generation flow on the server with a fake NovelAI', () => {
     const [id] = await enqueue(request({ seed: 4290 }))
     const [item] = await finished([id], from, 30_000)
     expect(item.state).toBe('done')
-    expect(
-      events
-        .of<QueueStatus>('queue:changed')
-        .slice(0)
-        .some((s) => itemIn(s, id)?.retrying)
-    ).toBe(true)
+    expect(events.of<QueueStatus>('queue:changed').some((s) => itemIn(s, id)?.retrying)).toBe(true)
     const calls = (await generateRequests()).filter((c) => c.payload?.seed === 4290)
     expect(calls.map((c) => c.status)).toEqual([429, 200])
     expect((await history()).total).toBe(6)

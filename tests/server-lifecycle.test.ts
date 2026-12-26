@@ -152,10 +152,7 @@ describe('server lifecycle: wiring in window.nais', () => {
     const seen: unknown[] = []
     createServerApi({
       fetch: (async () => new Response('{}')) as unknown as typeof fetch,
-      createEventSource: () => {
-        const source = new FakeSource()
-        return source
-      },
+      createEventSource: () => new FakeSource(),
       clientId: 'c1',
       reconnectDelayMs: () => 10,
       onEventSource: (source) => seen.push(source)

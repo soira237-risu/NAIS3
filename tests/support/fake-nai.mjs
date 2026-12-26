@@ -32,7 +32,7 @@ import http from 'node:http'
 import https from 'node:https'
 import { createRequire } from 'node:module'
 import { isMainThread } from 'node:worker_threads'
-import { deflateSync } from 'node:zlib'
+import { crc32, deflateSync } from 'node:zlib'
 
 const require = createRequire(import.meta.url)
 const { encode: msgpackEncode } = require('@msgpack/msgpack')
@@ -64,22 +64,6 @@ const realFetch = globalThis.fetch.bind(globalThis)
 
 // ---------------------------------------------------------------------------------------------
 // PNG
-
-const CRC_TABLE = (() => {
-  const table = new Uint32Array(256)
-  for (let n = 0; n < 256; n++) {
-    let c = n
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
-    table[n] = c >>> 0
-  }
-  return table
-})()
-
-function crc32(bytes) {
-  let c = 0xffffffff
-  for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8)
-  return (c ^ 0xffffffff) >>> 0
-}
 
 function chunk(type, data) {
   const typeBytes = Buffer.from(type, 'ascii')
@@ -286,7 +270,6 @@ function streamResponse(payload, signal, record) {
               image
             })
           )
-          record.framesSent = i + 1
         }
         await sleep(frameDelayMs, signal)
         controller.enqueue(
@@ -305,9 +288,6 @@ function streamResponse(payload, signal, record) {
       } finally {
         signal?.removeEventListener('abort', onAbort)
       }
-    },
-    cancel() {
-      record.cancelled = true
     }
   })
   return new Response(stream, { status: 200, headers: { 'content-type': 'application/x-msgpack' } })
@@ -358,8 +338,7 @@ function summarize(payload) {
     n_samples: p.n_samples,
     stream: p.stream,
     negative_prompt: p.negative_prompt,
-    v4_prompt: p.v4_prompt?.caption?.base_caption,
-    hasImage: typeof p.image === 'string'
+    v4_prompt: p.v4_prompt?.caption?.base_caption
   }
 }
 
@@ -393,7 +372,6 @@ async function answer(request, signal) {
     hasAuthorization: Boolean(authorization),
     token,
     accept: request.headers.get('accept'),
-    bodyBytes: bodyText.length,
     payload: summarize(payload)
   }
   requests.push(record)
@@ -405,7 +383,6 @@ async function answer(request, signal) {
   const failure = takeFailure(url.pathname)
   if (failure) {
     record.status = failure.status
-    record.injected = true
     return json(
       failure.status,
       {
