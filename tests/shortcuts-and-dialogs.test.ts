@@ -41,6 +41,15 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+/** An app modal in the page, as the shortcut guards look for it. */
+function openModal(name = ''): HTMLElement {
+  const modal = document.createElement('div')
+  modal.setAttribute('role', 'dialog')
+  modal.setAttribute('data-app-modal', name)
+  document.body.appendChild(modal)
+  return modal
+}
+
 describe('shortcuts-store formatting and guards', () => {
   it('preserves plus and space keys when formatting combos', () => {
     expect(formatCombo('Mod++')).toMatch(/\+$/)
@@ -77,10 +86,7 @@ describe('shortcuts-store formatting and guards', () => {
     expect(useLayoutStore.getState().leftOpen).toBe(true)
     useSidePageStore.setState({ page: null })
 
-    const dlg = document.createElement('div')
-    dlg.setAttribute('role', 'dialog')
-    dlg.setAttribute('data-app-modal', '')
-    document.body.appendChild(dlg)
+    const dlg = openModal()
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '[', ctrlKey: true }))
     expect(useLayoutStore.getState().leftOpen).toBe(true)
     dlg.remove()
@@ -122,10 +128,7 @@ describe('shortcuts-store formatting and guards', () => {
   it('closes the params dialog with Mod+P while it is open', () => {
     const unbind = bindShortcuts()
     useLayoutStore.setState({ paramsOpen: true })
-    const params = document.createElement('div')
-    params.setAttribute('role', 'dialog')
-    params.setAttribute('data-app-modal', 'params')
-    document.body.appendChild(params)
+    openModal('params')
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true }))
     expect(useLayoutStore.getState().paramsOpen).toBe(false)
@@ -135,10 +138,7 @@ describe('shortcuts-store formatting and guards', () => {
   it('only lets Mod+P through while the params dialog is open', () => {
     const unbind = bindShortcuts()
     useLayoutStore.setState({ paramsOpen: true })
-    const params = document.createElement('div')
-    params.setAttribute('role', 'dialog')
-    params.setAttribute('data-app-modal', 'params')
-    document.body.appendChild(params)
+    openModal('params')
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '2', ctrlKey: true }))
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '[', ctrlKey: true }))
@@ -150,13 +150,8 @@ describe('shortcuts-store formatting and guards', () => {
   it('blocks Mod+P when another modal is open above the params dialog', () => {
     const unbind = bindShortcuts()
     useLayoutStore.setState({ paramsOpen: true })
-    const params = document.createElement('div')
-    params.setAttribute('role', 'dialog')
-    params.setAttribute('data-app-modal', 'params')
-    const confirm = document.createElement('div')
-    confirm.setAttribute('role', 'dialog')
-    confirm.setAttribute('data-app-modal', '')
-    document.body.append(params, confirm)
+    openModal('params')
+    openModal()
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true }))
     expect(useLayoutStore.getState().paramsOpen).toBe(true)
