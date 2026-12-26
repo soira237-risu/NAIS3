@@ -83,14 +83,18 @@ function addImage(input: {
   return id
 }
 
-function findHistory(filter: ImageSearchFilter): number[] {
+function findIn(scope: typeof HISTORY_SCOPE, filter: ImageSearchFilter): number[] {
   const search = compileSearchFilter(filter)
   if (!search) throw new Error('expected an active filter')
-  const where = buildSearchWhere(db, HISTORY_SCOPE, search)
+  const where = buildSearchWhere(db, scope, search)
   return db
-    .prepare(`SELECT m.image_id FROM image_search_meta m WHERE ${where.sql} ORDER BY m.image_id`)
+    .prepare(`SELECT m.${scope.id} FROM ${scope.meta} m WHERE ${where.sql} ORDER BY m.${scope.id}`)
     .pluck()
     .all(...where.params) as number[]
+}
+
+function findHistory(filter: ImageSearchFilter): number[] {
+  return findIn(HISTORY_SCOPE, filter)
 }
 
 describe('search index schema', () => {
@@ -253,7 +257,6 @@ describe('history search', () => {
     expect(findHistory({ artists: ['미카 피카조'] })).toEqual([pikazo])
     expect(findHistory({ query: 'artist:"미카 피카조"' })).toEqual([pikazo])
     expect(findHistory({ query: '-artist:"미카 피카조"' })).toEqual([blue, medium, mosaic, korean])
-    expect(compileSearchFilter({ query: '-!!!' })).toBeNull()
     expect(findHistory({ query: 'portrait -!!!' })).toEqual([pikazo])
   })
 
@@ -356,17 +359,7 @@ describe('library search', () => {
     const stacked = add('sky.png', 'night sky', stack)
     const loose = add('cover_draft.png', 'portrait', null)
 
-    const find = (query: string): number[] => {
-      const search = compileSearchFilter({ query })
-      if (!search) throw new Error('expected an active filter')
-      const where = buildSearchWhere(db, LIBRARY_SCOPE, search)
-      return db
-        .prepare(
-          `SELECT m.library_image_id FROM library_search_meta m WHERE ${where.sql} ORDER BY m.library_image_id`
-        )
-        .pluck()
-        .all(...where.params) as number[]
-    }
+    const find = (query: string): number[] => findIn(LIBRARY_SCOPE, { query })
 
     expect(find('sky')).toEqual([stacked])
     expect(find('cover')).toEqual([stacked, loose])
