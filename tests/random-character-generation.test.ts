@@ -1,22 +1,9 @@
 // @vitest-environment happy-dom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CharacterCard } from '../src/shared/types'
 import { useCharactersStore } from '../src/renderer/src/stores/characters-store'
 import { DEFAULT_REQUEST, useGenerationStore } from '../src/renderer/src/stores/generation-store'
-
-function character(id: number, prompt: string): CharacterCard {
-  return {
-    id,
-    name: `Character ${id}`,
-    prompt,
-    negativePrompt: '',
-    thumbnail: '',
-    enabled: false,
-    center: { x: 0.5, y: 0.5 },
-    folderId: null
-  }
-}
+import { character } from './support/character-card'
 
 describe('random character generation handoff', () => {
   const invoke = vi.fn(async (channel: string) =>

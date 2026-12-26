@@ -1,19 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { CharacterCard } from '../src/shared/types'
 import { planRandomCharacterActivation } from '../src/shared/random-character'
-
-function character(id: number, prompt: string, enabled = false): CharacterCard {
-  return {
-    id,
-    name: `Character ${id}`,
-    prompt,
-    negativePrompt: '',
-    thumbnail: '',
-    enabled,
-    center: { x: 0.5, y: 0.5 },
-    folderId: null
-  }
-}
+import { character } from './support/character-card'
 
 describe('planRandomCharacterActivation', () => {
   it('picks uniformly by candidate order and makes the result exclusively active', () => {
