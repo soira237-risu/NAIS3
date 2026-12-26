@@ -96,7 +96,7 @@ export function upsertImageDoc(
   )
 }
 
-function upsertLibraryDoc(
+export function upsertLibraryDoc(
   db: Database.Database,
   id: number,
   doc: SearchDocument,

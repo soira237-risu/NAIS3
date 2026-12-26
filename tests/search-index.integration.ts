@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { migrations } from '../src/main/db/migrations'
-import { upsertImageDoc } from '../src/main/search/indexer'
+import { upsertImageDoc, upsertLibraryDoc } from '../src/main/search/indexer'
 import { ensureSearchSchema, SEARCH_INDEX_REVISION } from '../src/main/search/schema'
 import {
   buildSearchWhere,
@@ -310,12 +310,6 @@ describe('library search', () => {
     const insert = db.prepare(
       'INSERT INTO library_images (name, file_path, stack_id, created_at) VALUES (?, ?, ?, ?)'
     )
-    const meta = db.prepare(
-      `INSERT INTO library_search_meta
-         (library_image_id, kind, model_id, seed, created_at, name_text, prompt_text, artist_text,
-          character_text)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
     const add = (name: string, prompt: string, stackId: number | null): number => {
       const id = Number(
         insert.run(name, `/lib/${name}`, stackId, '2026-03-05 12:00:00').lastInsertRowid
@@ -325,17 +319,7 @@ describe('library search', () => {
         seed: null,
         name
       })
-      meta.run(
-        id,
-        doc.kind,
-        doc.modelId,
-        doc.seed,
-        '2026-03-05 12:00:00',
-        doc.nameText,
-        doc.promptText,
-        doc.artistText,
-        doc.characterText
-      )
+      upsertLibraryDoc(db, id, doc, '2026-03-05 12:00:00')
       return id
     }
     const stacked = add('sky.png', 'night sky', stack)

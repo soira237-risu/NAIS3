@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDb, getDb, initDb } from '../src/main/db'
 import { listImages } from '../src/main/images/storage'
 import { createStack, listLibrary } from '../src/main/library/repo'
-import { indexImage, initSearchIndex } from '../src/main/search/indexer'
+import { indexImage, initSearchIndex, upsertLibraryDoc } from '../src/main/search/indexer'
 import { searchDocumentFromPayload } from '../src/shared/search-extract'
 import { environment } from './support/electron-mock'
 
@@ -78,22 +78,7 @@ function addLibrary(input: {
     JSON.stringify({ input: input.prompt, model: 'nai-diffusion-5-full' }),
     { kind: 't2i', seed: id, name: input.name }
   )
-  db.prepare(
-    `INSERT INTO library_search_meta
-       (library_image_id, kind, model_id, seed, created_at, name_text, prompt_text, artist_text,
-        character_text)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    id,
-    doc.kind,
-    doc.modelId,
-    doc.seed,
-    createdAt,
-    doc.nameText,
-    doc.promptText,
-    doc.artistText,
-    doc.characterText
-  )
+  upsertLibraryDoc(db, id, doc, createdAt)
   return id
 }
 
