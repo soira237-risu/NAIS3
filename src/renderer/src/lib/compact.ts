@@ -94,7 +94,8 @@ export function useVisualViewportHeight(enabled: boolean): number | null {
   )
 }
 
-function visualViewportHeight(): number | null {
+/** 보이는 영역 높이 (CSS px, 핀치 확대 반영). visualViewport가 없으면 null */
+export function visualViewportHeight(): number | null {
   const vv = window.visualViewport
   return vv ? Math.round(vv.height * vv.scale) : null
 }
