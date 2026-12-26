@@ -54,6 +54,14 @@ interface LibraryState extends GridSelectionActions {
   createStackWith: (name: string, imageIds: number[]) => Promise<void>
 }
 
+/** 가져오기 결과 — 한 장이라도 들어왔으면 알리고 목록을 새로 읽는다 */
+async function afterImport(count: number): Promise<void> {
+  if (count > 0) {
+    toast(t('ui.valueImagesAdded', count), 'success')
+    await useLibraryStore.getState().load(true)
+  }
+}
+
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   stacks: [],
   images: [],
@@ -137,20 +145,14 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     const { count } = await window.nais.invoke('library:import', {
       stackId: get().currentStack?.id ?? null
     })
-    if (count > 0) {
-      toast(t('ui.valueImagesAdded', count), 'success')
-      await get().load(true)
-    }
+    await afterImport(count)
   },
   importPaths: async (filePaths) => {
     const { count } = await window.nais.invoke('library:importPaths', {
       filePaths,
       stackId: get().currentStack?.id ?? null
     })
-    if (count > 0) {
-      toast(t('ui.valueImagesAdded', count), 'success')
-      await get().load(true)
-    }
+    await afterImport(count)
   },
   importBase64: async (images) => {
     if (images.length === 0) return
@@ -158,10 +160,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       images,
       stackId: get().currentStack?.id ?? null
     })
-    if (count > 0) {
-      toast(t('ui.valueImagesAdded', count), 'success')
-      await get().load(true)
-    }
+    await afterImport(count)
   },
 
   remove: async (ids) => {
