@@ -1,5 +1,5 @@
 import { NAI_V5_CURATED, NAI_V5_FULL, NAI_V5_FULL_MEDIUM } from './nai-models'
-import { normalizeSearchText, type SearchDocument } from './search-extract'
+import { list, normalizeSearchText, type SearchDocument } from './search-extract'
 import type { ImageSearchFilter, SearchKindGroup } from './types'
 
 /**
@@ -184,9 +184,7 @@ function addTerm(terms: SearchTerm[], field: SearchTermField, raw: string, negat
 }
 
 function stringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string')
-    : []
+  return list(value).filter((item): item is string => typeof item === 'string')
 }
 
 function nonEmptyString(value: unknown): string | null {
