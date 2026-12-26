@@ -48,7 +48,12 @@ import { Input } from './ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Switch } from './ui/switch'
 import { ThumbHoverPreview } from './thumb-hover-preview'
-import { OverlayCloseButton, OverlaySearch } from './overlay-parts'
+import {
+  OverlayBulkBar,
+  OverlayCheckMark,
+  OverlayCloseButton,
+  OverlaySearch
+} from './overlay-parts'
 
 /** V4/V4.5 웹의 5×5 수동 배치 그리드 (실캡처: 0.1~0.9). V5는 자유 배치 편집기를 쓴다. */
 const GRID = [0.1, 0.3, 0.5, 0.7, 0.9]
@@ -261,14 +266,7 @@ export function CharacterOverlay(): React.JSX.Element {
         title={unavailable ? t('ui.emptyPromptCharactersCannotBeSelected') : undefined}
         onClick={(e) => selectItem(char.id, e)}
       >
-        <span
-          className={cn(
-            'grid size-4 shrink-0 place-items-center rounded border-2',
-            checked ? 'border-accent bg-accent text-on-accent' : 'border-line'
-          )}
-        >
-          {checked && <span className="text-[9px] leading-none">✓</span>}
-        </span>
+        <OverlayCheckMark checked={checked} />
         {char.thumbnail ? (
           <img
             src={`data:image/webp;base64,${char.thumbnail}`}
@@ -571,48 +569,18 @@ export function CharacterOverlay(): React.JSX.Element {
 
       {/* 편집 모드 일괄 작업 바 — 검색 아래 */}
       {editMode && (
-        <div className="flex flex-wrap items-center gap-1 border-b border-line pb-2 text-[12px]">
-          <span className="text-muted">{t('ui.valueItems', selected.size)}</span>
-          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(visibleIds))}>
-            {t('ui.all')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={selected.size === 0}
-            onClick={() => setSelected(new Set())}
-          >
-            {t('ui.clear')}
-          </Button>
-          <div className="flex-1" />
-          <Button
-            size="sm"
-            variant="ghost"
-            className="gap-1"
-            disabled={selected.size === 0}
-            onClick={() => void bulkDuplicate()}
-          >
-            <Copy size={12} /> {t('ui.duplicate')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="gap-1"
-            disabled={selected.size === 0}
-            onClick={() => setBulkPromptOpen(true)}
-          >
-            <TextCursorInput size={12} /> {t('ui.injectPrompt')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="gap-1 text-danger-ink hover:text-danger-ink"
-            disabled={selected.size === 0}
-            onClick={() => void bulkDelete()}
-          >
-            <Trash2 size={12} /> {t('ui.delete')}
-          </Button>
-        </div>
+        <OverlayBulkBar
+          count={selected.size}
+          onSelectAll={() => setSelected(new Set(visibleIds))}
+          onClear={() => setSelected(new Set())}
+          onDuplicate={() => void bulkDuplicate()}
+          action={{
+            icon: TextCursorInput,
+            label: t('ui.injectPrompt'),
+            onClick: () => setBulkPromptOpen(true)
+          }}
+          onDelete={() => void bulkDelete()}
+        />
       )}
 
       <div

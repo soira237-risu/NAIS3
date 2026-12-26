@@ -42,7 +42,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Slider } from './ui/slider'
 import { Switch } from './ui/switch'
 import { ThumbHoverPreview } from './thumb-hover-preview'
-import { OverlayCloseButton, OverlaySearch } from './overlay-parts'
+import {
+  OverlayBulkBar,
+  OverlayCheckMark,
+  OverlayCloseButton,
+  OverlaySearch
+} from './overlay-parts'
 
 /**
  * 바이브/캐릭레퍼 라이브러리 — 캐릭터 프롬프트와 동일한 얇은 카드 + 펼치기 방식.
@@ -163,14 +168,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
           className="flex h-10 cursor-pointer select-none items-center gap-2 px-2"
           onClick={(e) => selectItem(item.id, e)}
         >
-          <span
-            className={cn(
-              'grid size-4 shrink-0 place-items-center rounded border-2',
-              checked ? 'border-accent bg-accent text-on-accent' : 'border-line'
-            )}
-          >
-            {checked && <span className="text-[9px] leading-none">✓</span>}
-          </span>
+          <OverlayCheckMark checked={checked} />
           {item.thumbnail ? (
             <img
               src={`data:image/webp;base64,${item.thumbnail}`}
@@ -359,48 +357,18 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
 
       {/* 편집 모드 일괄 작업 바 — 검색 아래 */}
       {editMode && (
-        <div className="flex flex-wrap items-center gap-1 border-b border-line pb-2 text-[12px]">
-          <span className="text-muted">{t('ui.valueItems', selected.size)}</span>
-          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(visibleIds))}>
-            {t('ui.all')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={selected.size === 0}
-            onClick={() => setSelected(new Set())}
-          >
-            {t('ui.clear')}
-          </Button>
-          <div className="flex-1" />
-          <Button
-            size="sm"
-            variant="ghost"
-            className="gap-1"
-            disabled={selected.size === 0}
-            onClick={() => void bulkDuplicate()}
-          >
-            <Copy size={12} /> {t('ui.duplicate')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="gap-1"
-            disabled={selected.size === 0}
-            onClick={() => setBulkParamsOpen(true)}
-          >
-            <SlidersHorizontal size={12} /> {t('ui.parameters')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="gap-1 text-danger-ink hover:text-danger-ink"
-            disabled={selected.size === 0}
-            onClick={() => void bulkDelete()}
-          >
-            <Trash2 size={12} /> {t('ui.delete')}
-          </Button>
-        </div>
+        <OverlayBulkBar
+          count={selected.size}
+          onSelectAll={() => setSelected(new Set(visibleIds))}
+          onClear={() => setSelected(new Set())}
+          onDuplicate={() => void bulkDuplicate()}
+          action={{
+            icon: SlidersHorizontal,
+            label: t('ui.parameters'),
+            onClick: () => setBulkParamsOpen(true)
+          }}
+          onDelete={() => void bulkDelete()}
+        />
       )}
 
       <div
