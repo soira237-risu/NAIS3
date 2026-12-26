@@ -233,13 +233,14 @@ async function saveBrowserImage(
   })
 }
 
-async function recordAnlasSpend(
+async function recordAnlasSpend<T>(
   token: string,
-  operation: () => Promise<{ base64: string }>
-): Promise<{ base64: string }> {
-  const before = await gateway<IpcInvokeMap['nai:balance']['res']>('balance', { token })
+  operation: () => Promise<T>,
+  signal?: AbortSignal
+): Promise<T> {
+  const before = await gateway<IpcInvokeMap['nai:balance']['res']>('balance', { token }, signal)
   const result = await operation()
-  const after = await gateway<IpcInvokeMap['nai:balance']['res']>('balance', { token })
+  const after = await gateway<IpcInvokeMap['nai:balance']['res']>('balance', { token }, signal)
   if (before.anlas != null && after.anlas != null && before.anlas > after.anlas) {
     await mutateBrowserState((state) => {
       state.anlasLog.push({ at: new Date().toISOString(), spent: before.anlas! - after.anlas! })
@@ -278,110 +279,98 @@ async function runQueue(): Promise<void> {
         const state = await readBrowserState()
         const account = activeAccount(state)
         if (!account) throw new Error('NAI token is not configured')
-        const before = await gateway<IpcInvokeMap['nai:balance']['res']>(
-          'balance',
-          {
-            token: account.token
-          },
-          controller.signal
-        )
-        const capabilities = modelCapabilities(item.request.model)
-        const selectedVibes = !capabilities.vibes
-          ? []
-          : item.request.vibeIds !== undefined
-            ? state.vibes.filter((vibe) => item!.request.vibeIds!.includes(vibe.id))
-            : state.vibes.filter((vibe) => vibe.enabled)
-        const selectedCharRefs = !capabilities.characterReferences
-          ? []
-          : item.request.charRefIds !== undefined
-            ? state.charRefs.filter((reference) => item!.request.charRefIds!.includes(reference.id))
-            : state.charRefs.filter((reference) => reference.enabled)
-        // 메타데이터에서 복원한 바이브는 원본 이미지가 없다 — 이 모델·IE의 인코딩이 없으면
-        // 썸네일(메타데이터를 읽은 이미지)을 encode-vibe로 보내지 말고 앱과 같은 오류로 멈춘다
-        const vibeEncodingFor = (vibe: (typeof selectedVibes)[number]): string | undefined =>
-          state.vibeEncodings[`${vibe.id}:${item!.request.model}:${vibe.infoExtracted}`]
-        for (const vibe of selectedVibes) {
-          if (!vibe.encodedOnly || vibeEncodingFor(vibe)) continue
-          throw new Error(
-            translate(browserLang(state), 'ui.metadataVibeEncodingUnavailableValueValueValue', [
-              item.request.model,
-              vibe.infoExtracted,
-              browserVibeEncodingLabels(state.vibeEncodings, vibe.id).join(', ') || '-'
-            ])
-          )
-        }
-        const result = await gateway<{
-          base64: string
-          payloadJson: string
-          vibeEncodings: { id: number; encodedBase64: string }[]
-        }>(
-          'generate',
-          {
-            token: account.token,
-            request: preprocessRequest(item.request, browserFragmentSource(state)),
-            vibes: selectedVibes.map((vibe) => ({
-              id: vibe.id,
-              imageBase64: vibe.thumbnail,
-              strength: vibe.strength,
-              informationExtracted: vibe.infoExtracted,
-              encodedBase64: vibeEncodingFor(vibe),
-              ...(vibe.encodedOnly ? { encodedOnly: true } : {})
-            })),
-            characterReferences: selectedCharRefs.map((reference) => ({
-              imageBase64: reference.thumbnail,
-              referenceType: reference.refType,
-              strength: reference.strength,
-              fidelity: reference.fidelity
-            }))
-          },
-          controller.signal
-        )
-        const image = await mutateBrowserState((next) => {
-          const id = nextBrowserId(next)
-          const created: BrowserImage = {
-            id,
-            filePath: webPath(result.base64),
-            thumbnail: result.base64,
-            kind: 'generated',
-            seed: item!.request.seed,
-            createdAt: new Date().toISOString(),
-            base64: result.base64,
-            payloadJson: result.payloadJson,
-            sceneId: item!.request.sceneId ?? null,
-            favorite: false
-          }
-          next.images.unshift(created)
-          for (const encoding of result.vibeEncodings) {
-            const vibe = next.vibes.find((candidate) => candidate.id === encoding.id)
-            if (!vibe) continue
-            next.vibeEncodings[`${vibe.id}:${item!.request.model}:${vibe.infoExtracted}`] =
-              encoding.encodedBase64
-            vibe.encodedModels = [...new Set([...(vibe.encodedModels ?? []), item!.request.model])]
-            vibe.encodedReady = true
-          }
-          const scene = next.scenes.find((candidate) => candidate.id === created.sceneId)
-          if (scene) {
-            scene.imageCount += 1
-            scene.thumbnail = created.thumbnail
-            scene.thumbnailPath = created.filePath
-          }
-          return created
-        })
-        const after = await gateway<IpcInvokeMap['nai:balance']['res']>(
-          'balance',
-          {
-            token: account.token
-          },
-          controller.signal
-        )
-        if (before.anlas != null && after.anlas != null && before.anlas > after.anlas) {
-          await mutateBrowserState((next) => {
-            next.anlasLog.push({
-              at: new Date().toISOString(),
-              spent: before.anlas! - after.anlas!
+        const image = await recordAnlasSpend(
+          account.token,
+          async () => {
+            const capabilities = modelCapabilities(item!.request.model)
+            const selectedVibes = !capabilities.vibes
+              ? []
+              : item!.request.vibeIds !== undefined
+                ? state.vibes.filter((vibe) => item!.request.vibeIds!.includes(vibe.id))
+                : state.vibes.filter((vibe) => vibe.enabled)
+            const selectedCharRefs = !capabilities.characterReferences
+              ? []
+              : item!.request.charRefIds !== undefined
+                ? state.charRefs.filter((reference) =>
+                    item!.request.charRefIds!.includes(reference.id)
+                  )
+                : state.charRefs.filter((reference) => reference.enabled)
+            // 메타데이터에서 복원한 바이브는 원본 이미지가 없다 — 이 모델·IE의 인코딩이 없으면
+            // 썸네일(메타데이터를 읽은 이미지)을 encode-vibe로 보내지 말고 앱과 같은 오류로 멈춘다
+            const vibeEncodingFor = (vibe: (typeof selectedVibes)[number]): string | undefined =>
+              state.vibeEncodings[`${vibe.id}:${item!.request.model}:${vibe.infoExtracted}`]
+            for (const vibe of selectedVibes) {
+              if (!vibe.encodedOnly || vibeEncodingFor(vibe)) continue
+              throw new Error(
+                translate(browserLang(state), 'ui.metadataVibeEncodingUnavailableValueValueValue', [
+                  item!.request.model,
+                  vibe.infoExtracted,
+                  browserVibeEncodingLabels(state.vibeEncodings, vibe.id).join(', ') || '-'
+                ])
+              )
+            }
+            const result = await gateway<{
+              base64: string
+              payloadJson: string
+              vibeEncodings: { id: number; encodedBase64: string }[]
+            }>(
+              'generate',
+              {
+                token: account.token,
+                request: preprocessRequest(item!.request, browserFragmentSource(state)),
+                vibes: selectedVibes.map((vibe) => ({
+                  id: vibe.id,
+                  imageBase64: vibe.thumbnail,
+                  strength: vibe.strength,
+                  informationExtracted: vibe.infoExtracted,
+                  encodedBase64: vibeEncodingFor(vibe),
+                  ...(vibe.encodedOnly ? { encodedOnly: true } : {})
+                })),
+                characterReferences: selectedCharRefs.map((reference) => ({
+                  imageBase64: reference.thumbnail,
+                  referenceType: reference.refType,
+                  strength: reference.strength,
+                  fidelity: reference.fidelity
+                }))
+              },
+              controller.signal
+            )
+            return mutateBrowserState((next) => {
+              const id = nextBrowserId(next)
+              const created: BrowserImage = {
+                id,
+                filePath: webPath(result.base64),
+                thumbnail: result.base64,
+                kind: 'generated',
+                seed: item!.request.seed,
+                createdAt: new Date().toISOString(),
+                base64: result.base64,
+                payloadJson: result.payloadJson,
+                sceneId: item!.request.sceneId ?? null,
+                favorite: false
+              }
+              next.images.unshift(created)
+              for (const encoding of result.vibeEncodings) {
+                const vibe = next.vibes.find((candidate) => candidate.id === encoding.id)
+                if (!vibe) continue
+                next.vibeEncodings[`${vibe.id}:${item!.request.model}:${vibe.infoExtracted}`] =
+                  encoding.encodedBase64
+                vibe.encodedModels = [
+                  ...new Set([...(vibe.encodedModels ?? []), item!.request.model])
+                ]
+                vibe.encodedReady = true
+              }
+              const scene = next.scenes.find((candidate) => candidate.id === created.sceneId)
+              if (scene) {
+                scene.imageCount += 1
+                scene.thumbnail = created.thumbnail
+                scene.thumbnailPath = created.filePath
+              }
+              return created
             })
-          })
-        }
+          },
+          controller.signal
+        )
         item.filePath = image.filePath
         item.state = 'done'
         if (image.sceneId != null) {
@@ -903,7 +892,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     if (!account) return { error: 'NAI token is not configured' }
     try {
       const result = await recordAnlasSpend(account.token, () =>
-        gateway('upscale', {
+        gateway<{ base64: string }>('upscale', {
           token: account.token,
           imageBase64: request.imageBase64
         })
@@ -923,7 +912,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     if (!account) return { error: 'NAI token is not configured' }
     try {
       const result = await recordAnlasSpend(account.token, () =>
-        gateway('director', {
+        gateway<{ base64: string }>('director', {
           token: account.token,
           method: request.method,
           imageBase64: request.imageBase64,
