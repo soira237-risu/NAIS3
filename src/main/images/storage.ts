@@ -390,6 +390,31 @@ interface HistoryRow {
 const HISTORY_COLUMNS =
   'i.id, i.file_path, length(i.thumbnail) AS thumb_size, i.kind, i.seed, i.created_at'
 
+/**
+ * Every history column (length(thumbnail) included) is in idx_images_history (migration v21).
+ * Named so the rowid lookups of the filtered list also read the index rather than the table row,
+ * whose kind/seed/created_at come after the thumbnail and payload overflow pages.
+ */
+const HISTORY_SOURCE = 'images i INDEXED BY idx_images_history'
+
+/**
+ * INDEXED BY fails the query when the index is missing, so it is named only after checking that
+ * this connection has it (once per connection). Without it the list reads the table as before.
+ */
+const historySources = new WeakMap<object, string>()
+
+function historySource(db: ReturnType<typeof getDb>): string {
+  let source = historySources.get(db)
+  if (source === undefined) {
+    const hasIndex = db
+      .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_images_history'`)
+      .get()
+    source = hasIndex ? HISTORY_SOURCE : 'images i'
+    historySources.set(db, source)
+  }
+  return source
+}
+
 function toHistoryItem(r: HistoryRow): HistoryItem {
   return {
     id: r.id,
@@ -416,7 +441,9 @@ export function listImages(
   const search = isSearchAvailable() ? compileSearchFilter(filter) : null
   if (!search) {
     const rows = db
-      .prepare(`SELECT ${HISTORY_COLUMNS} FROM images i ORDER BY i.id DESC LIMIT ? OFFSET ?`)
+      .prepare(
+        `SELECT ${HISTORY_COLUMNS} FROM ${historySource(db)} ORDER BY i.id DESC LIMIT ? OFFSET ?`
+      )
       .all(limit, offset) as HistoryRow[]
     return { total: unfilteredTotal, unfilteredTotal, items: rows.map(toHistoryItem) }
   }
@@ -428,7 +455,7 @@ export function listImages(
     .get(...where.params) as number
   const rows = db
     .prepare(
-      `SELECT ${HISTORY_COLUMNS} FROM images i
+      `SELECT ${HISTORY_COLUMNS} FROM ${historySource(db)}
        WHERE i.id IN (
          SELECT m.image_id FROM image_search_meta m WHERE ${where.sql}
          ORDER BY m.image_id DESC LIMIT ? OFFSET ?

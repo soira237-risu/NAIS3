@@ -5,6 +5,7 @@ import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDb, getDb, initDb } from '../src/main/db'
 import { migrations } from '../src/main/db/migrations'
+import { listImages } from '../src/main/images/storage'
 import { listLibrary } from '../src/main/library/repo'
 import { listScenes, sceneImages } from '../src/main/scenes/repo'
 import { thumbnailUrl } from '../src/shared/thumbnail-url'
@@ -165,5 +166,89 @@ describe('listScenes cover lookup', () => {
     expect(sceneImages(1, 2, 2, true)).toMatchObject({ total: 3, items: [{ id: 1 }] })
     expect(listLibrary(null, 10, 0).items.map((i) => i.id)).toEqual([3, 2, 1])
     expect(listLibrary(1, 10, 0).items.map((i) => i.id)).toEqual([5, 4])
+  })
+})
+
+describe('v21 history list index', () => {
+  let root: string
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'nais3-history-index-'))
+    environment.directory = root
+    initDb()
+  })
+  afterEach(() => {
+    closeDb()
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it.each([
+    [
+      'unfiltered page',
+      'SELECT i.id, i.file_path, length(i.thumbnail), i.kind, i.seed, i.created_at FROM images i INDEXED BY idx_images_history ORDER BY i.id DESC LIMIT 60 OFFSET 120'
+    ],
+    [
+      'filtered page',
+      'SELECT i.id, i.file_path, length(i.thumbnail), i.kind, i.seed, i.created_at FROM images i INDEXED BY idx_images_history WHERE i.id IN (SELECT id FROM gen_scenes) ORDER BY i.id DESC'
+    ]
+  ])('reads the %s from the index alone, never the table row', (_name, sql) => {
+    const detail = plan(getDb(), sql)
+    expect(detail).toContain('COVERING INDEX idx_images_history')
+    expect(detail).not.toContain('TEMP B-TREE')
+  })
+
+  it('lists the same rows, sizes and order as reading the table', () => {
+    const db = getDb()
+    const insert = db.prepare(
+      'INSERT INTO images (file_path, thumbnail, kind, seed, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    )
+    for (let i = 1; i <= 30; i++) {
+      insert.run(
+        `/out/${i}.png`,
+        i % 7 === 0 ? null : Buffer.alloc(5000 + i),
+        i % 3 === 0 ? 'i2i' : 't2i',
+        i % 5 === 0 ? null : i * 11,
+        JSON.stringify({ input: `prompt ${i}`, pad: 'x'.repeat(i * 300) }),
+        `2025-01-01 00:00:${String(i).padStart(2, '0')}`
+      )
+    }
+    const table = db
+      .prepare(
+        `SELECT i.id, i.file_path, length(i.thumbnail) AS thumb_size, i.kind, i.seed, i.created_at
+         FROM images i NOT INDEXED ORDER BY i.id DESC LIMIT 10 OFFSET 5`
+      )
+      .all() as {
+      id: number
+      file_path: string
+      thumb_size: number | null
+      kind: string
+      seed: number | null
+      created_at: string
+    }[]
+    const { items, total } = listImages(10, 5)
+    expect(total).toBe(30)
+    expect(items).toEqual(
+      table.map((r) => ({
+        id: r.id,
+        filePath: r.file_path,
+        thumbnailUrl: r.thumb_size ? thumbnailUrl('image', r.id, r.created_at, r.thumb_size) : '',
+        kind: r.kind,
+        seed: r.seed,
+        createdAt: r.created_at
+      }))
+    )
+  })
+
+  it('still lists the history when the index is missing', () => {
+    closeDb()
+    const file = new Database(join(root, 'nais3.db'))
+    file.exec('DROP INDEX idx_images_history')
+    file
+      .prepare('INSERT INTO images (file_path, kind, payload_json) VALUES (?, ?, ?)')
+      .run('/out/a.png', 't2i', '{}')
+    file.close()
+    initDb()
+    const { items, total } = listImages(10, 0)
+    expect(total).toBe(1)
+    expect(items.map((item) => item.filePath)).toEqual(['/out/a.png'])
   })
 })
