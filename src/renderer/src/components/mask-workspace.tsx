@@ -532,8 +532,8 @@ export function MaskWorkspace({
     return output.toDataURL('image/png').split(',')[1]
   }
 
-  const canUndo = historyVersion >= 0 && historyIndex.current > 0
-  const canRedo = historyVersion >= 0 && historyIndex.current < actions.current.length
+  const canUndo = historyIndex.current > 0
+  const canRedo = historyIndex.current < actions.current.length
   return (
     <div className={cn('relative min-h-0 overflow-hidden bg-paper', className)}>
       <div
