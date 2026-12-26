@@ -360,5 +360,17 @@ export const migrations: ((db: Database.Database) => void)[] = [
       CREATE INDEX idx_images_scene_favorite ON images(scene_id, favorite, id);
       CREATE INDEX idx_library_images_stack_order ON library_images(stack_id, sort_order, id);
     `)
+  },
+
+  // v21: covering index for the history list. kind, seed and created_at sit after the thumbnail
+  // BLOB and payload_json in each images row, so reading them walks every overflow page of both
+  // (tens of KB per row, MBs for i2i/inpaint payloads). The list now reads only this index, and
+  // OFFSET paging steps through dense index pages instead of the sparse table B-tree.
+  // length(thumbnail) is an indexed expression so the thumbnail URL needs no table lookup either.
+  (db) => {
+    db.exec(`
+      CREATE INDEX idx_images_history
+        ON images(id, kind, seed, created_at, file_path, length(thumbnail));
+    `)
   }
 ]

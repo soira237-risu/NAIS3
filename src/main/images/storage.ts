@@ -390,6 +390,13 @@ interface HistoryRow {
 const HISTORY_COLUMNS =
   'i.id, i.file_path, length(i.thumbnail) AS thumb_size, i.kind, i.seed, i.created_at'
 
+/**
+ * Every history column (length(thumbnail) included) is in idx_images_history (migration v21).
+ * Named so the rowid lookups of the filtered list also read the index rather than the table row,
+ * whose kind/seed/created_at come after the thumbnail and payload overflow pages.
+ */
+const HISTORY_SOURCE = 'images i INDEXED BY idx_images_history'
+
 function toHistoryItem(r: HistoryRow): HistoryItem {
   return {
     id: r.id,
@@ -416,7 +423,9 @@ export function listImages(
   const search = isSearchAvailable() ? compileSearchFilter(filter) : null
   if (!search) {
     const rows = db
-      .prepare(`SELECT ${HISTORY_COLUMNS} FROM images i ORDER BY i.id DESC LIMIT ? OFFSET ?`)
+      .prepare(
+        `SELECT ${HISTORY_COLUMNS} FROM ${HISTORY_SOURCE} ORDER BY i.id DESC LIMIT ? OFFSET ?`
+      )
       .all(limit, offset) as HistoryRow[]
     return { total: unfilteredTotal, unfilteredTotal, items: rows.map(toHistoryItem) }
   }
@@ -428,7 +437,7 @@ export function listImages(
     .get(...where.params) as number
   const rows = db
     .prepare(
-      `SELECT ${HISTORY_COLUMNS} FROM images i
+      `SELECT ${HISTORY_COLUMNS} FROM ${HISTORY_SOURCE}
        WHERE i.id IN (
          SELECT m.image_id FROM image_search_meta m WHERE ${where.sql}
          ORDER BY m.image_id DESC LIMIT ? OFFSET ?
