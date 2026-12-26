@@ -48,22 +48,15 @@ export function createFragment(name: string, folderId: number | null, content = 
   )
 }
 
-/** name UNIQUE 제약 — 중복이면 name-2, name-3... */
-function uniqueName(name: string): string {
+/**
+ * name UNIQUE 제약 — 중복이면 name-2, name-3...
+ * selfId를 주면 자기 자신은 제외 — 이름 편집 중 다른 조각과 겹쳐도 UNIQUE 에러로 유실되지 않게
+ */
+function uniqueName(name: string, selfId?: number): string {
   const db = getDb()
-  const exists = (n: string): boolean =>
-    db.prepare('SELECT 1 FROM fragments WHERE name = ?').get(n) !== undefined
-  if (!exists(name)) return name
-  for (let i = 2; ; i++) {
-    if (!exists(`${name}-${i}`)) return `${name}-${i}`
-  }
-}
-
-/** 자기 자신 제외 유니크 — 이름 편집 중 다른 조각과 겹쳐도 UNIQUE 에러로 유실되지 않게 */
-function uniqueNameExcept(name: string, selfId: number): string {
-  const db = getDb()
-  const exists = (n: string): boolean =>
-    db.prepare('SELECT 1 FROM fragments WHERE name = ? AND id != ?').get(n, selfId) !== undefined
+  const except = selfId === undefined ? [] : [selfId]
+  const sql = `SELECT 1 FROM fragments WHERE name = ?${except.length ? ' AND id != ?' : ''}`
+  const exists = (n: string): boolean => db.prepare(sql).get(n, ...except) !== undefined
   if (!exists(name)) return name
   for (let i = 2; ; i++) {
     if (!exists(`${name}-${i}`)) return `${name}-${i}`
@@ -76,7 +69,7 @@ export function updateFragment(id: number, patch: { name?: string; content?: str
   if (patch.name !== undefined) {
     sets.push('name = ?')
     // 타이핑 중간값이 다른 조각 이름과 겹치면 UNIQUE 에러로 업데이트가 유실되던 버그 방지
-    values.push(uniqueNameExcept(patch.name, id))
+    values.push(uniqueName(patch.name, id))
   }
   if (patch.content !== undefined) {
     sets.push('content = ?')
