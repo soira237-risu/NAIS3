@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { THUMB_REF_PREFIX, THUMB_REFS_HEADER } from '../../shared/server-protocol'
 
 // Thumbnail references for the card lists.
 //
@@ -17,8 +18,7 @@ import { createHash } from 'node:crypto'
 // The server keeps nothing between the two requests. A thumbnail that changed in between is
 // simply not found, and the client falls back to the plain list.
 
-export const THUMB_REFS_HEADER = 'x-nais-thumb-refs'
-export const THUMB_REF_PREFIX = 'nais-thumb:'
+export { THUMB_REF_PREFIX, THUMB_REFS_HEADER }
 export const THUMB_CHANNELS: ReadonlySet<string> = new Set([
   'chars:list',
   'vibes:list',

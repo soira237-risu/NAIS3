@@ -1,12 +1,13 @@
+import { THUMB_REF_PREFIX, THUMB_REFS_HEADER } from '@shared/server-protocol'
+
 // Card thumbnails kept in the browser, so the card lists (chars:list, vibes:list, crefs:list) do
 // not bring every thumbnail again on each page load. The server answers those lists with
 // `nais-thumb:<hash>` in place of each thumbnail when asked (src/server/http/thumb-refs.ts); this
 // file puts the base64 back, from IndexedDB or, for the ones not kept yet, from POST /api/thumbs.
 // The renderer receives the same answer as without it.
 
+export { THUMB_REF_PREFIX, THUMB_REFS_HEADER }
 /** Must match src/server/http/thumb-refs.ts */
-export const THUMB_REFS_HEADER = 'x-nais-thumb-refs'
-export const THUMB_REF_PREFIX = 'nais-thumb:'
 export const THUMB_CHANNELS: ReadonlySet<string> = new Set([
   'chars:list',
   'vibes:list',

@@ -14,6 +14,7 @@ import { pipeline } from 'node:stream/promises'
 import { writeZipFile } from '../../main/zip-writer'
 import { createDialogScope, type DialogScope } from '../electron-shim/dialog'
 import { fileExtension, safeFileName } from '../file-names'
+import { DOWNLOAD_HEADER, FILES_HEADER } from '../../shared/server-protocol'
 import { HttpError, sendJson } from './invoke'
 
 // Uploads and downloads that stand in for the desktop's file dialogs (see ../electron-shim/dialog).
@@ -26,8 +27,6 @@ import { HttpError, sendJson } from './invoke'
 // `x-nais-download: 1`. Every file lives under <temp>/web-files, which is emptied at start.
 // Uploads not used within the time limit, and downloads not fetched, are deleted.
 
-export const FILES_HEADER = 'x-nais-files'
-export const DOWNLOAD_HEADER = 'x-nais-download'
 export const DEFAULT_UPLOAD_LIMIT = 2 * 1024 * 1024 * 1024
 export const MAX_FILES_PER_REQUEST = 200
 const DEFAULT_TTL_MS = 30 * 60 * 1000

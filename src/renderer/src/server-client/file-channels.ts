@@ -1,3 +1,4 @@
+import { DOWNLOAD_HEADER, FILES_HEADER } from '@shared/server-protocol'
 import type { IpcInvokeMap } from '@shared/types'
 
 // File dialogs for the web client of the NAIS3 server. The server cannot open a file dialog in
@@ -19,8 +20,6 @@ import type { IpcInvokeMap } from '@shared/types'
 
 type InvokeChannel = keyof IpcInvokeMap
 
-export const FILES_HEADER = 'x-nais-files'
-export const DOWNLOAD_HEADER = 'x-nais-download'
 /** Upload ids per invoke; larger picks are sent in several invokes (the header has a size limit). */
 export const FILES_PER_INVOKE = 100
 

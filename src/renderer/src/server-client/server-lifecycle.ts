@@ -1,3 +1,4 @@
+import { HELLO_EVENT, RESTARTING_EVENT } from '@shared/server-protocol'
 import type { EventSourceLike } from './server-api'
 
 // Follows the server process this page talks to. Every event stream starts with `nais:hello`
@@ -10,8 +11,7 @@ import type { EventSourceLike } from './server-api'
 // that missed the restarting event (a phone in the background) still sees the new bootId when its
 // stream comes back.
 
-export const HELLO_EVENT = 'nais:hello'
-export const RESTARTING_EVENT = 'nais:restarting'
+export { HELLO_EVENT, RESTARTING_EVENT }
 
 /** running → restarting (server announced it, waiting for the new one) → reloading */
 export type ServerLifecycleState = 'running' | 'restarting' | 'reloading'

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { HELLO_EVENT, RESTARTING_EVENT } from '../../shared/server-protocol'
 import { invoke, onBroadcast } from '../electron-shim/hub'
 import { FileTransfer } from './file-transfer'
 import { DEFAULT_BODY_LIMIT, handleInvoke, handleThumbs, sendJson } from './invoke'
@@ -24,11 +25,6 @@ import { serveStatic } from './static-files'
 // Every event stream starts with `nais:hello` { bootId }, and `nais:restarting` { bootId } is sent
 // to all streams before a restart (announceRestart). /healthz reports the same bootId, so a client
 // can tell a restarted server from the one it was talking to (server-client/server-lifecycle.ts).
-
-/** First event on every stream: which server process this is. */
-export const HELLO_EVENT = 'nais:hello'
-/** Sent to every stream when the process is about to exit for a restart. */
-export const RESTARTING_EVENT = 'nais:restarting'
 
 export interface NaisHttpOptions {
   /** Built web client directory; null serves no static files. */
