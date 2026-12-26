@@ -326,6 +326,22 @@ function GenerationSection(): React.JSX.Element {
     })
   }, [])
 
+  // 생성 간격 저장 — 바꾼 값만 넘기고 나머지는 지금 값 (범위 칸은 무작위가 켜졌을 때만 보인다)
+  const saveDelay = (patch: {
+    ms?: number
+    enabled?: boolean
+    minusMs?: number
+    plusMs?: number
+  }): void =>
+    void window.nais.invoke('gen:setDelay', {
+      ms: patch.ms ?? delay,
+      randomization: {
+        enabled: patch.enabled ?? randomizeDelay,
+        minusMs: patch.minusMs ?? delayMinus,
+        plusMs: patch.plusMs ?? delayPlus
+      }
+    })
+
   return (
     <div className="divide-y divide-line">
       <Row label={t('ui.streamingGeneration')} hint={t('ui.livePreviewWhileGenerating')}>
@@ -372,16 +388,7 @@ function GenerationSection(): React.JSX.Element {
           step={100}
           value={[delay]}
           onValueChange={([v]) => setDelay(v)}
-          onValueCommit={([v]) =>
-            void window.nais.invoke('gen:setDelay', {
-              ms: v,
-              randomization: {
-                enabled: randomizeDelay,
-                minusMs: delayMinus,
-                plusMs: delayPlus
-              }
-            })
-          }
+          onValueCommit={([v]) => saveDelay({ ms: v })}
         />
       </Row>
       <Row
@@ -393,10 +400,7 @@ function GenerationSection(): React.JSX.Element {
           checked={randomizeDelay}
           onCheckedChange={(enabled) => {
             setRandomizeDelay(enabled)
-            void window.nais.invoke('gen:setDelay', {
-              ms: delay,
-              randomization: { enabled, minusMs: delayMinus, plusMs: delayPlus }
-            })
+            saveDelay({ enabled })
           }}
         />
       </Row>
@@ -406,23 +410,13 @@ function GenerationSection(): React.JSX.Element {
             label={t('ui.generationDelayMinusValueS', (delayMinus / 1000).toFixed(1))}
             value={delayMinus}
             onChange={setDelayMinus}
-            onCommit={(minusMs) =>
-              void window.nais.invoke('gen:setDelay', {
-                ms: delay,
-                randomization: { enabled: true, minusMs, plusMs: delayPlus }
-              })
-            }
+            onCommit={(minusMs) => saveDelay({ minusMs })}
           />
           <DelayRangeControl
             label={t('ui.generationDelayPlusValueS', (delayPlus / 1000).toFixed(1))}
             value={delayPlus}
             onChange={setDelayPlus}
-            onCommit={(plusMs) =>
-              void window.nais.invoke('gen:setDelay', {
-                ms: delay,
-                randomization: { enabled: true, minusMs: delayMinus, plusMs }
-              })
-            }
+            onCommit={(plusMs) => saveDelay({ plusMs })}
           />
         </div>
       )}
