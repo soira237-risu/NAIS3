@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
-import { extname, join } from 'path'
-import { readNaisArchive, writeNaisArchive } from './archive'
+import { join } from 'path'
+import { readNaisArchive, safeExtension, writeNaisArchive } from './archive'
 import { legacyNais3ToBackupDatabase, LEGACY_BACKUP_TABLES } from './legacy'
 import {
   BACKUP_FORMAT_VERSION,
@@ -30,11 +30,6 @@ type DbRow = Record<string, string | number | null | Buffer>
 function encodeLegacyValue(value: DbRow[string]): unknown {
   if (Buffer.isBuffer(value)) return { __blob: value.toString('base64') }
   return value
-}
-
-function normalizedExtension(value: string): string {
-  const extension = (value.startsWith('.') ? value : extname(value)).toLowerCase()
-  return /^\.[a-z0-9]{1,10}$/.test(extension) ? extension : '.bin'
 }
 
 /** Preserve the original NAIS3 JSON export shape for older application versions. */
@@ -86,7 +81,7 @@ export function captureBackupSource(): BackupArchiveSource {
           table,
           rowId: row.id,
           column: 'file_path',
-          extension: normalizedExtension(row.file_path),
+          extension: safeExtension(row.file_path),
           sourcePath: row.file_path
         })
         row.file_path = ''
@@ -244,10 +239,7 @@ export function restoreBackupDatabase(
       for (const row of tables[table] ?? []) {
         const file = fileMap.get(`${table}:${row.id}:file_path`)
         if (!file) throw new Error(`Backup is missing the file for ${table} row ${row.id}`)
-        const destination = join(
-          importRoot,
-          `${table}_${row.id}${normalizedExtension(file.extension)}`
-        )
+        const destination = join(importRoot, `${table}_${row.id}${safeExtension(file.extension)}`)
         mkdirSync(importRoot, { recursive: true })
         writeFileSync(destination, file.data, { flag: 'wx' })
         row.file_path = destination
