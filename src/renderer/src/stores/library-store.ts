@@ -2,13 +2,14 @@ import { create } from 'zustand'
 import { hasActiveSearchFilter } from '@shared/search-query'
 import type { ImageSearchFilter, LibraryImage, LibraryStack } from '@shared/types'
 import { t } from '../lib/i18n'
+import { gridSelectionActions, type GridSelectionActions } from './grid-selection'
 import { toast } from './toast-store'
 
 const PAGE = 80 // 페이지 크기 (수만 장 대비: 한 번에 전부 로드 금지 — 씬 상세와 동일)
 let loadSeq = 0 // load() 비동기 응답 순서 보장용
-let selectionAnchor: number | null = null // 쉬프트 범위 선택 기준점
+const selectionAnchor = { current: null as number | null } // 쉬프트 범위 선택 기준점
 
-interface LibraryState {
+interface LibraryState extends GridSelectionActions {
   stacks: LibraryStack[]
   images: LibraryImage[]
   total: number
@@ -31,14 +32,6 @@ interface LibraryState {
   setFilter: (filter: ImageSearchFilter) => void
   setSearchAllStacks: (value: boolean) => void
   openStack: (stack: LibraryStack | null) => void
-  setColumns: (n: number) => void
-  setCardOrientation: (o: 'portrait' | 'landscape' | 'square') => void
-  setEditMode: (v: boolean) => void
-  toggleSelected: (id: number) => void
-  /** 쉬프트 클릭 — 마지막 클릭 이미지와 이 이미지 사이(양끝 포함)를 모두 선택 */
-  rangeSelect: (id: number) => void
-  selectAll: () => void
-  clearSelection: () => void
 
   /** 드래그 정렬 — 로드된 이미지들의 새 id 순서 반영 (낙관적) */
   reorder: (ids: number[]) => Promise<void>
@@ -107,7 +100,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   setFilter: (filter) => {
-    selectionAnchor = null
+    selectionAnchor.current = null
     set({ filter, selection: new Set() })
     void get().load(true)
   },
@@ -121,43 +114,18 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   },
 
   openStack: (stack) => {
-    selectionAnchor = null
+    selectionAnchor.current = null
     set({ currentStack: stack, images: [], total: 0, selection: new Set(), editMode: false })
     void get().load(true)
   },
 
-  setColumns: (columns) => {
-    set({ columns })
-    localStorage.setItem('library_columns', String(columns))
-  },
-  setCardOrientation: (cardOrientation) => {
-    set({ cardOrientation })
-    localStorage.setItem('library_orientation', cardOrientation)
-  },
-  setEditMode: (editMode) => {
-    selectionAnchor = null
-    set({ editMode, selection: new Set() })
-  },
-  toggleSelected: (id) => {
-    const next = new Set(get().selection)
-    next.has(id) ? next.delete(id) : next.add(id)
-    selectionAnchor = id
-    set({ selection: next })
-  },
-  rangeSelect: (id) => {
-    const { images } = get()
-    const from = images.findIndex((i) => i.id === selectionAnchor)
-    const to = images.findIndex((i) => i.id === id)
-    if (from === -1 || to === -1) {
-      get().toggleSelected(id)
-      return
-    }
-    const next = new Set(get().selection)
-    for (let i = Math.min(from, to); i <= Math.max(from, to); i++) next.add(images[i].id)
-    set({ selection: next })
-  },
-  selectAll: () => set({ selection: new Set(get().images.map((i) => i.id)) }),
-  clearSelection: () => set({ selection: new Set() }),
+  ...gridSelectionActions(
+    'images',
+    { columns: 'library_columns', orientation: 'library_orientation' },
+    selectionAnchor,
+    set,
+    get
+  ),
 
   reorder: async (ids) => {
     const byId = new Map(get().images.map((i) => [i.id, i]))
