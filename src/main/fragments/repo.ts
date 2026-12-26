@@ -2,12 +2,15 @@ import { focusedOrFirstWindow, showOpenDialog, showSaveDialog } from '../dialogs
 import { readFileSync, writeFileSync } from 'fs'
 import { basename } from 'path'
 import JSZip from 'jszip'
-import type { CharacterOrderEntry, Fragment, ListFolder } from '../../shared/types'
+import type { Fragment, ListFolder } from '../../shared/types'
 import { getDb } from '../db'
+import { folderListRepo } from '../db/folders'
 import { maxSortOrder } from '../db/sql'
 import { sanitizeFileName } from '../fs-utils'
 import { t } from '../i18n'
 import { fragmentSourceFrom, type FragmentSource } from './processor'
+
+const folderList = folderListRepo({ folders: 'fragment_folders', items: 'fragments' })
 
 interface Row {
   id: number
@@ -18,16 +21,7 @@ interface Row {
 
 export function listFragments(): { folders: ListFolder[]; items: Fragment[] } {
   const db = getDb()
-  const folders = (
-    db
-      .prepare('SELECT id, name, collapsed, color FROM fragment_folders ORDER BY sort_order')
-      .all() as {
-      id: number
-      name: string
-      collapsed: number
-      color: string | null
-    }[]
-  ).map((f) => ({ id: f.id, name: f.name, collapsed: f.collapsed === 1, color: f.color }))
+  const folders = folderList.list()
 
   const items = (
     db
@@ -95,57 +89,14 @@ export function duplicateFragment(id: number): number | null {
   return createFragment(t('ui.copyValue', r.name), r.folder_id, r.content)
 }
 
-export function reorderFragments(order: CharacterOrderEntry[]): void {
-  const db = getDb()
-  const setFolder = db.prepare('UPDATE fragment_folders SET sort_order = ? WHERE id = ?')
-  const setItem = db.prepare('UPDATE fragments SET sort_order = ?, folder_id = ? WHERE id = ?')
-  db.transaction(() => {
-    let currentFolder: number | null = null
-    order.forEach((entry, i) => {
-      if (entry.type === 'folder') {
-        currentFolder = entry.id
-        setFolder.run(i, entry.id)
-      } else {
-        setItem.run(i, currentFolder, entry.id)
-      }
-    })
-  })()
-}
-
-export function createFragmentFolder(name: string): number {
-  const db = getDb()
-  const max = db
-    .prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM fragment_folders')
-    .get() as {
-    m: number
-  }
-  return Number(
-    db.prepare('INSERT INTO fragment_folders (name, sort_order) VALUES (?, ?)').run(name, max.m + 1)
-      .lastInsertRowid
-  )
-}
-
-export function renameFragmentFolder(id: number, name: string): void {
-  getDb().prepare('UPDATE fragment_folders SET name = ? WHERE id = ?').run(name, id)
-}
-
-export function setFragmentFolderCollapsed(id: number, collapsed: boolean): void {
-  getDb()
-    .prepare('UPDATE fragment_folders SET collapsed = ? WHERE id = ?')
-    .run(collapsed ? 1 : 0, id)
-}
-
-export function setFragmentFolderColor(id: number, color: string | null): void {
-  getDb().prepare('UPDATE fragment_folders SET color = ? WHERE id = ?').run(color, id)
-}
-
-export function deleteFragmentFolder(id: number): void {
-  const db = getDb()
-  db.transaction(() => {
-    db.prepare('UPDATE fragments SET folder_id = NULL WHERE folder_id = ?').run(id)
-    db.prepare('DELETE FROM fragment_folders WHERE id = ?').run(id)
-  })()
-}
+export const {
+  reorder: reorderFragments,
+  create: createFragmentFolder,
+  rename: renameFragmentFolder,
+  setCollapsed: setFragmentFolderCollapsed,
+  setColor: setFragmentFolderColor,
+  remove: deleteFragmentFolder
+} = folderList
 
 /** 치환기에 물릴 조회 소스 — 생성 시점마다 DB에서 신선하게 읽는다 */
 export function fragmentSource(): FragmentSource {

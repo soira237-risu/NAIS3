@@ -22,6 +22,7 @@ import type {
 import { stripDataUrl } from '../../shared/data-url'
 import { putVibeEncoding, vibeEncodingEntries, vibeEncodingModels } from './vibe-encoding-cache'
 import { getDb } from '../db'
+import { folderListRepo } from '../db/folders'
 import { maxSortOrder, placeholders } from '../db/sql'
 import { unlinkQuietly } from '../fs-utils'
 import { getMemoryImage, isMemoryPath, isUnderImagesRoot } from '../images/storage'
@@ -38,6 +39,7 @@ const TABLES: Record<Kind, { items: string; folders: string }> = {
   vibe: { items: 'vibe_images', folders: 'vibe_folders' },
   charref: { items: 'charref_images', folders: 'charref_folders' }
 }
+const FOLDERS = { vibe: folderListRepo(TABLES.vibe), charref: folderListRepo(TABLES.charref) }
 
 function refsDir(): string {
   const dir = join(app.getPath('userData'), 'refs')
@@ -67,14 +69,6 @@ export function readEncodedVibeFile(filePath: string): string | null {
   }
 }
 
-function listFolders(kind: Kind): ListFolder[] {
-  return (
-    getDb()
-      .prepare(`SELECT id, name, collapsed, color FROM ${TABLES[kind].folders} ORDER BY sort_order`)
-      .all() as { id: number; name: string; collapsed: number; color: string | null }[]
-  ).map((f) => ({ id: f.id, name: f.name, collapsed: f.collapsed === 1, color: f.color }))
-}
-
 export function listVibes(): { folders: ListFolder[]; items: VibeItem[] } {
   const rows = getDb()
     .prepare(
@@ -95,7 +89,7 @@ export function listVibes(): { folders: ListFolder[]; items: VibeItem[] } {
     folder_id: number | null
   }[]
   return {
-    folders: listFolders('vibe'),
+    folders: FOLDERS.vibe.list(),
     items: rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -128,7 +122,7 @@ export function listCharRefs(): { folders: ListFolder[]; items: CharRefItem[] } 
     folder_id: number | null
   }[]
   return {
-    folders: listFolders('charref'),
+    folders: FOLDERS.charref.list(),
     items: rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -469,56 +463,27 @@ export function deleteRefImage(kind: Kind, id: number): void {
 }
 
 export function reorderRefs(kind: Kind, order: CharacterOrderEntry[]): void {
-  const db = getDb()
-  const setFolder = db.prepare(`UPDATE ${TABLES[kind].folders} SET sort_order = ? WHERE id = ?`)
-  const setItem = db.prepare(
-    `UPDATE ${TABLES[kind].items} SET sort_order = ?, folder_id = ? WHERE id = ?`
-  )
-  db.transaction(() => {
-    let currentFolder: number | null = null
-    order.forEach((entry, i) => {
-      if (entry.type === 'folder') {
-        currentFolder = entry.id
-        setFolder.run(i, entry.id)
-      } else {
-        setItem.run(i, currentFolder, entry.id)
-      }
-    })
-  })()
+  FOLDERS[kind].reorder(order)
 }
 
 export function createRefFolder(kind: Kind, name: string): number {
-  const db = getDb()
-  const table = TABLES[kind].folders
-  const max = db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS m FROM ${table}`).get() as {
-    m: number
-  }
-  return Number(
-    db.prepare(`INSERT INTO ${table} (name, sort_order) VALUES (?, ?)`).run(name, max.m + 1)
-      .lastInsertRowid
-  )
+  return FOLDERS[kind].create(name)
 }
 
 export function renameRefFolder(kind: Kind, id: number, name: string): void {
-  getDb().prepare(`UPDATE ${TABLES[kind].folders} SET name = ? WHERE id = ?`).run(name, id)
+  FOLDERS[kind].rename(id, name)
 }
 
 export function collapseRefFolder(kind: Kind, id: number, collapsed: boolean): void {
-  getDb()
-    .prepare(`UPDATE ${TABLES[kind].folders} SET collapsed = ? WHERE id = ?`)
-    .run(collapsed ? 1 : 0, id)
+  FOLDERS[kind].setCollapsed(id, collapsed)
 }
 
 export function colorRefFolder(kind: Kind, id: number, color: string | null): void {
-  getDb().prepare(`UPDATE ${TABLES[kind].folders} SET color = ? WHERE id = ?`).run(color, id)
+  FOLDERS[kind].setColor(id, color)
 }
 
 export function deleteRefFolder(kind: Kind, id: number): void {
-  const db = getDb()
-  db.transaction(() => {
-    db.prepare(`UPDATE ${TABLES[kind].items} SET folder_id = NULL WHERE folder_id = ?`).run(id)
-    db.prepare(`DELETE FROM ${TABLES[kind].folders} WHERE id = ?`).run(id)
-  })()
+  FOLDERS[kind].remove(id)
 }
 
 interface VibeDbRow {

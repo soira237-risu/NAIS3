@@ -4,12 +4,14 @@ import sharp from '../sharp'
 import type {
   CharacterCard,
   CharacterCardPatch,
-  CharacterOrderEntry,
   ListFolder
 } from '../../shared/types'
 import { getDb } from '../db'
+import { folderListRepo } from '../db/folders'
 import { maxSortOrder } from '../db/sql'
 import { t } from '../i18n'
+
+const folderList = folderListRepo({ folders: 'character_folders', items: 'character_prompts' })
 
 interface CharRow {
   id: number
@@ -25,16 +27,7 @@ interface CharRow {
 
 export function listCharacters(): { folders: ListFolder[]; items: CharacterCard[] } {
   const db = getDb()
-  const folders = (
-    db
-      .prepare('SELECT id, name, collapsed, color FROM character_folders ORDER BY sort_order')
-      .all() as {
-      id: number
-      name: string
-      collapsed: number
-      color: string | null
-    }[]
-  ).map((f) => ({ id: f.id, name: f.name, collapsed: f.collapsed === 1, color: f.color }))
+  const folders = folderList.list()
 
   const items = (
     db
@@ -120,60 +113,14 @@ export function duplicateCharacter(id: number): number {
  * 리스트 전체 순서 반영. 카드의 폴더 소속은 "직전에 나온 폴더 행"으로 파생된다
  * (첫 폴더 행보다 위의 카드 = 미분류). 트랜잭션으로 원자 적용.
  */
-export function reorderCharacters(order: CharacterOrderEntry[]): void {
-  const db = getDb()
-  const setFolder = db.prepare('UPDATE character_folders SET sort_order = ? WHERE id = ?')
-  const setChar = db.prepare(
-    'UPDATE character_prompts SET sort_order = ?, folder_id = ? WHERE id = ?'
-  )
-  db.transaction(() => {
-    let currentFolder: number | null = null
-    order.forEach((entry, i) => {
-      if (entry.type === 'folder') {
-        currentFolder = entry.id
-        setFolder.run(i, entry.id)
-      } else {
-        setChar.run(i, currentFolder, entry.id)
-      }
-    })
-  })()
-}
-
-export function createFolder(name: string): number {
-  const db = getDb()
-  const max = db
-    .prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM character_folders')
-    .get() as {
-    m: number
-  }
-  return Number(
-    db
-      .prepare('INSERT INTO character_folders (name, sort_order) VALUES (?, ?)')
-      .run(name, max.m + 1).lastInsertRowid
-  )
-}
-
-export function renameFolder(id: number, name: string): void {
-  getDb().prepare('UPDATE character_folders SET name = ? WHERE id = ?').run(name, id)
-}
-
-export function setFolderCollapsed(id: number, collapsed: boolean): void {
-  getDb()
-    .prepare('UPDATE character_folders SET collapsed = ? WHERE id = ?')
-    .run(collapsed ? 1 : 0, id)
-}
-
-export function setFolderColor(id: number, color: string | null): void {
-  getDb().prepare('UPDATE character_folders SET color = ? WHERE id = ?').run(color, id)
-}
-
-export function deleteFolder(id: number): void {
-  const db = getDb()
-  db.transaction(() => {
-    db.prepare('UPDATE character_prompts SET folder_id = NULL WHERE folder_id = ?').run(id)
-    db.prepare('DELETE FROM character_folders WHERE id = ?').run(id)
-  })()
-}
+export const {
+  reorder: reorderCharacters,
+  create: createFolder,
+  rename: renameFolder,
+  setCollapsed: setFolderCollapsed,
+  setColor: setFolderColor,
+  remove: deleteFolder
+} = folderList
 
 /** 파일 선택 → 192px webp 썸네일로 저장. 취소하면 null */
 export async function pickCharacterThumbnail(id: number): Promise<string | null> {
