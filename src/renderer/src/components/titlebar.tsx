@@ -25,6 +25,7 @@ import {
   formatOpusUsageRefill,
   opusUsagePurchasedPercent
 } from '@shared/anlas'
+import { isV5Model } from '@shared/nai-models'
 import { PageNav } from './page-nav'
 import { ThemeToggle } from './theme-toggle'
 import { MAX_PURCHASED_PERCENT, UsageMeter } from './usage-meter'
@@ -113,7 +114,7 @@ function OpusUsageChip(): React.JSX.Element | null {
   const usage = useGenerationStore((s) => s.opusUsage)
   const subscriptionTier = useGenerationStore((s) => s.subscriptionTier)
   const model = useGenerationStore((s) => s.request.model)
-  if (subscriptionTier !== 'opus' || !usage || !model.startsWith('nai-diffusion-5-')) return null
+  if (subscriptionTier !== 'opus' || !usage || !isV5Model(model)) return null
   const percent = displayOpusUsagePercent(usage)
   const purchased = opusUsagePurchasedPercent(usage)
   const refill = formatOpusUsageRefill(usage, t)

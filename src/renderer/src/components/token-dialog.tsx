@@ -157,7 +157,7 @@ function AppearanceSection(): React.JSX.Element {
         />
       </Row>
       {/* 웹(브라우저·서버) 런타임은 브라우저 자체 확대를 쓴다 */}
-      {window.nais.runtime === undefined && <AppZoomRow />}
+      {!isWebRuntime() && <AppZoomRow />}
       <Row label={t('ui.uiSizeValuePx', uiSize)}>
         <Slider
           className="w-44"
