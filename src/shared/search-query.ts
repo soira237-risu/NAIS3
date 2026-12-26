@@ -352,21 +352,24 @@ export function localDateRangeToUtc(
   }
 }
 
+/** 로컬 'YYYY-MM-DD' */
+function localDate(d: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
 /** 필터의 UTC 경계 → 날짜 입력에 다시 보일 로컬 'YYYY-MM-DD' */
 export function utcBoundToLocalDate(value: string | null | undefined): string {
   if (!value) return ''
   const date = new Date(`${value.replace(' ', 'T')}Z`)
   if (Number.isNaN(date.getTime())) return ''
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  return localDate(date)
 }
 
 /** 오늘을 끝으로 하는 최근 N일 (오늘 = 1일) 로컬 날짜 범위 */
 export function recentLocalDays(days: number, now = new Date()): { from: string; to: string } {
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  const fmt = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1))
-  return { from: fmt(start), to: fmt(now) }
+  return { from: localDate(start), to: localDate(now) }
 }
 
 // ── 인메모리 매처 (브라우저 작업 공간) ───────────────────
