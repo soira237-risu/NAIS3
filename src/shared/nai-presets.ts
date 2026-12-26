@@ -49,9 +49,7 @@ export function mergeQualityTags(prompt: string, qualityToggle: boolean): string
 
 /** V4.5 호환 공개 함수. */
 export function mergeUcPreset(negativePrompt: string, ucPreset: UcPresetIndex): string {
-  const preset = UC_PRESETS_V45_FULL[ucPreset]
-  if (!preset) return negativePrompt
-  return negativePrompt ? preset + ', ' + negativePrompt : preset
+  return mergeUcPresetForModel(negativePrompt, ucPreset, 'nai-diffusion-4-5-full')
 }
 
 export function mergeUcPresetForModel(

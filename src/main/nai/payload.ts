@@ -23,7 +23,6 @@ import type { CharRefType, GenerationRequest } from '../../shared/types'
 // 프리셋 텍스트·병합 규칙은 shared로 이동 (렌더러의 토큰 카운트도 병합 후 텍스트 기준이어야 해서 공유)
 import {
   mergeQualityTags,
-  mergeUcPreset,
   mergeUcPresetForModel,
   QUALITY_PRESET_HINT,
   UC_PRESET_HINT,
@@ -193,9 +192,12 @@ export function buildGenerateImagePayload(
         req.qualityToggle
       )
     : qualityPrompt
-  const negative = v5
-    ? mergeUcPresetForModel(removeComments(req.negativePrompt), req.ucPreset, req.model, userPrompt)
-    : mergeUcPreset(removeComments(req.negativePrompt), req.ucPreset)
+  const negative = mergeUcPresetForModel(
+    removeComments(req.negativePrompt),
+    req.ucPreset,
+    req.model,
+    userPrompt
+  )
 
   // 캐릭터 프롬프트도 주석(#) 제거 — 기본/네거만 걸러지고 캐릭터 칸은 그대로 전송되던 버그 수정
   const activeChars = req.characterPrompts
