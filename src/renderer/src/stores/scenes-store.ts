@@ -48,8 +48,6 @@ interface ScenesState extends GridSelectionActions {
   duplicate: (id: number) => Promise<void>
   remove: (id: number) => Promise<void>
   reorder: (ids: number[]) => Promise<void>
-  /** 프리셋의 새 씬 기본 해상도 설정 (N3) */
-  setPresetDefaultResolution: (id: number, width: number, height: number) => Promise<void>
 
   // 출연(Cast) — 예약에 붙는 캐릭터/레퍼런스 구성 ('' = 사이드바 설정)
   casts: SceneCast[]
@@ -192,14 +190,6 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     const byId = new Map(get().presets.map((p) => [p.id, p]))
     set({ presets: ids.flatMap((pid) => byId.get(pid) ?? []) })
     await window.nais.invoke('scenePresets:reorder', { ids })
-  },
-  setPresetDefaultResolution: async (id, width, height) => {
-    set({
-      presets: get().presets.map((p) =>
-        p.id === id ? { ...p, defaultWidth: width, defaultHeight: height } : p
-      )
-    })
-    await window.nais.invoke('scenePresets:setDefaultResolution', { id, width, height })
   },
 
   load: async () => {
