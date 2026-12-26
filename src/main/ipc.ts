@@ -81,6 +81,7 @@ import {
 } from './db/settings'
 import { anlasUsage, logBalance } from './nai/anlas-log'
 import { anlasGuardBlockForDirect, anlasGuardBlockForQueue } from './nai/anlas-guard'
+import type { NaiAccountBalance } from './nai/account-router'
 import { directorCharge, UPSCALE_CHARGE } from '../shared/anlas-guard'
 import {
   augmentImage,
@@ -225,6 +226,18 @@ export function broadcast<C extends keyof IpcEventMap>(channel: C, payload: IpcE
   }
 }
 
+/** Logs a balance that was looked up and sends it to every window. A failed lookup is dropped */
+export function publishBalance({ anlas, tier, usage }: NaiAccountBalance, accountId: string): void {
+  if (anlas === null) return
+  logBalance(anlas, accountId)
+  broadcast('anlas:balance', { anlas, tier, ...(usage ? { usage } : {}) })
+}
+
+/** Looks the balance up again after a paid request, in the background — a failure changes nothing */
+export function refreshBalance(token: string, accountId: string): void {
+  void fetchAnlasBalance(token).then((balance) => publishBalance(balance, accountId))
+}
+
 async function naiAccountInfos(): Promise<{
   accounts: NaiAccountInfo[]
   activeId: string | null
@@ -341,14 +354,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     const balance = await fetchAnlasBalance(token)
     const account = getNaiAccounts().find((item) => item.id === id)
     broadcast('nai:accountChanged', { accountId: id, reason: 'selected', label: account?.label })
-    if (balance.anlas !== null) {
-      logBalance(balance.anlas, id)
-      broadcast('anlas:balance', {
-        anlas: balance.anlas,
-        tier: balance.tier,
-        ...(balance.usage ? { usage: balance.usage } : {})
-      })
-    }
+    publishBalance(balance, id)
     return { active: true, ...balance }
   })
   handle('nai:revealAccountToken', ({ id }) => ({ token: getNaiAccountToken(id) }))
@@ -977,12 +983,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
         seed: 0,
         kind: 'upscale'
       })
-      void fetchAnlasBalance(account.token).then(({ anlas, tier, usage }) => {
-        if (anlas !== null) {
-          logBalance(anlas, account.id)
-          broadcast('anlas:balance', { anlas, tier, ...(usage ? { usage } : {}) })
-        }
-      })
+      refreshBalance(account.token, account.id)
       return { filePath: saved.filePath, base64: png.toString('base64') }
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) }
@@ -1035,12 +1036,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
         kind: method // 툴별 kind (bg-removal 등) → 히스토리 뱃지 구분
       })
       // 잔액 갱신 (디렉터 툴도 Anlas 소모, Opus는 소형 무료)
-      void fetchAnlasBalance(account.token).then(({ anlas, tier, usage }) => {
-        if (anlas !== null) {
-          logBalance(anlas, account.id)
-          broadcast('anlas:balance', { anlas, tier, ...(usage ? { usage } : {}) })
-        }
-      })
+      refreshBalance(account.token, account.id)
       return { filePath: saved.filePath, base64: png.toString('base64') }
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) }

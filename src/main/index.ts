@@ -20,14 +20,13 @@ import {
   thumbnailForUrl
 } from './images/storage'
 import { haltingOnStorageError, saveOrRescueImage } from './images/rescue'
-import { broadcast, registerIpcHandlers } from './ipc'
+import { broadcast, refreshBalance, registerIpcHandlers } from './ipc'
 import { resolveInitialLanguage, t } from './i18n'
 import { translate, type Lang, type MessageId } from '../shared/i18n'
 import { setupUpdater } from './updater'
 import { showMigrationProgress, type MigrationProgress } from './migration-window'
 import { watchZoomShortcuts } from './zoom'
-import { logBalance } from './nai/anlas-log'
-import { fetchAnlasBalance, generateImageStream, generateImageZip } from './nai/client'
+import { generateImageStream, generateImageZip } from './nai/client'
 import {
   commitNaiAccountSelection,
   previewNaiAccountForGeneration,
@@ -365,12 +364,7 @@ const startup = app.whenReady().then(async () => {
       broadcast('scenes:changed', { sceneId: saved.sceneId, filePath: saved.filePath })
 
     // 생성 후 잔액 갱신 (실사용량 추적의 진실 공급원) — 실패해도 생성 흐름엔 영향 없음
-    void fetchAnlasBalance(token).then(({ anlas, tier, usage }) => {
-      if (anlas !== null) {
-        logBalance(anlas, selection.account.id)
-        broadcast('anlas:balance', { anlas, tier, ...(usage ? { usage } : {}) })
-      }
-    })
+    refreshBalance(token, selection.account.id)
 
     return saved.filePath
   })
