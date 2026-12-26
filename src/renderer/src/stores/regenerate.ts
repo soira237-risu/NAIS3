@@ -13,7 +13,7 @@ import { toast } from './toast-store'
 
 const TRANSPARENT_TAG = 'transparent background'
 
-export type ImageMetadataResult = { meta: ImageMetadata } | { error: string }
+export type ImageMetadataResult = IpcInvokeMap['images:readMetadata']['res']
 
 /** 메타데이터 다이얼로그의 "전부 적용"과 같은 선택 (시드는 새로 뽑으므로 제외) */
 const REGENERATE_SELECTION: Record<string, boolean> = {
