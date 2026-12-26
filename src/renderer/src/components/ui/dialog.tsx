@@ -7,8 +7,6 @@ import { cn } from '../../lib/utils'
 import { hasActiveSelectPopup } from './select'
 
 export const Dialog = DialogPrimitive.Root
-export const DialogTrigger = DialogPrimitive.Trigger
-export const DialogClose = DialogPrimitive.Close
 
 function hasOpenInteractivePopper(): boolean {
   for (const el of document.querySelectorAll('[data-radix-popper-content-wrapper]')) {
@@ -37,12 +35,23 @@ function isNestedPopupInteraction(target: HTMLElement | null): boolean {
   )
 }
 
+/** Wraps an outside handler so an interaction with a nested popup never dismisses the dialog. */
+function guardNestedPopup<E extends Event>(handler?: (e: E) => void): (e: E) => void {
+  return (e) => {
+    if (isNestedPopupInteraction(e.target as HTMLElement | null)) {
+      e.preventDefault()
+      return
+    }
+    handler?.(e)
+  }
+}
+
 /**
  * 폰 폭(compact)에서 화면을 꽉 채우는 시트로 바꾸는 클래스. 가운데 정렬용 translate를 없애야 닫기 버튼의
  * fixed가 화면 기준이 된다(translate도 fixed 자식의 기준 상자를 만든다). 위쪽은 닫기 버튼 줄만큼 비운다.
  * compact일 때만 붙으므로 넓은 화면의 배치는 그대로다
  */
-export const COMPACT_SHEET_CLASS =
+const COMPACT_SHEET_CLASS =
   'max-md:left-0 max-md:top-0 max-md:translate-none max-md:h-dvh max-md:max-h-none max-md:w-full max-md:max-w-none max-md:rounded-none max-md:border-0 max-md:overflow-y-auto max-md:overscroll-contain max-md:pt-[calc(env(safe-area-inset-top)+3.25rem)] max-md:pb-[env(safe-area-inset-bottom)]'
 
 /** 시트의 닫기 버튼 — 내용이 스크롤돼도 오른쪽 위에 남고, 손가락 크기(40px)다 */
@@ -97,30 +106,9 @@ export function DialogContent({
         ref={setContentRef}
         // Let nested popups such as Select, Popover, and portaled prompt completions close
         // themselves before the dialog sees the same outside interaction as a dismiss request.
-        onPointerDownOutside={(e) => {
-          const target = e.target as HTMLElement | null
-          if (isNestedPopupInteraction(target)) {
-            e.preventDefault()
-            return
-          }
-          props.onPointerDownOutside?.(e)
-        }}
-        onFocusOutside={(e) => {
-          const target = e.target as HTMLElement | null
-          if (isNestedPopupInteraction(target)) {
-            e.preventDefault()
-            return
-          }
-          props.onFocusOutside?.(e)
-        }}
-        onInteractOutside={(e) => {
-          const target = e.target as HTMLElement | null
-          if (isNestedPopupInteraction(target)) {
-            e.preventDefault()
-            return
-          }
-          props.onInteractOutside?.(e)
-        }}
+        onPointerDownOutside={guardNestedPopup(props.onPointerDownOutside)}
+        onFocusOutside={guardNestedPopup(props.onFocusOutside)}
+        onInteractOutside={guardNestedPopup(props.onInteractOutside)}
         onEscapeKeyDown={(e) => {
           if (
             document.querySelector('[data-prompt-suggestions="active"]') ||

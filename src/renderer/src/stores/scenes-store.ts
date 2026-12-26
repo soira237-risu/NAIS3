@@ -6,17 +6,16 @@ import { keepUnchanged } from '../lib/list-merge'
 import { recordNav } from '../lib/nav-history'
 import type { GenerationRequest, Scene, SceneCast, SceneImage, ScenePreset } from '@shared/types'
 import { enabledCharacters, useCharactersStore } from './characters-store'
-import { randomSeed, useGenerationStore } from './generation-store'
-
-export { appendPrompt } from '@shared/scene-request'
+import { randomSeed, toCharacterPrompts, useGenerationStore } from './generation-store'
+import { gridSelectionActions, type GridSelectionActions } from './grid-selection'
 
 const PAGE = 80 // 씬 상세 이미지 페이지 크기 (수만 장 대비: 한 번에 전부 로드 금지)
 let reserving = false
 let loadSeq = 0 // load() 비동기 응답 순서 보장용
 let imagesSeq = 0 // loadImages() 비동기 응답 순서 보장용
-let selectionAnchor: number | null = null // 쉬프트 범위 선택 기준점 (마지막 일반 클릭 씬)
+const selectionAnchor = { current: null as number | null } // 쉬프트 범위 선택 기준점 (마지막 일반 클릭 씬)
 
-interface ScenesState {
+interface ScenesState extends GridSelectionActions {
   presets: ScenePreset[]
   activePresetId: number
   scenes: Scene[]
@@ -38,28 +37,17 @@ interface ScenesState {
   createPreset: (name: string) => Promise<void>
   renamePreset: (id: number, name: string) => Promise<void>
   deletePreset: (id: number) => Promise<void>
-  /** 프리셋 순서 이동 (dir: -1 위 / +1 아래) */
   /** 프리셋 드래그 정렬 — 새 id 순서 반영 */
   reorderPresets: (ids: number[]) => Promise<void>
 
   load: () => Promise<void>
   select: (id: number | null) => void
-  setEditMode: (v: boolean) => void
-  setColumns: (n: number) => void
-  setCardOrientation: (o: 'portrait' | 'landscape' | 'square') => void
-  toggleSelected: (id: number) => void
-  /** 쉬프트 클릭 — 마지막 클릭 씬과 이 씬 사이(양끝 포함)를 모두 선택 */
-  rangeSelect: (id: number) => void
-  selectAll: () => void
-  clearSelection: () => void
 
   create: (name: string) => Promise<void>
   update: (id: number, patch: Partial<Scene>) => Promise<void>
   duplicate: (id: number) => Promise<void>
   remove: (id: number) => Promise<void>
   reorder: (ids: number[]) => Promise<void>
-  /** 프리셋의 새 씬 기본 해상도 설정 (N3) */
-  setPresetDefaultResolution: (id: number, width: number, height: number) => Promise<void>
 
   // 출연(Cast) — 예약에 붙는 캐릭터/레퍼런스 구성 ('' = 사이드바 설정)
   casts: SceneCast[]
@@ -101,7 +89,6 @@ interface ScenesState {
 
   /** 모든 프리셋의 예약을 프리셋 순서대로 전부 큐에 넣는다 (프리셋별 캐릭터 바인드 적용) */
   generateReserved: () => Promise<void>
-  /** 프리셋 캐릭터 바인드 (null = 해제) */
   /** 이 씬 1장 바로 생성 (예약 없이 — NAIS2식 즉석 생성) */
   generateOne: (sceneId: number) => Promise<void>
 }
@@ -124,12 +111,7 @@ function buildCastRequest(cast: SceneCast | null): GenerationRequest {
   const src = useGenerationStore.getState().source
   // 3분할 꺼진 상태면 promptParts를 요청/메타데이터에 싣지 않는다
   const splitEnabled = useGenerationStore.getState().promptSplitEnabled
-  const characterPrompts = resolveCharacters(cast).map((c) => ({
-    prompt: c.prompt,
-    negativePrompt: c.negativePrompt,
-    center: c.center,
-    enabled: true as const
-  }))
+  const characterPrompts = toCharacterPrompts(resolveCharacters(cast))
   return {
     ...base,
     promptParts: splitEnabled ? base.promptParts : undefined,
@@ -147,6 +129,19 @@ function buildCastRequest(cast: SceneCast | null): GenerationRequest {
         }
       : undefined
   }
+}
+
+/** castId 출연의 예약 수를 바꾼 사본(0 이하면 해제)과 모든 출연의 예약 합 */
+function updateCastReserve(
+  current: Scene['reserves'],
+  castId: string,
+  update: (count: number) => number
+): { reserves: Scene['reserves']; reserveCount: number } {
+  const reserves = { ...current }
+  const next = update(reserves[castId] ?? 0)
+  if (next > 0) reserves[castId] = next
+  else delete reserves[castId]
+  return { reserves, reserveCount: Object.values(reserves).reduce((a, b) => a + b, 0) }
 }
 
 export const useScenesStore = create<ScenesState>((set, get) => ({
@@ -174,7 +169,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     await get().load()
   },
   setActivePreset: async (id) => {
-    selectionAnchor = null
+    selectionAnchor.current = null
     set({ activePresetId: id, selectedId: null, selection: new Set() })
     await get().load()
   },
@@ -193,16 +188,8 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
   },
   reorderPresets: async (ids) => {
     const byId = new Map(get().presets.map((p) => [p.id, p]))
-    set({ presets: ids.map((pid) => byId.get(pid)!).filter(Boolean) })
+    set({ presets: ids.flatMap((pid) => byId.get(pid) ?? []) })
     await window.nais.invoke('scenePresets:reorder', { ids })
-  },
-  setPresetDefaultResolution: async (id, width, height) => {
-    set({
-      presets: get().presets.map((p) =>
-        p.id === id ? { ...p, defaultWidth: width, defaultHeight: height } : p
-      )
-    })
-    await window.nais.invoke('scenePresets:setDefaultResolution', { id, width, height })
   },
 
   load: async () => {
@@ -219,39 +206,13 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     set({ selectedId, images: [], imagesTotal: 0, favoritesOnly: false })
     if (selectedId != null) void get().loadImages(selectedId, true)
   },
-  setEditMode: (editMode) => {
-    selectionAnchor = null
-    set({ editMode, selection: new Set() })
-  },
-  setColumns: (columns) => {
-    set({ columns })
-    localStorage.setItem('scene_columns', String(columns))
-  },
-  setCardOrientation: (cardOrientation) => {
-    set({ cardOrientation })
-    localStorage.setItem('scene_orientation', cardOrientation)
-  },
-  toggleSelected: (id) => {
-    const next = new Set(get().selection)
-    next.has(id) ? next.delete(id) : next.add(id)
-    selectionAnchor = id
-    set({ selection: next })
-  },
-  rangeSelect: (id) => {
-    const { scenes } = get()
-    const from = scenes.findIndex((s) => s.id === selectionAnchor)
-    const to = scenes.findIndex((s) => s.id === id)
-    if (from === -1 || to === -1) {
-      get().toggleSelected(id)
-      return
-    }
-    const next = new Set(get().selection)
-    for (let i = Math.min(from, to); i <= Math.max(from, to); i++) next.add(scenes[i].id)
-    // 앵커는 유지 — 파일탐색기처럼 연속 쉬프트 클릭이 같은 기준점에서 범위를 다시 잡는다
-    set({ selection: next })
-  },
-  selectAll: () => set({ selection: new Set(get().scenes.map((s) => s.id)) }),
-  clearSelection: () => set({ selection: new Set() }),
+  ...gridSelectionActions(
+    'scenes',
+    { columns: 'scene_columns', orientation: 'scene_orientation' },
+    selectionAnchor,
+    set,
+    get
+  ),
 
   create: async (name) => {
     await window.nais.invoke('scenes:create', { presetId: get().activePresetId, name })
@@ -281,7 +242,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     await get().load()
   },
   reorder: async (ids) => {
-    set({ scenes: ids.map((id) => get().scenes.find((s) => s.id === id)!).filter(Boolean) })
+    set({ scenes: ids.flatMap((id) => get().scenes.find((s) => s.id === id) ?? []) })
     await window.nais.invoke('scenes:reorder', { ids })
   },
 
@@ -297,11 +258,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     // 현재 선택된 출연의 예약을 증감 — 예약이 "누구로 뽑을지"를 기억한다
     const castId = get().activeCastId
     const step = delta * (useGenerationStore.getState().batchCount || 1)
-    const reserves = { ...scene.reserves }
-    const next = Math.max(0, (reserves[castId] ?? 0) + step)
-    if (next > 0) reserves[castId] = next
-    else delete reserves[castId]
-    const reserveCount = Object.values(reserves).reduce((a, b) => a + b, 0)
+    const { reserves, reserveCount } = updateCastReserve(scene.reserves, castId, (n) => n + step)
     set({
       scenes: get().scenes.map((s) => (s.id === id ? { ...s, reserves, reserveCount } : s))
     })
@@ -313,11 +270,9 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     if (!scene) return
     // 숫자를 직접 입력한 경우 — 배치 단위 증감이 아니라 입력값 그대로 (0이면 예약 해제)
     const castId = get().activeCastId
-    const reserves = { ...scene.reserves }
-    const next = Math.max(0, Math.min(9999, Math.floor(count)))
-    if (next > 0) reserves[castId] = next
-    else delete reserves[castId]
-    const reserveCount = Object.values(reserves).reduce((a, b) => a + b, 0)
+    const { reserves, reserveCount } = updateCastReserve(scene.reserves, castId, () =>
+      Math.min(9999, Math.floor(count))
+    )
     set({
       scenes: get().scenes.map((s) => (s.id === id ? { ...s, reserves, reserveCount } : s))
     })
@@ -329,11 +284,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     const step = delta * (useGenerationStore.getState().batchCount || 1)
     set({
       scenes: get().scenes.map((s) => {
-        const reserves = { ...s.reserves }
-        const next = Math.max(0, (reserves[castId] ?? 0) + step)
-        if (next > 0) reserves[castId] = next
-        else delete reserves[castId]
-        return { ...s, reserves, reserveCount: Object.values(reserves).reduce((a, b) => a + b, 0) }
+        return { ...s, ...updateCastReserve(s.reserves, castId, (n) => n + step) }
       })
     })
     await window.nais.invoke('scenes:adjustReserveAll', {
@@ -375,11 +326,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     set({
       scenes: get().scenes.map((s) => {
         if (!ids.has(s.id)) return s
-        const reserves = { ...s.reserves }
-        const next = Math.max(0, (reserves[castId] ?? 0) + step)
-        if (next > 0) reserves[castId] = next
-        else delete reserves[castId]
-        return { ...s, reserves, reserveCount: Object.values(reserves).reduce((a, b) => a + b, 0) }
+        return { ...s, ...updateCastReserve(s.reserves, castId, (n) => n + step) }
       })
     })
     await window.nais.invoke('scenes:bulkAdjustReserve', { ids: [...ids], castId, delta: step })
@@ -529,7 +476,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     const castId = get().activeCastId
     const cast = castId === '' ? null : (get().casts.find((c) => c.id === castId) ?? null)
     const { blocked } = await window.nais.invoke('queue:enqueue', {
-      request: { ...applySceneRequest(buildCastRequest(cast), scene), seed: sceneSeed(0) },
+      request: { ...applySceneRequest(buildCastRequest(cast), scene), seed: sceneSeed() },
       count: 1
     })
     if (blocked) toast(blocked, 'error')
@@ -570,9 +517,9 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
 }))
 
 /** 씬 생성 시드 — 시드 고정을 존중 (고정이면 base+offset, 아니면 랜덤) */
-function sceneSeed(offset: number): number {
+function sceneSeed(): number {
   const g = useGenerationStore.getState()
-  return g.seedLocked && g.request.seed >= 0 ? (g.request.seed + offset) % 4294967296 : randomSeed()
+  return g.seedLocked && g.request.seed >= 0 ? g.request.seed % 4294967296 : randomSeed()
 }
 
 /**

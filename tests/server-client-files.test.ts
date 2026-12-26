@@ -8,22 +8,13 @@ import {
   type FileIo
 } from '../src/renderer/src/server-client/file-channels'
 import { createServerApi } from '../src/renderer/src/server-client/server-api'
+import { FakeEventSource } from './support/fake-event-source'
 
 // The web client's file channels: pick → upload → invoke with the upload ids, save channels that
 // fetch their downloads, and images saved straight from /media or base64. fetch, the file picker
 // and downloads are fakes.
 
 type Call = { url: string; init?: RequestInit }
-
-class QuietEventSource {
-  readyState = 0
-  addEventListener(): void {
-    // events are not used by these tests
-  }
-  close(): void {
-    // nothing to release
-  }
-}
 
 function fakeIo(picks: File[][] = []): FileIo & {
   pickCalls: { accept: string; multiple: boolean }[]
@@ -67,7 +58,7 @@ function setup(
       calls.push({ url, init })
       return respond(url, init)
     }) as unknown as typeof fetch,
-    createEventSource: () => new QuietEventSource(),
+    createEventSource: () => new FakeEventSource(),
     clientId: 'client-1',
     now: () => 1234,
     files: io
@@ -320,7 +311,7 @@ describe('server client files: without a file picker', () => {
         calls.push({ url, init })
         return json({ result: { count: 0 } })
       }) as unknown as typeof fetch,
-      createEventSource: () => new QuietEventSource()
+      createEventSource: () => new FakeEventSource()
     })
     expect(await api.invoke('library:import', { stackId: null })).toEqual({ count: 0 })
     expect(header(calls[0], 'x-nais-files')).toBeUndefined()

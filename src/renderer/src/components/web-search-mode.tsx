@@ -81,7 +81,6 @@ function safeCall(fn: () => void): void {
 export function WebSearchMode({ active }: { active: boolean }): React.JSX.Element {
   const t = useT()
   const lang = useLanguageStore((s) => s.lang)
-  const isBrowser = window.nais.runtime === 'browser'
   const url = useWebSearchStore((s) => s.url)
   const zoom = useWebSearchStore((s) => s.zoom)
   const quickLinks = useWebSearchStore((s) => s.quickLinks)
@@ -104,7 +103,7 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
   const [editLinks, setEditLinks] = useState(false)
   // <webview>는 상단 탭 pill 애니메이션이 끝나고 store 하이드레이션이 완료된 뒤에 붙인다
   const [settled, setSettled] = useState(false)
-  const ready = settled && loaded && !isBrowser
+  const ready = settled && loaded
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSettled(true), PAGE_NAV_ANIMATION_MS)
@@ -122,7 +121,7 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
 
   // Mod+L 주소창 포커스 + 전체 선택
   useEffect(() => {
-    if (!active || isBrowser) return
+    if (!active) return
     const onKey = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyL') {
         if (hasOpenModal()) return
@@ -142,7 +141,7 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
       window.removeEventListener('keydown', onKey)
       offGuest()
     }
-  }, [active, isBrowser])
+  }, [active])
 
   // webview 이벤트 — 주소창/뒤로·앞으로/로딩/오류 동기화 + 마지막 URL persist
   useEffect(() => {
@@ -253,21 +252,20 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
       <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
         <NavBtn
           tip={t('ui.back')}
-          disabled={isBrowser || !canBack}
+          disabled={!canBack}
           onClick={() => safeCall(() => webviewRef.current?.goBack())}
         >
           <ArrowLeft size={15} />
         </NavBtn>
         <NavBtn
           tip={t('ui.forward')}
-          disabled={isBrowser || !canForward}
+          disabled={!canForward}
           onClick={() => safeCall(() => webviewRef.current?.goForward())}
         >
           <ArrowRight size={15} />
         </NavBtn>
         <NavBtn
           tip={loading ? t('ui.stopLoading') : t('ui.reload')}
-          disabled={isBrowser}
           onClick={() =>
             safeCall(() => (loading ? webviewRef.current?.stop() : webviewRef.current?.reload()))
           }
@@ -278,7 +276,7 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
             <RotateCw size={15} />
           )}
         </NavBtn>
-        <NavBtn tip={t('ui.homeDanbooru')} disabled={isBrowser} onClick={() => navigate(HOME_URL)}>
+        <NavBtn tip={t('ui.homeDanbooru')} onClick={() => navigate(HOME_URL)}>
           <Home size={15} />
         </NavBtn>
         <Input
@@ -286,7 +284,6 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
           aria-label={t('ui.urlOrTagSearchNonDomainsSearchDanbooruTags')}
           className="h-8 flex-1 font-mono text-[12px]"
           value={inputUrl}
-          disabled={isBrowser}
           placeholder={t('ui.urlOrTagSearchNonDomainsSearchDanbooruTags')}
           onChange={(e) => setInputUrl(e.target.value)}
           onFocus={(e) => e.currentTarget.select()}
@@ -302,14 +299,13 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
         <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-surface-2 p-0.5">
           <NavBtn
             tip={t('ui.zoomOut')}
-            disabled={isBrowser || zoom <= 0.25}
+            disabled={zoom <= 0.25}
             onClick={() => changeZoom(zoom - 0.1)}
           >
             <Minus size={13} />
           </NavBtn>
           <button
             type="button"
-            disabled={isBrowser}
             aria-label={`${t('ui.resetTo100')} (${Math.round(zoom * 100)}%)`}
             className="min-w-11 rounded text-center font-mono text-[11px] tabular-nums text-muted outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-35"
             title={t('ui.resetTo100')}
@@ -317,11 +313,7 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
           >
             {Math.round(zoom * 100)}%
           </button>
-          <NavBtn
-            tip={t('ui.zoomIn')}
-            disabled={isBrowser || zoom >= 3}
-            onClick={() => changeZoom(zoom + 0.1)}
-          >
+          <NavBtn tip={t('ui.zoomIn')} disabled={zoom >= 3} onClick={() => changeZoom(zoom + 0.1)}>
             <Plus size={13} />
           </NavBtn>
         </div>
@@ -390,18 +382,14 @@ export function WebSearchMode({ active }: { active: boolean }): React.JSX.Elemen
 
       {/* 브라우저 — 다크 테마 백색 번쩍임을 막기 위해 bg-paper 사용 */}
       <div className="relative min-h-0 flex-1 bg-paper">
-        {isBrowser ? (
-          <div className="flex h-full items-center justify-center px-6 text-center text-[13px] text-muted">
-            {t('ui.browserWebSearchUnavailable')}
-          </div>
-        ) : ready ? (
+        {ready ? (
           <Webview webviewRef={webviewRef} />
         ) : (
           <div className="flex h-full items-center justify-center text-muted">
             <Loader2 size={22} className="animate-spin motion-reduce:animate-none" />
           </div>
         )}
-        {loadError && !isBrowser && (
+        {loadError && (
           <div
             role="alert"
             className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-paper/95 px-6 text-center"

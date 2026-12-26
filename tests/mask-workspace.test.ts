@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { useLanguageStore } from '../src/renderer/src/lib/i18n'
 import { act, createElement as h } from 'react'
-import { createRoot } from 'react-dom/client'
+import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { NaisApi } from '../src/preload'
 import { MaskWorkspace } from '../src/renderer/src/components/mask-workspace'
@@ -11,10 +11,14 @@ afterEach(async () => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
-it('Escape in mask display popover only dismisses the popover', async () => {
+function setUp(lang: 'ko' | 'en'): void {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  useLanguageStore.setState({ lang: 'ko' })
+  useLanguageStore.setState({ lang })
   window.nais = { invoke: vi.fn().mockResolvedValue({ value: null }) } as unknown as NaisApi
+}
+
+/** A 2D context that only answers what mounting a 64×64 workspace needs. */
+function stubSimpleContext(): void {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
     () =>
       ({
@@ -24,14 +28,41 @@ it('Escape in mask display popover only dismisses the popover', async () => {
         clearRect: vi.fn()
       }) as unknown as CanvasRenderingContext2D
   )
+}
+
+/** A container in the page with a React root, unmounted and removed after the test. */
+function mountRoot(): { div: HTMLDivElement; root: Root } {
   const div = document.createElement('div')
   document.body.append(div)
   const root = createRoot(div)
-  const cancel = vi.fn()
   cleanup = async () => {
     await act(async () => root.unmount())
     div.remove()
   }
+  return { div, root }
+}
+
+/** The cursor canvas as a 64×64 box at the origin that takes pointer capture. */
+function stubPointerTarget(canvas: HTMLCanvasElement): void {
+  vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    width: 64,
+    height: 64,
+    right: 64,
+    bottom: 64,
+    x: 0,
+    y: 0,
+    toJSON: () => ({})
+  })
+  canvas.setPointerCapture = vi.fn()
+}
+
+it('Escape in mask display popover only dismisses the popover', async () => {
+  setUp('ko')
+  stubSimpleContext()
+  const { div, root } = mountRoot()
+  const cancel = vi.fn()
   await act(async () =>
     root.render(
       h(MaskWorkspace, {
@@ -68,9 +99,7 @@ it('Escape in mask display popover only dismisses the popover', async () => {
 })
 
 it('renders display once per completed stroke, reuses cached brush stamp, and binds keydown once', async () => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  useLanguageStore.setState({ lang: 'ko' })
-  window.nais = { invoke: vi.fn().mockResolvedValue({ value: null }) } as unknown as NaisApi
+  setUp('ko')
 
   const rafQueue: FrameRequestCallback[] = []
   vi.stubGlobal(
@@ -106,13 +135,7 @@ it('renders display once per completed stroke, reuses cached brush stamp, and bi
       }) as unknown as CanvasRenderingContext2D
   )
 
-  const div = document.createElement('div')
-  document.body.append(div)
-  const root = createRoot(div)
-  cleanup = async () => {
-    await act(async () => root.unmount())
-    div.remove()
-  }
+  const { div, root } = mountRoot()
 
   await act(async () =>
     root.render(
@@ -128,18 +151,7 @@ it('renders display once per completed stroke, reuses cached brush stamp, and bi
 
   const canvases = div.querySelectorAll('canvas')
   const cursorCanvas = canvases[1] as HTMLCanvasElement
-  vi.spyOn(cursorCanvas, 'getBoundingClientRect').mockReturnValue({
-    left: 0,
-    top: 0,
-    width: 64,
-    height: 64,
-    right: 64,
-    bottom: 64,
-    x: 0,
-    y: 0,
-    toJSON: () => ({})
-  })
-  cursorCanvas.setPointerCapture = vi.fn()
+  stubPointerTarget(cursorCanvas)
 
   getImageData.mockClear()
   createImageData.mockClear()
@@ -218,9 +230,7 @@ async function mountRecordingWorkspace(initialMaskBase64?: string): Promise<{
   dataOps: () => string[]
   images: { onload: (() => void) | null }[]
 }> {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  useLanguageStore.setState({ lang: 'en' })
-  window.nais = { invoke: vi.fn().mockResolvedValue({ value: null }) } as unknown as NaisApi
+  setUp('en')
   vi.stubGlobal(
     'requestAnimationFrame',
     vi.fn(() => 1)
@@ -249,13 +259,7 @@ async function mountRecordingWorkspace(initialMaskBase64?: string): Promise<{
     return ctx as unknown as CanvasRenderingContext2D
   })
 
-  const div = document.createElement('div')
-  document.body.append(div)
-  const root = createRoot(div)
-  cleanup = async () => {
-    await act(async () => root.unmount())
-    div.remove()
-  }
+  const { div, root } = mountRoot()
   await act(async () =>
     root.render(
       h(MaskWorkspace, {
@@ -269,18 +273,7 @@ async function mountRecordingWorkspace(initialMaskBase64?: string): Promise<{
     )
   )
   const cursorCanvas = div.querySelectorAll('canvas')[1] as HTMLCanvasElement
-  vi.spyOn(cursorCanvas, 'getBoundingClientRect').mockReturnValue({
-    left: 0,
-    top: 0,
-    width: 64,
-    height: 64,
-    right: 64,
-    bottom: 64,
-    x: 0,
-    y: 0,
-    toJSON: () => ({})
-  })
-  cursorCanvas.setPointerCapture = vi.fn()
+  stubPointerTarget(cursorCanvas)
   // 화면에 붙지 않은 64×64 캔버스 중 가장 먼저 컨텍스트를 얻은 것이 데이터 캔버스다
   // (초기 마스크 디코딩용 캔버스는 그 뒤에 생긴다)
   const dataOps = (): string[] => {
@@ -372,18 +365,8 @@ it('keeps strokes drawn before the initial mask finishes decoding', async () => 
 })
 
 it('leaves shortcuts to an app modal above an inline workspace, but not to its own dialog', async () => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  useLanguageStore.setState({ lang: 'en' })
-  window.nais = { invoke: vi.fn().mockResolvedValue({ value: null }) } as unknown as NaisApi
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
-    () =>
-      ({
-        getImageData: () => ({ data: new Uint8ClampedArray(64 * 64 * 4) }),
-        createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
-        putImageData: vi.fn(),
-        clearRect: vi.fn()
-      }) as unknown as CanvasRenderingContext2D
-  )
+  setUp('en')
+  stubSimpleContext()
   // 앱 모달(설정·라이트박스·인페인트 대화상자 등)이 위에 떠 있는 상태
   const modal = document.createElement('div')
   modal.setAttribute('data-app-modal', '')

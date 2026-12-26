@@ -1,5 +1,5 @@
-import { app, BrowserWindow } from 'electron'
-import { showOpenDialog } from '../dialogs'
+import { app } from 'electron'
+import { focusedOrFirstWindow, showOpenDialog } from '../dialogs'
 import {
   copyFileSync,
   existsSync,
@@ -19,8 +19,12 @@ import type {
   MetadataVibe,
   VibeItem
 } from '../../shared/types'
+import { stripDataUrl } from '../../shared/data-url'
 import { putVibeEncoding, vibeEncodingEntries, vibeEncodingModels } from './vibe-encoding-cache'
 import { getDb } from '../db'
+import { folderListRepo } from '../db/folders'
+import { maxSortOrder, placeholders } from '../db/sql'
+import { unlinkQuietly } from '../fs-utils'
 import { getMemoryImage, isMemoryPath, isUnderImagesRoot } from '../images/storage'
 import { t } from '../i18n'
 
@@ -35,6 +39,7 @@ const TABLES: Record<Kind, { items: string; folders: string }> = {
   vibe: { items: 'vibe_images', folders: 'vibe_folders' },
   charref: { items: 'charref_images', folders: 'charref_folders' }
 }
+const FOLDERS = { vibe: folderListRepo(TABLES.vibe), charref: folderListRepo(TABLES.charref) }
 
 function refsDir(): string {
   const dir = join(app.getPath('userData'), 'refs')
@@ -47,7 +52,7 @@ function refsDir(): string {
  * 인코딩 캐시(encoded 컬럼과 같은 형식)를 담은 파일을 둔다 — 백업/복제/삭제가 다른 바이브와
  * 똑같이 파일을 다루고, 확장자로 재인코딩 불가 항목을 구분한다.
  */
-export const ENCODED_VIBE_EXTENSION = '.nais3vibe'
+const ENCODED_VIBE_EXTENSION = '.nais3vibe'
 /** 메타데이터에 information extracted가 없을 때 (NAI 기본값) */
 const METADATA_VIBE_DEFAULT_IE = 1
 
@@ -62,14 +67,6 @@ export function readEncodedVibeFile(filePath: string): string | null {
   } catch {
     return null
   }
-}
-
-function listFolders(kind: Kind): ListFolder[] {
-  return (
-    getDb()
-      .prepare(`SELECT id, name, collapsed, color FROM ${TABLES[kind].folders} ORDER BY sort_order`)
-      .all() as { id: number; name: string; collapsed: number; color: string | null }[]
-  ).map((f) => ({ id: f.id, name: f.name, collapsed: f.collapsed === 1, color: f.color }))
 }
 
 export function listVibes(): { folders: ListFolder[]; items: VibeItem[] } {
@@ -92,7 +89,7 @@ export function listVibes(): { folders: ListFolder[]; items: VibeItem[] } {
     folder_id: number | null
   }[]
   return {
-    folders: listFolders('vibe'),
+    folders: FOLDERS.vibe.list(),
     items: rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -125,7 +122,7 @@ export function listCharRefs(): { folders: ListFolder[]; items: CharRefItem[] } 
     folder_id: number | null
   }[]
   return {
-    folders: listFolders('charref'),
+    folders: FOLDERS.charref.list(),
     items: rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -145,7 +142,7 @@ const REF_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp']
 /** 앱 안 경로로 받는 원본 크기 상한 — 생성 이미지는 수 MB 수준 */
 const MAX_REF_IMAGE_BYTES = 64 * 1024 * 1024
 
-export interface RefImageSource {
+interface RefImageSource {
   /** 표시 이름 (확장자 없이) */
   name: string
   /** 원본 바이트 — 한 장씩 처리하도록 지연 로드 (읽을 수 없으면 null) */
@@ -156,17 +153,14 @@ export interface RefImageSource {
  * 원본 버퍼들 → refs/에 저장 + 썸네일 생성 + 행 삽입 (다이얼로그·경로·드롭 공용).
  * 내용이 PNG/JPEG/WebP가 아니거나 디코딩에 실패한 항목은 건너뛰고, 추가된 개수를 반환한다.
  */
-export async function insertRefImages(
+async function insertRefImages(
   kind: Kind,
   folderId: number | null,
   sources: RefImageSource[]
 ): Promise<number> {
   const db = getDb()
   const table = TABLES[kind].items
-  const max = db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS m FROM ${table}`).get() as {
-    m: number
-  }
-  let order = max.m
+  let order = maxSortOrder(db, table)
   let count = 0
 
   for (const { name, load } of sources) {
@@ -206,8 +200,7 @@ export async function insertRefImages(
 
 /** 파일 다이얼로그(다중 선택) → refs/로 복사 + 썸네일 생성 + 행 삽입 */
 export async function addRefImages(kind: Kind, folderId: number | null): Promise<number> {
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const result = await showOpenDialog(win, {
+  const result = await showOpenDialog(focusedOrFirstWindow(), {
     title: kind === 'vibe' ? t('ui.addVibeImages') : t('ui.addReferenceImages'),
     properties: ['openFile', 'multiSelections'],
     filters: [{ name: t('ui.image'), extensions: REF_IMAGE_EXTENSIONS }]
@@ -244,7 +237,7 @@ export async function addRefImagesFrom(
         name: basename(name, extname(name)),
         load: () =>
           typeof image?.base64 === 'string' && image.base64.length > 0
-            ? Buffer.from(image.base64.replace(/^data:[^,]+,/, ''), 'base64')
+            ? Buffer.from(stripDataUrl(image.base64), 'base64')
             : null
       }
     })
@@ -339,11 +332,7 @@ export function importMetadataVibes(
             folder_id, sort_order)
          VALUES (?, ?, ?, 1, ?, ?, ?, ?, NULL, ?)`
       )
-      let order = (
-        db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM vibe_images').get() as {
-          m: number
-        }
-      ).m
+      let order = maxSortOrder(db, 'vibe_images')
       usable.forEach((vibe, index) => {
         const match = known.get(vibe.encoded)?.find((c) => !ids.includes(c.id))
         if (match) {
@@ -429,10 +418,7 @@ export function duplicateRefImage(kind: Kind, id: number): number {
     copyFileSync(src, dest)
     row.file_path = dest
   }
-  const max = db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS m FROM ${table}`).get() as {
-    m: number
-  }
-  row.sort_order = max.m + 1
+  row.sort_order = maxSortOrder(db, table) + 1
   const cols = Object.keys(row).filter((k) => k !== 'id' && k !== 'created_at')
   const info = db
     .prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
@@ -472,69 +458,48 @@ export function deleteRefImage(kind: Kind, id: number): void {
     { file_path: string } | undefined
   db.prepare(`DELETE FROM ${TABLES[kind].items} WHERE id = ?`).run(id)
   if (row && row.file_path.startsWith(refsDir())) {
-    try {
-      rmSync(row.file_path)
-    } catch {
-      // 파일이 이미 없으면 무시
-    }
+    unlinkQuietly(row.file_path)
   }
 }
 
 export function reorderRefs(kind: Kind, order: CharacterOrderEntry[]): void {
-  const db = getDb()
-  const setFolder = db.prepare(`UPDATE ${TABLES[kind].folders} SET sort_order = ? WHERE id = ?`)
-  const setItem = db.prepare(
-    `UPDATE ${TABLES[kind].items} SET sort_order = ?, folder_id = ? WHERE id = ?`
-  )
-  db.transaction(() => {
-    let currentFolder: number | null = null
-    order.forEach((entry, i) => {
-      if (entry.type === 'folder') {
-        currentFolder = entry.id
-        setFolder.run(i, entry.id)
-      } else {
-        setItem.run(i, currentFolder, entry.id)
-      }
-    })
-  })()
+  FOLDERS[kind].reorder(order)
 }
 
 export function createRefFolder(kind: Kind, name: string): number {
-  const db = getDb()
-  const table = TABLES[kind].folders
-  const max = db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS m FROM ${table}`).get() as {
-    m: number
-  }
-  return Number(
-    db.prepare(`INSERT INTO ${table} (name, sort_order) VALUES (?, ?)`).run(name, max.m + 1)
-      .lastInsertRowid
-  )
+  return FOLDERS[kind].create(name)
 }
 
 export function renameRefFolder(kind: Kind, id: number, name: string): void {
-  getDb().prepare(`UPDATE ${TABLES[kind].folders} SET name = ? WHERE id = ?`).run(name, id)
+  FOLDERS[kind].rename(id, name)
 }
 
 export function collapseRefFolder(kind: Kind, id: number, collapsed: boolean): void {
-  getDb()
-    .prepare(`UPDATE ${TABLES[kind].folders} SET collapsed = ? WHERE id = ?`)
-    .run(collapsed ? 1 : 0, id)
+  FOLDERS[kind].setCollapsed(id, collapsed)
 }
 
 export function colorRefFolder(kind: Kind, id: number, color: string | null): void {
-  getDb().prepare(`UPDATE ${TABLES[kind].folders} SET color = ? WHERE id = ?`).run(color, id)
+  FOLDERS[kind].setColor(id, color)
 }
 
 export function deleteRefFolder(kind: Kind, id: number): void {
-  const db = getDb()
-  db.transaction(() => {
-    db.prepare(`UPDATE ${TABLES[kind].items} SET folder_id = NULL WHERE folder_id = ?`).run(id)
-    db.prepare(`DELETE FROM ${TABLES[kind].folders} WHERE id = ?`).run(id)
-  })()
+  FOLDERS[kind].remove(id)
 }
 
-/** 생성 시 사용할 enabled 항목들의 원본 데이터 */
-export function enabledVibeRows(): {
+interface VibeDbRow {
+  id: number
+  file_path: string
+  strength: number
+  info_extracted: number
+  encoded: string | null
+  encoded_ie: number | null
+}
+
+/** vibe_images rows matching `where` (which may end in ORDER BY), as the generator reads them */
+function vibeRows(
+  where: string,
+  params: number[] = []
+): {
   id: number
   filePath: string
   strength: number
@@ -542,21 +507,13 @@ export function enabledVibeRows(): {
   encoded: string | null
   encodedIe: number | null
 }[] {
-  return (
-    getDb()
-      .prepare(
-        `SELECT id, file_path, strength, info_extracted, encoded, encoded_ie
-         FROM vibe_images WHERE enabled = 1 ORDER BY sort_order, id`
-      )
-      .all() as {
-      id: number
-      file_path: string
-      strength: number
-      info_extracted: number
-      encoded: string | null
-      encoded_ie: number | null
-    }[]
-  ).map((r) => ({
+  const rows = getDb()
+    .prepare(
+      `SELECT id, file_path, strength, info_extracted, encoded, encoded_ie
+       FROM vibe_images WHERE ${where}`
+    )
+    .all(...params) as VibeDbRow[]
+  return rows.map((r) => ({
     id: r.id,
     filePath: r.file_path,
     strength: r.strength,
@@ -566,32 +523,15 @@ export function enabledVibeRows(): {
   }))
 }
 
+/** 생성 시 사용할 enabled 항목들의 원본 데이터 */
+export function enabledVibeRows(): ReturnType<typeof vibeRows> {
+  return vibeRows('enabled = 1 ORDER BY sort_order, id')
+}
+
 /** id 목록으로 조회 (출연 예약 — enabled 무시). 입력 순서 유지 */
-export function vibeRowsByIds(ids: number[]): ReturnType<typeof enabledVibeRows> {
+export function vibeRowsByIds(ids: number[]): ReturnType<typeof vibeRows> {
   if (ids.length === 0) return []
-  const rows = (
-    getDb()
-      .prepare(
-        `SELECT id, file_path, strength, info_extracted, encoded, encoded_ie
-         FROM vibe_images WHERE id IN (${ids.map(() => '?').join(',')})`
-      )
-      .all(...ids) as {
-      id: number
-      file_path: string
-      strength: number
-      info_extracted: number
-      encoded: string | null
-      encoded_ie: number | null
-    }[]
-  ).map((r) => ({
-    id: r.id,
-    filePath: r.file_path,
-    strength: r.strength,
-    infoExtracted: r.info_extracted,
-    encoded: r.encoded,
-    encodedIe: r.encoded_ie
-  }))
-  const byId = new Map(rows.map((r) => [r.id, r]))
+  const byId = new Map(vibeRows(`id IN (${placeholders(ids.length)})`, ids).map((r) => [r.id, r]))
   return ids.flatMap((id) => byId.get(id) ?? [])
 }
 
@@ -601,60 +541,44 @@ export function saveVibeEncoding(id: number, encoded: string, ie: number): void 
     .run(encoded, ie, id)
 }
 
-export function enabledCharRefRows(): {
+interface CharRefDbRow {
+  file_path: string
+  ref_type: string
+  strength: number
+  fidelity: number
+}
+
+function charRefRow(r: CharRefDbRow): {
   filePath: string
   refType: string
   strength: number
   fidelity: number
-}[] {
+} {
+  return { filePath: r.file_path, refType: r.ref_type, strength: r.strength, fidelity: r.fidelity }
+}
+
+export function enabledCharRefRows(): ReturnType<typeof charRefRow>[] {
   const rows = getDb()
     .prepare(
       `SELECT file_path, ref_type, strength, fidelity
        FROM charref_images WHERE enabled = 1 ORDER BY sort_order, id`
     )
-    .all() as { file_path: string; ref_type: string; strength: number; fidelity: number }[]
-  return rows.map((r) => ({
-    filePath: r.file_path,
-    refType: r.ref_type,
-    strength: r.strength,
-    fidelity: r.fidelity
-  }))
+    .all() as CharRefDbRow[]
+  return rows.map(charRefRow)
 }
 
 /** id 목록으로 조회 (출연 예약 — enabled 무시). 입력 순서 유지 */
-export function charRefRowsByIds(ids: number[]): ReturnType<typeof enabledCharRefRows> {
+export function charRefRowsByIds(ids: number[]): ReturnType<typeof charRefRow>[] {
   if (ids.length === 0) return []
   const rows = getDb()
     .prepare(
       `SELECT id, file_path, ref_type, strength, fidelity
-       FROM charref_images WHERE id IN (${ids.map(() => '?').join(',')})`
+       FROM charref_images WHERE id IN (${placeholders(ids.length)})`
     )
-    .all(...ids) as {
-    id: number
-    file_path: string
-    ref_type: string
-    strength: number
-    fidelity: number
-  }[]
-  const mapped = rows.map((r) => ({
-    filePath: r.file_path,
-    refType: r.ref_type,
-    strength: r.strength,
-    fidelity: r.fidelity,
-    id: r.id
-  }))
-  const byId = new Map(mapped.map((r) => [r.id, r]))
+    .all(...ids) as (CharRefDbRow & { id: number })[]
+  const byId = new Map(rows.map((r) => [r.id, r]))
   return ids.flatMap((id) => {
     const row = byId.get(id)
-    return row
-      ? [
-          {
-            filePath: row.filePath,
-            refType: row.refType,
-            strength: row.strength,
-            fidelity: row.fidelity
-          }
-        ]
-      : []
+    return row ? [charRefRow(row)] : []
   })
 }

@@ -1,14 +1,13 @@
 import { randomUUID } from 'crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
-import { extname, join } from 'path'
-import { readNaisArchive, writeNaisArchive } from './archive'
+import { join } from 'path'
+import { readNaisArchive, safeExtension, writeNaisArchive } from './archive'
 import { legacyNais3ToBackupDatabase, LEGACY_BACKUP_TABLES } from './legacy'
 import {
   BACKUP_FORMAT_VERSION,
   BACKUP_TABLES,
   type BackupArchiveSource,
   type BackupDatabaseV1,
-  type BackupFile,
   type BackupRow,
   type BackupSourceFile,
   type BackupTableName,
@@ -30,11 +29,6 @@ type DbRow = Record<string, string | number | null | Buffer>
 function encodeLegacyValue(value: DbRow[string]): unknown {
   if (Buffer.isBuffer(value)) return { __blob: value.toString('base64') }
   return value
-}
-
-function normalizedExtension(value: string): string {
-  const extension = (value.startsWith('.') ? value : extname(value)).toLowerCase()
-  return /^\.[a-z0-9]{1,10}$/.test(extension) ? extension : '.bin'
 }
 
 /** Preserve the original NAIS3 JSON export shape for older application versions. */
@@ -86,7 +80,7 @@ export function captureBackupSource(): BackupArchiveSource {
           table,
           rowId: row.id,
           column: 'file_path',
-          extension: normalizedExtension(row.file_path),
+          extension: safeExtension(row.file_path),
           sourcePath: row.file_path
         })
         row.file_path = ''
@@ -103,43 +97,6 @@ export function captureBackupSource(): BackupArchiveSource {
     mainParams: getSetting('main_params') || null,
     files
   }
-}
-
-/**
- * In-memory snapshot with every file read, for restoring without an archive round trip.
- * Rows whose source file is missing are skipped.
- */
-export function captureBackupDatabase(): {
-  database: BackupDatabaseV1
-  skippedFiles: number
-} {
-  const source = captureBackupSource()
-  const sources = new Map(source.files.map((file) => [`${file.table}:${file.rowId}`, file]))
-  const files: BackupFile[] = []
-  const tables: BackupDatabaseV1['tables'] = {}
-  let skippedFiles = 0
-
-  for (const table of source.includedTables) {
-    tables[table] = (source.tables[table] ?? []).filter((row) => {
-      const file = sources.get(`${table}:${row.id}`)
-      if (!file) return true
-      try {
-        files.push({
-          table,
-          rowId: file.rowId,
-          column: 'file_path',
-          extension: file.extension,
-          data: readFileSync(file.sourcePath)
-        })
-        return true
-      } catch {
-        skippedFiles++
-        return false
-      }
-    })
-  }
-
-  return { database: { ...source, tables, files }, skippedFiles }
 }
 
 /** Write a .nais archive of the workspace to `destination` (replaced only once it is complete). */
@@ -244,10 +201,7 @@ export function restoreBackupDatabase(
       for (const row of tables[table] ?? []) {
         const file = fileMap.get(`${table}:${row.id}:file_path`)
         if (!file) throw new Error(`Backup is missing the file for ${table} row ${row.id}`)
-        const destination = join(
-          importRoot,
-          `${table}_${row.id}${normalizedExtension(file.extension)}`
-        )
+        const destination = join(importRoot, `${table}_${row.id}${safeExtension(file.extension)}`)
         mkdirSync(importRoot, { recursive: true })
         writeFileSync(destination, file.data, { flag: 'wx' })
         row.file_path = destination
@@ -329,10 +283,4 @@ export function importLegacyJson(
 } {
   const { database, skippedFiles } = legacyNais3ToBackupDatabase(data)
   return { ...restoreBackupDatabase(database, options), skippedFiles }
-}
-
-// Compatibility exports for existing main-process call sites.
-export const exportAll = exportLegacyJson
-export function importAll(data: Record<string, unknown>): { imported: number } {
-  return importLegacyJson(data)
 }

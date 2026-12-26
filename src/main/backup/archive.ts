@@ -41,7 +41,8 @@ function safeSegment(value: string | number): string {
   return String(value).replace(/[^a-zA-Z0-9._-]/g, '_') || 'item'
 }
 
-function safeExtension(value: string): string {
+/** A short lowercase extension from a name or `.ext`, else `.bin` */
+export function safeExtension(value: string): string {
   const extension = (value.startsWith('.') ? value : extname(value)).toLowerCase()
   return /^\.[a-z0-9]{1,10}$/.test(extension) ? extension : '.bin'
 }

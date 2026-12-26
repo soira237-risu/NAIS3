@@ -89,7 +89,7 @@ pnpm run build
 `i18n:check` checks all registered catalogs for missing/extra IDs, empty values,
 and mismatched or malformed placeholders. It also checks literal translation calls
 for valid IDs and argument counts, plus live language switching and preservation of
-unsaved card inputs. Pull requests run these checks in the i18n workflow.
+unsaved card inputs. Pull requests run these checks through `pnpm test` in the test workflow.
 
 `pnpm test` also runs the SQLite integration suite. It uses Electron's Node mode
 to match the native database module installed by `postinstall`, and creates isolated

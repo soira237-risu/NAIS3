@@ -8,14 +8,11 @@ import {
   ImagePlus,
   Pencil,
   Plus,
-  Search,
   TextCursorInput,
   Trash2,
-  UserRound,
-  X
+  UserRound
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import type { CharacterCard } from '@shared/types'
 import {
   canEnableAnotherCharacter,
@@ -26,6 +23,7 @@ import {
 } from '@shared/nai-models'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
+import { useThumbHoverPreview } from '../lib/thumb-hover-preview'
 import { applyClickSelection, useSelectAllShortcut } from '../lib/edit-selection'
 import { buildDisplayRows } from '../lib/folder-list'
 import {
@@ -49,6 +47,13 @@ import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
 import { Input } from './ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Switch } from './ui/switch'
+import { ThumbHoverPreview } from './thumb-hover-preview'
+import {
+  OverlayBulkBar,
+  OverlayCheckMark,
+  OverlayCloseButton,
+  OverlaySearch
+} from './overlay-parts'
 
 /** V4/V4.5 웹의 5×5 수동 배치 그리드 (실캡처: 0.1~0.9). V5는 자유 배치 편집기를 쓴다. */
 const GRID = [0.1, 0.3, 0.5, 0.7, 0.9]
@@ -130,34 +135,15 @@ export function CharacterOverlay(): React.JSX.Element {
     anchorRef.current = null
   }
   /** 썸네일 호버 미리보기 — 카드 오른쪽 바깥에 고정 위치로 (카드 내용을 가리지 않게) */
-  const [hoverPreview, setHoverPreview] = useState<{
-    src: string
-    top: number
-    left: number
-  } | null>(null)
+  const {
+    preview: hoverPreview,
+    setPreview: setHoverPreview,
+    showPreview
+  } = useThumbHoverPreview('[data-char-card]')
 
   // 크게 보기 — 썸네일을 누르면 연다 (터치에는 호버 미리보기가 없다)
   const [viewing, setViewing] = useState<{ id: number; opener: HTMLElement } | null>(null)
   const viewingCard = viewing === null ? undefined : items.find((c) => c.id === viewing.id)
-
-  const showPreview = (e: React.PointerEvent, src: string): void => {
-    // 터치의 탭도 pointerenter를 내지만 떠날 때가 없어 미리보기가 화면 구석에 남는다 — 마우스에서만
-    if (e.pointerType !== 'mouse') return
-    const card = (e.currentTarget as HTMLElement).closest('[data-char-card]')
-    if (!card) return
-    const rect = card.getBoundingClientRect()
-    const size = 176
-    const top = Math.max(
-      8,
-      Math.min(rect.top + rect.height / 2 - size / 2, window.innerHeight - size - 8)
-    )
-    const rightSpace = window.innerWidth - (rect.right + 10)
-    const left =
-      rightSpace >= size + 8
-        ? rect.right + 10
-        : Math.max(8, Math.min(rect.left - size - 10, window.innerWidth - size - 8))
-    setHoverPreview({ src, top, left })
-  }
 
   const searching = search.trim().length > 0
   const rows = useMemo(() => {
@@ -280,14 +266,7 @@ export function CharacterOverlay(): React.JSX.Element {
         title={unavailable ? t('ui.emptyPromptCharactersCannotBeSelected') : undefined}
         onClick={(e) => selectItem(char.id, e)}
       >
-        <span
-          className={cn(
-            'grid size-4 shrink-0 place-items-center rounded border-2',
-            checked ? 'border-accent bg-accent text-on-accent' : 'border-line'
-          )}
-        >
-          {checked && <span className="text-[9px] leading-none">✓</span>}
-        </span>
+        <OverlayCheckMark checked={checked} />
         {char.thumbnail ? (
           <img
             src={`data:image/webp;base64,${char.thumbnail}`}
@@ -398,7 +377,7 @@ export function CharacterOverlay(): React.JSX.Element {
           placeholder={t('ui.name')}
           onChange={(e) => updateCard(char.id, { name: e.target.value })}
         />
-        {/* F12: 썸네일이 있으면 "이미지 제거"로 (옆의 캐릭터 삭제와 구분되게 이미지 아이콘 명시) */}
+        {/* 썸네일이 있으면 "이미지 제거"로 (옆의 캐릭터 삭제와 구분되게 이미지 아이콘 명시) */}
         {char.thumbnail ? (
           <Button
             size="sm"
@@ -429,7 +408,7 @@ export function CharacterOverlay(): React.JSX.Element {
           <Trash2 size={14} />
         </Button>
       </div>
-      {/* resize-y: 우하단 핸들로 세로 크기 조절. 초기 크기 상향 (F11) */}
+      {/* resize-y: 우하단 핸들로 세로 크기 조절. 초기 크기 상향 */}
       <PromptEditor
         className="h-40 max-h-[520px] min-h-20 resize-y bg-surface-2"
         value={char.prompt}
@@ -460,15 +439,7 @@ export function CharacterOverlay(): React.JSX.Element {
   return (
     <div className="flex h-full flex-col gap-2">
       <div className="flex items-center gap-2">
-        <Button
-          size="icon"
-          variant="ghost"
-          className="h-7 w-7"
-          title={t('ui.close')}
-          onClick={() => setOverlayOpen(false)}
-        >
-          <X size={15} />
-        </Button>
+        <OverlayCloseButton onClose={() => setOverlayOpen(false)} />
         <span className="text-[13px] font-medium">{t('ui.character')}</span>
         {enabledCount > 0 && (
           <span
@@ -536,17 +507,7 @@ export function CharacterOverlay(): React.JSX.Element {
         />
       )}
 
-      <div className="flex items-center gap-1.5">
-        <div className="relative flex-1">
-          <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-faint" />
-          <Input
-            className="pl-7"
-            value={search}
-            placeholder={t('ui.searchNameOrPrompt')}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-      </div>
+      <OverlaySearch value={search} placeholder={t('ui.searchNameOrPrompt')} onChange={setSearch} />
 
       {/* 툴바 — 왼쪽 절반은 아이콘 버튼이 1/n씩, 오른쪽 절반은 추가 버튼 */}
       <div className="grid grid-cols-2 gap-1.5">
@@ -608,48 +569,18 @@ export function CharacterOverlay(): React.JSX.Element {
 
       {/* 편집 모드 일괄 작업 바 — 검색 아래 */}
       {editMode && (
-        <div className="flex flex-wrap items-center gap-1 border-b border-line pb-2 text-[12px]">
-          <span className="text-muted">{t('ui.valueItems', selected.size)}</span>
-          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(visibleIds))}>
-            {t('ui.all')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={selected.size === 0}
-            onClick={() => setSelected(new Set())}
-          >
-            {t('ui.clear')}
-          </Button>
-          <div className="flex-1" />
-          <Button
-            size="sm"
-            variant="ghost"
-            className="gap-1"
-            disabled={selected.size === 0}
-            onClick={() => void bulkDuplicate()}
-          >
-            <Copy size={12} /> {t('ui.duplicate')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="gap-1"
-            disabled={selected.size === 0}
-            onClick={() => setBulkPromptOpen(true)}
-          >
-            <TextCursorInput size={12} /> {t('ui.injectPrompt')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="gap-1 text-danger-ink hover:text-danger-ink"
-            disabled={selected.size === 0}
-            onClick={() => void bulkDelete()}
-          >
-            <Trash2 size={12} /> {t('ui.delete')}
-          </Button>
-        </div>
+        <OverlayBulkBar
+          count={selected.size}
+          onSelectAll={() => setSelected(new Set(visibleIds))}
+          onClear={() => setSelected(new Set())}
+          onDuplicate={() => void bulkDuplicate()}
+          action={{
+            icon: TextCursorInput,
+            label: t('ui.injectPrompt'),
+            onClick: () => setBulkPromptOpen(true)
+          }}
+          onDelete={() => void bulkDelete()}
+        />
       )}
 
       <div
@@ -672,10 +603,10 @@ export function CharacterOverlay(): React.JSX.Element {
           onMove={move}
           itemClassName={(char) =>
             cn(
-              'transition-colors hover:border-muted/60', // F2: 호버 강조
+              'transition-colors hover:border-muted/60',
               selectionMode
                 ? selected.has(char.id) && 'border-accent ring-1 ring-accent/40'
-                : char.enabled && 'border-accent/60 bg-accent-soft' // F3: 활성 강조
+                : char.enabled && 'border-accent/60 bg-accent-soft'
             )
           }
           renderHeader={selectionMode ? renderHeaderSelection : renderHeader}
@@ -734,16 +665,7 @@ export function CharacterOverlay(): React.JSX.Element {
         />
       )}
 
-      {hoverPreview &&
-        createPortal(
-          <img
-            src={`data:image/webp;base64,${hoverPreview.src}`}
-            className="pointer-events-none fixed z-50 size-44 rounded-lg border border-line object-cover shadow-2xl"
-            style={{ top: hoverPreview.top, left: hoverPreview.left }}
-            alt=""
-          />,
-          document.body
-        )}
+      <ThumbHoverPreview preview={hoverPreview} />
 
       {v5 && (
         <CharacterPositionEditor

@@ -10,6 +10,7 @@ import { getSetting, markOnboardingPending } from './db/settings'
 import { preprocessRequest } from './fragments/request'
 import { effectiveSteps, inpaintingModelFor, modelCapabilities } from '../shared/nai-models'
 import { snapNaiResolution } from '../shared/nai-resolution'
+import { stripDataUrl } from '../shared/data-url'
 import { fragmentSource } from './fragments/repo'
 import {
   getMemoryImage,
@@ -20,14 +21,13 @@ import {
   thumbnailForUrl
 } from './images/storage'
 import { haltingOnStorageError, saveOrRescueImage } from './images/rescue'
-import { broadcast, registerIpcHandlers } from './ipc'
+import { broadcast, refreshBalance, registerIpcHandlers } from './ipc'
 import { resolveInitialLanguage, t } from './i18n'
 import { translate, type Lang, type MessageId } from '../shared/i18n'
 import { setupUpdater } from './updater'
 import { showMigrationProgress, type MigrationProgress } from './migration-window'
 import { watchZoomShortcuts } from './zoom'
-import { logBalance } from './nai/anlas-log'
-import { fetchAnlasBalance, generateImageStream, generateImageZip } from './nai/client'
+import { generateImageStream, generateImageZip } from './nai/client'
 import {
   commitNaiAccountSelection,
   previewNaiAccountForGeneration,
@@ -248,10 +248,7 @@ const startup = app.whenReady().then(async () => {
     // 캐릭레퍼는 실제로 보낼 모델 기준 — 인페인트면 인페인트 모델로 바뀐 뒤의 규칙
     // (V5 인페인트는 레퍼런스 미지원, V5 Curated 인페인트는 V4.5 인페인트 모델로 간다)
     const hasMask = Boolean(request.source?.maskBase64)
-    const referenceModel =
-      hasMask && !request.model.includes('inpainting')
-        ? inpaintingModelFor(request.model)
-        : request.model
+    const referenceModel = hasMask ? inpaintingModelFor(request.model) : request.model
     const characterReferences = referencesSentFor(referenceModel, hasMask)
       ? await prepareCharRefs(referenceModel, request.charRefIds)
       : []
@@ -273,8 +270,8 @@ const startup = app.whenReady().then(async () => {
     const normalizedMaskBase64 = source?.maskBase64
       ? await normalizeInpaintMask(source.maskBase64, request.width, request.height)
       : undefined
-    if (source?.maskBase64 && !request.model.includes('inpainting')) {
-      // TODO(fixture): 인페인트 실캡처로 모델 스위칭 여부 확정 필요 (웹 enum에 -inpainting 존재)
+    if (source?.maskBase64) {
+      // 웹 enum의 -inpainting 모델로 바꿔 보낸다 (인페인트 실캡처로는 아직 확인하지 못함)
       request = { ...request, model: inpaintingModelFor(request.model) }
     }
 
@@ -287,7 +284,7 @@ const startup = app.whenReady().then(async () => {
         ? {
             strength: source.strength,
             noise: source.noise,
-            // TODO(fixture): 캡처 1건에서 seed-1이었음 — 규칙 미확정이라 캡처값 방식 채택
+            // 웹 캡처 1건에서 seed-1이었다 — 규칙은 확인하지 못해 캡처값을 따른다
             extraNoiseSeed: Math.max(0, request.seed - 1),
             colorCorrect: false,
             imageBase64: source.imageBase64,
@@ -298,24 +295,23 @@ const startup = app.whenReady().then(async () => {
 
     // t2i·i2i·인페인트 모두 스트리밍으로 진행 미리보기 (인페인트는 서버가 스트림에서도 합성 확인됨,
     // i2i는 합성 단계가 없어 최종 프레임이 곧 결과). 스트리밍 설정 off면 전부 zip.
-    const streamingOn = getSetting('gen_streaming') !== '0'
-    const useZip = !streamingOn
-    const { png, sentPayload } = useZip
-      ? await generateImageZip(token, request, buildOpts, signal)
-      : await generateImageStream(
-          token,
-          request,
-          buildOpts,
-          (stepIx, preview) => {
-            broadcast('generation:progress', {
-              id,
-              stepIx,
-              totalSteps: effectiveSteps(request.model, request.steps),
-              previewPng: preview?.toString('base64')
-            })
-          },
-          signal
-        )
+    const { png, sentPayload } =
+      getSetting('gen_streaming') === '0'
+        ? await generateImageZip(token, request, buildOpts, signal)
+        : await generateImageStream(
+            token,
+            request,
+            buildOpts,
+            (stepIx, preview) => {
+              broadcast('generation:progress', {
+                id,
+                stepIx,
+                totalSteps: effectiveSteps(request.model, request.steps),
+                previewPng: preview?.toString('base64')
+              })
+            },
+            signal
+          )
 
     // Read the scene at save time from the queue-owned request: deleting the scene during
     // generation clears its sceneId (SQLite may hand the ID to a new scene). A scene that is
@@ -369,12 +365,7 @@ const startup = app.whenReady().then(async () => {
       broadcast('scenes:changed', { sceneId: saved.sceneId, filePath: saved.filePath })
 
     // 생성 후 잔액 갱신 (실사용량 추적의 진실 공급원) — 실패해도 생성 흐름엔 영향 없음
-    void fetchAnlasBalance(token).then(({ anlas, tier, usage }) => {
-      if (anlas !== null) {
-        logBalance(anlas, selection.account.id)
-        broadcast('anlas:balance', { anlas, tier, ...(usage ? { usage } : {}) })
-      }
-    })
+    refreshBalance(token, selection.account.id)
 
     return saved.filePath
   })
@@ -470,8 +461,4 @@ async function normalizeInpaintMask(
     .png({ compressionLevel: 0 })
     .toBuffer()
   return png.toString('base64')
-}
-
-function stripDataUrl(base64: string): string {
-  return base64.replace(/^data:[^,]+,/, '')
 }

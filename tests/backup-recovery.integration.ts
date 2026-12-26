@@ -23,6 +23,7 @@ import { closeDb, getDb, getDbPath, initDb } from '../src/main/db'
 import { migrations } from '../src/main/db/migrations'
 import { DEFAULT_DANBOORU_FRAGMENTS } from '../src/main/fragments/defaults'
 import { totalWorkspaceCount } from '../src/shared/workspace-counts'
+import { characterNames } from './support/db-fixtures'
 
 const environment = vi.hoisted(() => ({ directory: '' }))
 vi.mock('electron', () => ({
@@ -37,13 +38,6 @@ function addCharacter(name: string, database: Database.Database = getDb()): void
   database
     .prepare('INSERT INTO character_prompts (name, prompt) VALUES (?, ?)')
     .run(name, `${name} prompt`)
-}
-
-function characterNames(database: Database.Database = getDb()): string[] {
-  return database
-    .prepare('SELECT name FROM character_prompts ORDER BY id')
-    .pluck()
-    .all() as string[]
 }
 
 function setModified(path: string, iso: string): void {
@@ -218,7 +212,7 @@ describe('restore', () => {
     }
 
     initDb()
-    expect(characterNames()).toEqual(['before'])
+    expect(characterNames(getDb())).toEqual(['before'])
     expect(listRecoverableBackups().items.map((item) => item.kind)).toEqual(['restore', 'import'])
   })
 
@@ -231,7 +225,7 @@ describe('restore', () => {
 
     expect(existsSync(`${original}-wal`)).toBe(true)
     initDb()
-    expect(characterNames()).toEqual(['before'])
+    expect(characterNames(getDb())).toEqual(['before'])
   })
 
   it('changes nothing for an unknown or unsupported backup', () => {
@@ -244,7 +238,7 @@ describe('restore', () => {
     expect(() => restoreRecoverableBackup('../outside.db')).toThrow()
     expect(() => restoreRecoverableBackup('backups/pre-migration-v99.db')).toThrow()
 
-    expect(characterNames()).toEqual(['current'])
+    expect(characterNames(getDb())).toEqual(['current'])
     expect(existsSync(at('backups/pre-restore'))).toBe(false)
     expect(restoreTemps()).toEqual([])
   })

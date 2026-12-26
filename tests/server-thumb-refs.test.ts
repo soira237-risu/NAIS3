@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as server from '../src/server/http/thumb-refs'
 import * as client from '../src/renderer/src/server-client/thumb-cache'
+import { createMemoryThumbCache } from './support/memory-thumb-cache'
 import {
   createServerApi,
-  type EventSourceLike,
   type ServerApiOptions,
   type ServerNaisApi
 } from '../src/renderer/src/server-client/server-api'
+import { FakeEventSource } from './support/fake-event-source'
 
 // Card list thumbnails as references: the server side (src/server/http/thumb-refs.ts) and the
 // web client side (server-client/thumb-cache.ts), joined by a fake server that answers exactly
@@ -62,13 +63,6 @@ type FakeServer = {
   set: (next: Card[]) => void
 }
 
-/** No events in these tests */
-const silentEvents = (): EventSourceLike => ({
-  readyState: 0,
-  addEventListener: () => undefined,
-  close: () => undefined
-})
-
 /** A fake server with the real invoke/thumbs behaviour over a mutable card list. */
 function fakeServer(initial: Card[]): FakeServer {
   let cards = initial
@@ -101,7 +95,7 @@ function fakeServer(initial: Card[]): FakeServer {
 function api(fake: FakeServer, thumbCache: ServerApiOptions['thumbCache']): ServerNaisApi {
   return createServerApi({
     fetch: fake.fetch,
-    createEventSource: silentEvents,
+    createEventSource: () => new FakeEventSource(),
     clientId: 'client-1',
     thumbCache
   })
@@ -115,7 +109,7 @@ describe('thumbnail references: web client', () => {
       { id: 3, name: 'none', thumbnail: '' }
     ]
     const fake = fakeServer(cards)
-    const cache = client.createMemoryThumbCache()
+    const cache = createMemoryThumbCache()
 
     // First load: everything comes once, through /api/thumbs
     const first = await api(fake, cache).invoke('chars:list', undefined)
@@ -146,7 +140,7 @@ describe('thumbnail references: web client', () => {
 
   it('keeps each list channel apart', async () => {
     const fake = fakeServer([{ id: 1, name: 'a', thumbnail: picture('a') }])
-    const cache = client.createMemoryThumbCache()
+    const cache = createMemoryThumbCache()
     await api(fake, cache).invoke('chars:list', undefined)
     await api(fake, cache).invoke('vibes:list', undefined)
     expect(fake.calls.filter((call) => call.url === '/api/thumbs')).toHaveLength(2)
@@ -161,7 +155,7 @@ describe('thumbnail references: web client', () => {
     const cards: Card[] = [{ id: 1, name: 'a', thumbnail: picture('a') }]
     const fake = fakeServer(cards)
     // The picture changes between the list and the thumbnail request
-    const vanishing = client.createMemoryThumbCache()
+    const vanishing = createMemoryThumbCache()
     const original = fake.fetch
     const racing = (async (url: string, init: RequestInit) => {
       if (url === '/api/thumbs') fake.set([{ ...cards[0], thumbnail: picture('z') }])
@@ -169,7 +163,7 @@ describe('thumbnail references: web client', () => {
     }) as unknown as typeof fetch
     const raced = await createServerApi({
       fetch: racing,
-      createEventSource: silentEvents,
+      createEventSource: () => new FakeEventSource(),
       thumbCache: vanishing
     }).invoke('chars:list', undefined)
     expect(raced).toEqual(cardList([{ ...cards[0], thumbnail: picture('z') }]))
@@ -199,7 +193,7 @@ describe('thumbnail references: web client', () => {
     expect(fake.calls.every((call) => !call.refs)).toBe(true)
 
     fake.calls.length = 0
-    await api(fake, client.createMemoryThumbCache()).invoke('frags:list', undefined)
+    await api(fake, createMemoryThumbCache()).invoke('frags:list', undefined)
     expect(fake.calls).toEqual([{ url: '/api/invoke/frags%3Alist', refs: false }])
   })
 

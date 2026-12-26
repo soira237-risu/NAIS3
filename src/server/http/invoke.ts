@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { runInDialogScope } from '../electron-shim/dialog'
-import { getHandler, invoke, UnknownChannelError, type IpcSender } from '../electron-shim/hub'
+import { getHandler, invoke, type IpcSender } from '../electron-shim/hub'
 import { sendCompressedJson } from './compression'
 import type { DownloadInfo, FileSession, FileTransfer } from './file-transfer'
 import {
@@ -149,10 +149,6 @@ export async function handleInvoke(
     result = await (session ? runInDialogScope(session.scope, call) : call())
   } catch (error) {
     session?.discard()
-    if (error instanceof UnknownChannelError) {
-      sendJson(res, 404, { error: error.message })
-      return
-    }
     console.error(`NAIS3 server: '${channel}' failed:`, error)
     sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
     return

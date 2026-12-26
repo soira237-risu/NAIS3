@@ -1,6 +1,7 @@
 import { Download, RefreshCw, Square } from 'lucide-react'
 import { useState } from 'react'
 import { useT } from '../lib/i18n'
+import { activeQueueCount } from '../lib/queue-view'
 import { useGenerationStore } from '../stores/generation-store'
 import { toast } from '../stores/toast-store'
 import { QueueStrip } from './queue-strip'
@@ -14,10 +15,7 @@ export function ResultActions(): React.JSX.Element {
   const t = useT()
   const viewingFilePath = useGenerationStore((s) => s.viewingFilePath)
   const batchCount = useGenerationStore((s) => s.batchCount)
-  const queueCount = useGenerationStore(
-    (s) =>
-      s.queue?.items.filter((i) => i.state === 'pending' || i.state === 'generating').length ?? 0
-  )
+  const queueCount = useGenerationStore((s) => activeQueueCount(s.queue))
   const generate = useGenerationStore((s) => s.generate)
   const cancelAll = useGenerationStore((s) => s.cancelAll)
   const [saving, setSaving] = useState(false)

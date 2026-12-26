@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { app } from './app'
 import { showOpenDialog, showSaveDialog } from './dialog'
-import { registerHandler, removeHandler, type InvokeHandler } from './hub'
+import { registerHandler, type InvokeHandler } from './hub'
 
 // Desktop integrations with no server counterpart. Calls that would only change the desktop
 // (open a folder, show a toast) do nothing; calls whose result the caller relies on (clipboard,
@@ -14,17 +14,6 @@ class ServerIpcMain extends EventEmitter {
   handle(channel: string, handler: InvokeHandler): void {
     registerHandler(channel, handler)
   }
-
-  handleOnce(channel: string, handler: InvokeHandler): void {
-    registerHandler(channel, (event, ...args) => {
-      removeHandler(channel)
-      return handler(event, ...args)
-    })
-  }
-
-  removeHandler(channel: string): void {
-    removeHandler(channel)
-  }
 }
 
 export const ipcMain = new ServerIpcMain()
@@ -34,9 +23,6 @@ export const dialog = {
   // request that brings neither gets a cancel
   showOpenDialog,
   showSaveDialog,
-  async showMessageBox(): Promise<{ response: number; checkboxChecked: boolean }> {
-    return { response: 0, checkboxChecked: false }
-  },
   showErrorBox(title: string, content: string): void {
     console.error(`${title}\n${content}`)
     app.noteErrorShown()
@@ -71,8 +57,7 @@ export const nativeImage = {
     } catch {
       return new ServerNativeImage(null)
     }
-  },
-  createEmpty: () => new ServerNativeImage(null)
+  }
 }
 
 export class ClipboardItem {
@@ -84,10 +69,7 @@ const noClipboard = (): never => {
 }
 
 export const clipboard = {
-  write: async (): Promise<void> => noClipboard(),
-  writeText: noClipboard,
-  writeImage: noClipboard,
-  readText: (): string => ''
+  write: async (): Promise<void> => noClipboard()
 }
 
 export class Notification extends EventEmitter {

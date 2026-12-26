@@ -5,6 +5,7 @@ import JSZip from 'jszip'
 import sharp from 'sharp'
 import type { Plugin } from 'vite'
 import type { GenerationRequest } from '../shared/types'
+import { stripDataUrl } from '../shared/data-url'
 import { analyzeArtists } from '../main/images/artists'
 import {
   FreeBgRemovalError,
@@ -17,13 +18,14 @@ import {
   type CharacterReferenceOptions,
   type VibeOptions
 } from '../main/nai/payload'
-import { ENDPOINTS } from '../main/nai/endpoints'
+import { ENDPOINTS, naiHeaders } from '../main/nai/endpoints'
 import { upscaleRequest } from '../main/nai/upscale-request'
 import { inpaintingModelFor, isV5Model, modelCapabilities } from '../shared/nai-models'
 import { referencesSentFor, referenceTypeForModel } from '../shared/precise-reference'
 import { prepareReferenceImage } from '../main/refs/reference-image'
 import { parseSubscriptionResponse, type NaiSubscriptionResponse } from '../shared/subscription'
 import { countWithQwenTokenizer, loadQwenTokenizer } from '../main/nai/qwen-tokenizer-core'
+import { countWithT5Tokenizer, loadT5Tokenizer, type T5Vocab } from '../main/nai/t5-tokenizer-core'
 import {
   buildTagIndex,
   createTagSearcher,
@@ -34,14 +36,6 @@ import {
 const API_PREFIX = '/__nais/api/'
 const MAX_BODY_BYTES = 64 * 1024 * 1024
 let qwenTokenizer: ReturnType<typeof loadQwenTokenizer> | null = null
-
-function naiHeaders(token: string): Record<string, string> {
-  return {
-    Authorization: `Bearer ${token.trim()}`,
-    'Content-Type': 'application/json',
-    'x-correlation-id': Math.random().toString(36).slice(2, 8)
-  }
-}
 
 async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = []
@@ -213,7 +207,6 @@ async function route(
             }
           }
         : {}),
-      transparentBackground: request.transparentBackground,
       vibes: preparedVibes.options,
       characterReferences
     }
@@ -239,7 +232,7 @@ async function route(
 
   if (path === 'director') {
     const token = String(body.token ?? '')
-    const input = Buffer.from(String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, ''), 'base64')
+    const input = Buffer.from(stripDataUrl(String(body.imageBase64 ?? '')), 'base64')
     const metadata = await sharp(input).metadata()
     const requestBody: Record<string, unknown> = {
       req_type: String(body.method ?? ''),
@@ -264,7 +257,7 @@ async function route(
 
   if (path === 'upscale') {
     const token = String(body.token ?? '')
-    const input = Buffer.from(String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, ''), 'base64')
+    const input = Buffer.from(stripDataUrl(String(body.imageBase64 ?? '')), 'base64')
     const response = await fetch(ENDPOINTS.upscale, {
       ...upscaleRequest(token, input.toString('base64')),
       signal
@@ -280,13 +273,13 @@ async function route(
   }
 
   if (path === 'analyze-artists') {
-    const image = Buffer.from(String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, ''), 'base64')
+    const image = Buffer.from(stripDataUrl(String(body.imageBase64 ?? '')), 'base64')
     const artistTags = await analyzeArtists(image)
     return artistTags.length > 0 ? { tags: artistTags } : { error: 'No artist tags found' }
   }
 
   if (path === 'remove-background-free') {
-    const image = Buffer.from(String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, ''), 'base64')
+    const image = Buffer.from(stripDataUrl(String(body.imageBase64 ?? '')), 'base64')
     try {
       const result = await removeBackgroundFree(image, freeBgImageCodec(sharp))
       return { base64: result.image.toString('base64'), space: result.spaceId }
@@ -360,57 +353,8 @@ function tags(): TagSearcher {
   return tagSearcher
 }
 
-interface TokenizerDef {
-  model: { vocab: [string, number][] }
-}
-
-let tokenVocab: { pieces: Map<string, number>; maxLength: number; unknown: number } | null = null
-function tokenizer(): NonNullable<typeof tokenVocab> {
-  if (tokenVocab) return tokenVocab
-  const definition = JSON.parse(
-    readFileSync(resolve('resources/t5_tokenizer.json'), 'utf8')
-  ) as TokenizerDef
-  const pieces = new Map<string, number>()
-  let maxLength = 0
-  let minimum = Infinity
-  for (const [piece, score] of definition.model.vocab) {
-    pieces.set(piece, score)
-    maxLength = Math.max(maxLength, piece.length)
-    minimum = Math.min(minimum, score)
-  }
-  tokenVocab = { pieces, maxLength, unknown: minimum - 10 }
-  return tokenVocab
-}
-
-function countPiece(value: string): number {
-  const vocab = tokenizer()
-  const scores = new Float64Array(value.length + 1).fill(-Infinity)
-  const counts = new Int32Array(value.length + 1)
-  scores[0] = 0
-  for (let start = 0; start < value.length; start += 1) {
-    if (scores[start] === -Infinity) continue
-    let matched = false
-    for (let length = 1; length <= Math.min(vocab.maxLength, value.length - start); length += 1) {
-      const score = vocab.pieces.get(value.slice(start, start + length))
-      if (score === undefined) continue
-      matched = true
-      if (scores[start] + score > scores[start + length]) {
-        scores[start + length] = scores[start] + score
-        counts[start + length] = counts[start] + 1
-      }
-    }
-    if (!matched && scores[start] + vocab.unknown > scores[start + 1]) {
-      scores[start + 1] = scores[start] + vocab.unknown
-      counts[start + 1] = counts[start] + 1
-    }
-  }
-  return counts[value.length]
-}
-
+let t5Vocab: T5Vocab | null = null
 function countTokens(text: string): number {
-  const cleaned = text.replace(/[[\]{}]/g, '').replace(/-?\d*\.?\d*::/g, '')
-  return cleaned
-    .split(/\s+/)
-    .filter(Boolean)
-    .reduce((total, part) => total + countPiece(`▁${part}`), 1)
+  t5Vocab ??= loadT5Tokenizer(resolve('resources/t5_tokenizer.json'))
+  return countWithT5Tokenizer(t5Vocab, text)
 }

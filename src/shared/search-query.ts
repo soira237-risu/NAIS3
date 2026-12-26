@@ -1,5 +1,5 @@
 import { NAI_V5_CURATED, NAI_V5_FULL, NAI_V5_FULL_MEDIUM } from './nai-models'
-import { normalizeSearchText, type SearchDocument } from './search-extract'
+import { list, normalizeSearchText, type SearchDocument } from './search-extract'
 import type { ImageSearchFilter, SearchKindGroup } from './types'
 
 /**
@@ -31,7 +31,7 @@ export const DIRECTOR_KINDS: readonly string[] = [
   'pixelate'
 ]
 
-export function isSearchKindGroup(value: string): value is SearchKindGroup {
+function isSearchKindGroup(value: string): value is SearchKindGroup {
   return (SEARCH_KIND_GROUPS as readonly string[]).includes(value)
 }
 
@@ -184,9 +184,7 @@ function addTerm(terms: SearchTerm[], field: SearchTermField, raw: string, negat
 }
 
 function stringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string')
-    : []
+  return list(value).filter((item): item is string => typeof item === 'string')
 }
 
 function nonEmptyString(value: unknown): string | null {
@@ -303,7 +301,7 @@ export function artistNeedle(text: string): string {
 }
 
 /** unicode61이 ASCII 텍스트를 나누는 방식 — 영숫자 묶음 */
-export function asciiTokens(text: string): string[] {
+function asciiTokens(text: string): string[] {
   return text.split(/[^a-z0-9]+/).filter(Boolean)
 }
 
@@ -321,7 +319,7 @@ export function ftsPhrase(text: string, column?: string): string | null {
 // ── 날짜 ──────────────────────────────────────────────
 
 /** Date → SQLite datetime('now')와 같은 UTC 'YYYY-MM-DD HH:MM:SS' */
-export function toSqliteUtc(date: Date): string {
+function toSqliteUtc(date: Date): string {
   return date.toISOString().slice(0, 19).replace('T', ' ')
 }
 
@@ -354,21 +352,24 @@ export function localDateRangeToUtc(
   }
 }
 
+/** 로컬 'YYYY-MM-DD' */
+function localDate(d: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
 /** 필터의 UTC 경계 → 날짜 입력에 다시 보일 로컬 'YYYY-MM-DD' */
 export function utcBoundToLocalDate(value: string | null | undefined): string {
   if (!value) return ''
   const date = new Date(`${value.replace(' ', 'T')}Z`)
   if (Number.isNaN(date.getTime())) return ''
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  return localDate(date)
 }
 
 /** 오늘을 끝으로 하는 최근 N일 (오늘 = 1일) 로컬 날짜 범위 */
 export function recentLocalDays(days: number, now = new Date()): { from: string; to: string } {
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  const fmt = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1))
-  return { from: fmt(start), to: fmt(now) }
+  return { from: localDate(start), to: localDate(now) }
 }
 
 // ── 인메모리 매처 (브라우저 작업 공간) ───────────────────

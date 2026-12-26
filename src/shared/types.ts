@@ -1,6 +1,9 @@
 // 메인 프로세스와 렌더러가 공유하는 타입.
 // 규칙: 렌더러는 이 타입들로만 메인과 대화한다 (IPC 계약).
 
+import type { TagEntry } from './tag-search'
+import type { ZoomCommand } from './zoom'
+
 export interface CharacterPromptInput {
   prompt: string
   negativePrompt: string
@@ -14,12 +17,12 @@ export interface CharacterPromptInput {
 
 /**
  * UC 프리셋 인덱스 (NAI 웹 실캡처 확정): 0=Heavy, 1=Light, 3=Human Focus, 4=None. 2는 미사용.
- * 실제 병합되는 텍스트는 main/nai/payload.ts의 UC_PRESETS_V45_FULL 참조.
+ * 실제 병합되는 텍스트는 shared/nai-presets.ts의 UC_PRESETS_V45_FULL 참조.
  */
 export type UcPresetIndex = 0 | 1 | 2 | 3 | 4
 
 /** i2i/인페인트 소스 — mask가 있으면 인페인트, 없으면 i2i */
-export interface SourceImage {
+interface SourceImage {
   imageBase64: string
   maskBase64?: string
   strength: number
@@ -68,7 +71,7 @@ export interface CharRefItem {
 }
 
 /** 경로/드롭 이미지로 레퍼런스 추가 요청 (vibes:addFrom · crefs:addFrom 공용) */
-export interface RefAddFromRequest {
+interface RefAddFromRequest {
   folderId: number | null
   /** 앱이 보여 주는 이미지 경로 — 메인에서 저장 폴더/라이브러리/메모리 이미지인지 검증 */
   filePaths?: string[]
@@ -262,7 +265,6 @@ export interface ListFolder {
   /** 구분용 색 (hex). null = 기본 (틴트 없음) */
   color: string | null
 }
-export type CharacterFolder = ListFolder
 
 /** 무채색 테마에 어울리는 채도 낮은 폴더 색 프리셋 */
 export const FOLDER_COLORS = [
@@ -301,10 +303,10 @@ export interface HistoryItem {
   createdAt: string
 }
 
-/** 디렉터 툴 (augment-image req_type) */
 /** 디렉터 로컬 툴(API 없음) 결과의 히스토리 kind */
 export type LocalEditKind = 'mosaic' | 'pixelate'
 
+/** 디렉터 툴 (augment-image req_type) */
 export type DirectorMethod =
   | 'bg-removal'
   | 'lineart'
@@ -444,7 +446,6 @@ export interface PromptPreset {
   promptParts: PromptParts | null
 }
 
-/** 씬 (미리 저장한 프롬프트+해상도. 예약 수만큼 생성) */
 /**
  * 출연(Cast) — 씬 예약에 붙는 캐릭터/레퍼런스 구성.
  * 예약이 "누구로 뽑을지"를 기억하므로 예약 수 = 생성 수가 항상 성립한다.
@@ -460,6 +461,7 @@ export interface SceneCast {
   vibeIds: number[]
 }
 
+/** 씬 (미리 저장한 프롬프트+해상도. 예약 수만큼 생성) */
 export interface Scene {
   id: number
   presetId: number
@@ -717,8 +719,8 @@ export interface IpcInvokeMap {
   /** 앱 화면 배율 (1 = 100%) */
   'window:getZoom': { req: void; res: { factor: number } }
   /** 단축키와 같은 단계로 확대·축소하거나 100%로 되돌린다 */
-  'window:zoom': { req: { command: 'in' | 'out' | 'reset' }; res: { factor: number } }
-  'chars:list': { req: void; res: { folders: CharacterFolder[]; items: CharacterCard[] } }
+  'window:zoom': { req: { command: ZoomCommand }; res: { factor: number } }
+  'chars:list': { req: void; res: { folders: ListFolder[]; items: CharacterCard[] } }
   'chars:create': { req: { name: string; folderId: number | null }; res: { id: number } }
   'chars:update': { req: { id: number; patch: CharacterCardPatch }; res: void }
   'chars:delete': { req: { id: number }; res: void }
@@ -755,7 +757,7 @@ export interface IpcInvokeMap {
   'frags:folderDelete': { req: { id: number }; res: void }
   'tags:search': {
     req: { query: string; limit?: number }
-    res: { items: { tag: string; count: number; type: string; rank: number }[] }
+    res: { items: TagEntry[] }
   }
   /** 모델별 토큰 카운트 (V5=Qwen 3.5, 이전 모델=T5) */
   'tokens:count': { req: { texts: string[]; model: string }; res: { counts: number[] } }
@@ -936,7 +938,6 @@ export interface IpcInvokeMap {
     /** unrecognized = 알 수 없는 JSON 형식, canceled = 파일을 고르지 않음 */
     res: { count: number; unrecognized?: boolean; canceled?: boolean }
   }
-  /** 즐겨찾기 이미지 또는 각 씬 최상단 이미지를 ZIP으로 (파일 다이얼로그) */
   /** 활성 프리셋 ZIP 내보내기 (NAIS2 방식 — 씬별 즐겨찾기 전부, 없으면 최상단 1장) */
   'scenes:exportZip': { req: { presetId: number }; res: { count: number } }
   'vibes:list': { req: void; res: { folders: ListFolder[]; items: VibeItem[] } }

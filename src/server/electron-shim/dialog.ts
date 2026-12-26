@@ -55,10 +55,6 @@ export function runInDialogScope<T>(scope: DialogScope, fn: () => T): T {
   return storage.run(scope, fn)
 }
 
-export function currentDialogScope(): DialogScope | undefined {
-  return storage.getStore()
-}
-
 interface FileFilter {
   name?: string
   extensions?: string[]

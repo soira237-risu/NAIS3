@@ -18,6 +18,31 @@ export interface FragmentSource {
   getLines: (path: string) => string[] | null
 }
 
+/** content → 치환용 줄 목록. #로 시작하는 줄만 주석(NAIS2·프롬프트와 동일 규칙), 빈 줄 제외 */
+function contentToLines(content: string): string[] {
+  return content
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith('#'))
+}
+
+/** 조각 목록 → 치환기 조회 소스. "이름"과 폴더 안의 조각은 "폴더/이름"으로도 찾는다 */
+export function fragmentSourceFrom(
+  folders: readonly { id: number; name: string }[],
+  fragments: readonly { name: string; content: string; folderId: number | null }[]
+): FragmentSource {
+  const folderName = new Map(folders.map((f) => [f.id, f.name]))
+  const byPath = new Map<string, string[]>()
+  for (const f of fragments) {
+    const lines = contentToLines(f.content)
+    // 참조 측(normalizePath)과 동일하게 trim — 이름/폴더에 공백이 섞여도 <이름>과 매칭되게
+    byPath.set(normalizeFragmentPath(f.name), lines)
+    const folder = f.folderId != null ? folderName.get(f.folderId) : null
+    if (folder) byPath.set(normalizeFragmentPath(`${folder}/${f.name}`), lines)
+  }
+  return { getLines: (path) => byPath.get(path) ?? null }
+}
+
 const MAX_DEPTH = 10
 const sequentialCounters = new Map<string, number>()
 
@@ -40,10 +65,7 @@ function processFileWildcards(
 
     // 인라인 와일드카드: <a|b|c>
     if (trimmed.includes('|')) {
-      const options = trimmed
-        .split('|')
-        .map((o) => o.trim())
-        .filter((o) => o.length > 0)
+      const options = splitOptions(trimmed, '|')
       if (options.length === 0) return match
       return options[Math.floor(rng() * options.length)]
     }
@@ -71,14 +93,19 @@ function processFileWildcards(
   })
 }
 
+/** 와일드카드 옵션 — 구분자로 나눠 trim, 빈 항목은 버린다 */
+function splitOptions(text: string, separator: string): string[] {
+  return text
+    .split(separator)
+    .map((o) => o.trim())
+    .filter((o) => o.length > 0)
+}
+
 /** (a, b/c, d) — 괄호 안에 슬래시가 있으면 옵션 세트 중 하나 선택 */
 function processParenthesisWildcards(prompt: string, rng: () => number): string {
   const parenPattern = /\(([^()]+\/[^()]+)\)/g
   return prompt.replace(parenPattern, (_match, content: string) => {
-    const options = content
-      .split('/')
-      .map((o) => o.trim())
-      .filter((o) => o.length > 0)
+    const options = splitOptions(content, '/')
     if (options.length <= 1) return content
     return options[Math.floor(rng() * options.length)]
   })
@@ -101,10 +128,7 @@ function processSimpleWildcards(prompt: string, rng: () => number): string {
             !trimmed.includes('://') &&
             !trimmed.includes(' ')
           ) {
-            const options = trimmed
-              .split('/')
-              .map((o) => o.trim())
-              .filter((o) => o.length > 0)
+            const options = splitOptions(trimmed, '/')
             if (options.length > 1) return options[Math.floor(rng() * options.length)]
           }
           return trimmed

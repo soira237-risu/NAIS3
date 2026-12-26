@@ -30,7 +30,7 @@ import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Slider } from './ui/slider'
 import { Switch } from './ui/switch'
 import { useImageViewport } from '../lib/image-viewport'
-import { hasOpenModal } from '../lib/modal-guard'
+import { hasOpenModal, isEditableTarget } from '../lib/modal-guard'
 import { ZoomControls } from './image-viewport'
 
 type MaskTool = 'brush' | 'erase' | 'rectangle'
@@ -306,15 +306,9 @@ export function MaskWorkspace({
       // 대화상자 밖(디렉터 화면 안)에 놓인 작업대는 앱 모달이 위에 떠 있으면 단축키를 넘긴다.
       // 대화상자 안의 작업대(escapeHandlerRef를 받은 쪽)는 자기 대화상자가 곧 모달이라 검사하지 않는다
       if (!escapeHandlerRef && hasOpenModal()) return
-      const target = event.target as HTMLElement | null
-      if (
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLSelectElement ||
-        target?.isContentEditable
-      )
-        return
+      if (isEditableTarget(event.target, { select: true })) return
       const hasMod = event.metaKey || event.ctrlKey
+      const brushStep = brushSize >= 64 ? 8 : brushSize >= 24 ? 4 : 2 // [ ] 키 한 번의 크기 변화
       if (hasMod && event.code === 'KeyZ') {
         event.preventDefault()
         if (event.shiftKey) redo()
@@ -326,11 +320,9 @@ export function MaskWorkspace({
       else if (!hasMod && !event.altKey && event.code === 'KeyE') setTool('erase')
       else if (!hasMod && !event.altKey && event.code === 'KeyR') setTool('rectangle')
       else if (!hasMod && !event.altKey && event.key === '[') {
-        const step = brushSize >= 64 ? 8 : brushSize >= 24 ? 4 : 2
-        setAndPersistBrush(Math.max(2, brushSize - step))
+        setAndPersistBrush(Math.max(2, brushSize - brushStep))
       } else if (!hasMod && !event.altKey && event.key === ']') {
-        const step = brushSize >= 64 ? 8 : brushSize >= 24 ? 4 : 2
-        setAndPersistBrush(Math.min(maxBrush, brushSize + step))
+        setAndPersistBrush(Math.min(maxBrush, brushSize + brushStep))
       } else if (event.key === 'Escape') {
         event.preventDefault()
         handleEscape()
@@ -359,10 +351,14 @@ export function MaskWorkspace({
     setBrushSize(value)
     persist('inpaint_brush', value)
   }
-  function pushAction(action: MaskAction): void {
+  // 되돌린 뒤의 기록을 버리고 동작을 쌓는다 (그리기는 부르는 쪽 몫)
+  function recordAction(action: MaskAction): void {
     actions.current = actions.current.slice(0, historyIndex.current)
     actions.current.push(action)
     historyIndex.current = actions.current.length
+  }
+  function pushAction(action: MaskAction): void {
+    recordAction(action)
     // 획 도중이면 그 획이 기록상 이 동작 뒤에 오므로 순서대로 다시 그린다
     if (activeStroke.current) {
       replayHistory()
@@ -506,9 +502,7 @@ export function MaskWorkspace({
     } else if (activeStroke.current) {
       const action = activeStroke.current
       activeStroke.current = null
-      actions.current = actions.current.slice(0, historyIndex.current)
-      actions.current.push(action)
-      historyIndex.current = actions.current.length
+      recordAction(action)
       setHistoryVersion((version) => version + 1)
     }
   }
@@ -532,8 +526,8 @@ export function MaskWorkspace({
     return output.toDataURL('image/png').split(',')[1]
   }
 
-  const canUndo = historyVersion >= 0 && historyIndex.current > 0
-  const canRedo = historyVersion >= 0 && historyIndex.current < actions.current.length
+  const canUndo = historyIndex.current > 0
+  const canRedo = historyIndex.current < actions.current.length
   return (
     <div className={cn('relative min-h-0 overflow-hidden bg-paper', className)}>
       <div

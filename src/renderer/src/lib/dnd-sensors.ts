@@ -9,21 +9,22 @@ import {
   type SensorDescriptor,
   type SensorOptions
 } from '@dnd-kit/core'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { useSortable } from '@dnd-kit/sortable'
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 
 /** 터치로 끌려면 이만큼 누르고 있어야 한다 — 그 전에 손가락이 움직이면 스크롤로 본다 */
 export const TOUCH_DRAG_DELAY_MS = 250
 /** 누르고 있는 동안 이 정도 흔들림은 봐준다 */
-export const TOUCH_DRAG_TOLERANCE_PX = 5
+const TOUCH_DRAG_TOLERANCE_PX = 5
 /** 손잡이는 touch-action: none이라 스크롤과 다투지 않으므로 기다리지 않고 이만큼 밀면 끌린다 */
-export const TOUCH_HANDLE_DRAG_DISTANCE_PX = 3
+const TOUCH_HANDLE_DRAG_DISTANCE_PX = 3
 
 /**
  * 손가락 끌기를 어떻게 시작하는가.
  * - longPress: 요소를 길게 눌러야 시작 (편집 모드처럼 일부러 켠 상태에서만 리스너를 붙인다)
  * - handle: 손잡이에서만 시작, 누르자마자 밀면 끌린다
  */
-export type TouchDragStart = 'longPress' | 'handle'
+type TouchDragStart = 'longPress' | 'handle'
 
 /** 원래 PointerSensor 활성 조건(주 포인터의 왼쪽 버튼)에 '터치가 아님'을 더한다 */
 export function startsMouseDrag(
@@ -36,7 +37,7 @@ export function startsMouseDrag(
  * 마우스·펜은 원래처럼 PointerSensor(조금 움직이면 시작), 터치는 TouchSensor가 맡는다.
  * PointerSensor가 터치까지 받으면 목록을 스크롤하려고 미는 손가락이 곧바로 끌기가 된다
  */
-export class MouseOrPenSensor extends PointerSensor {
+class MouseOrPenSensor extends PointerSensor {
   static activators = [
     {
       eventName: 'onPointerDown' as const,
@@ -101,4 +102,20 @@ export function touchDragListeners(
 export function signalTouchDragStart(event: Pick<DragStartEvent, 'activatorEvent'>): void {
   if (typeof TouchEvent === 'undefined' || !(event.activatorEvent instanceof TouchEvent)) return
   if (typeof navigator.vibrate === 'function') navigator.vibrate(10)
+}
+
+/**
+ * 정렬 카드의 이동 스타일. draggingOpacity는 끌리는 원본의 불투명도 — 라이브러리는 0.35로 자리만
+ * 남기고(커서는 DragOverlay 클론이 따라감), 씬 모드는 0으로 숨긴다(이동은 클론 담당, 프레임 저하 방지)
+ */
+export function sortableStyle(
+  sortable: ReturnType<typeof useSortable>,
+  draggingOpacity: number
+): CSSProperties {
+  const t = sortable.transform
+  return {
+    transform: t ? `translate3d(${Math.round(t.x)}px, ${Math.round(t.y)}px, 0)` : undefined,
+    transition: sortable.transition,
+    opacity: sortable.isDragging ? draggingOpacity : undefined
+  }
 }

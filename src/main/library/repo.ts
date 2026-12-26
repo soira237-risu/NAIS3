@@ -1,14 +1,16 @@
 import type Database from 'better-sqlite3'
 import { randomUUID } from 'crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { basename, extname, join } from 'path'
-import { BrowserWindow } from 'electron'
-import { showOpenDialog } from '../dialogs'
+import { focusedOrFirstWindow, showOpenDialog } from '../dialogs'
 import sharp from '../sharp'
 import { compileSearchFilter } from '../../shared/search-query'
+import { stripDataUrl } from '../../shared/data-url'
 import type { ImageSearchFilter, LibraryImage, LibraryStack } from '../../shared/types'
 import { getDb } from '../db'
+import { placeholders } from '../db/sql'
 import { t } from '../i18n'
+import { sanitizeFileName, unlinkQuietly } from '../fs-utils'
 import { libraryRoot, storedThumbnailUrl } from '../images/storage'
 import { indexLibraryImage, isSearchAvailable } from '../search/indexer'
 import { buildSearchWhere, LIBRARY_SCOPE } from '../search/query'
@@ -173,7 +175,7 @@ async function insertImage(
 export function reorderImages(ids: number[]): void {
   if (ids.length < 2) return
   const db = getDb()
-  const q = ids.map(() => '?').join(',')
+  const q = placeholders(ids.length)
   const rows = db
     .prepare(`SELECT sort_order FROM library_images WHERE id IN (${q})`)
     .all(...ids) as { sort_order: number }[]
@@ -186,8 +188,7 @@ export function reorderImages(ids: number[]): void {
 
 /** 파일 다이얼로그(다중 선택)로 가져오기 */
 export async function importViaDialog(stackId: number | null): Promise<number> {
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const result = await showOpenDialog(win, {
+  const result = await showOpenDialog(focusedOrFirstWindow(), {
     title: t('ui.addImagesToLibrary'),
     properties: ['openFile', 'multiSelections'],
     filters: [{ name: t('ui.image'), extensions: ['png', 'jpg', 'jpeg', 'webp'] }]
@@ -213,7 +214,7 @@ export async function importBase64(
   stackId: number | null
 ): Promise<number> {
   for (const img of images) {
-    const buf = Buffer.from(img.base64.replace(/^data:[^,]+,/, ''), 'base64')
+    const buf = Buffer.from(stripDataUrl(img.base64), 'base64')
     const ext = extname(img.name)
     await insertImage(buf, basename(img.name, ext), ext, stackId)
   }
@@ -224,16 +225,13 @@ export async function importBase64(
 export function deleteImages(ids: number[]): void {
   if (ids.length === 0) return
   const db = getDb()
-  const q = ids.map(() => '?').join(',')
+  const q = placeholders(ids.length)
   const rows = db
     .prepare(`SELECT file_path FROM library_images WHERE id IN (${q})`)
     .all(...ids) as { file_path: string }[]
   for (const r of rows) {
-    try {
-      if (existsSync(r.file_path)) unlinkSync(r.file_path)
-    } catch {
-      // 파일 삭제 실패해도 행은 지운다 (다음 스캔에서 고아 파일로 남을 뿐)
-    }
+    // 파일 삭제 실패해도 행은 지운다 (다음 스캔에서 고아 파일로 남을 뿐)
+    unlinkQuietly(r.file_path)
   }
   db.prepare(`DELETE FROM library_images WHERE id IN (${q})`).run(...ids)
 }
@@ -264,22 +262,22 @@ export function deleteStack(id: number): void {
  */
 export async function exportImages(ids: number[], prefix?: string): Promise<number> {
   if (ids.length === 0) return 0
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const result = await showOpenDialog(win, {
+  const result = await showOpenDialog(focusedOrFirstWindow(), {
     title: t('ui.chooseExportFolder'),
     properties: ['openDirectory', 'createDirectory']
   })
   if (result.canceled || !result.filePaths[0]) return 0
   const dir = result.filePaths[0]
 
-  const q = ids.map(() => '?').join(',')
+  const q = placeholders(ids.length)
   const rows = getDb()
     .prepare(
       `SELECT file_path FROM library_images WHERE id IN (${q}) ORDER BY sort_order DESC, id DESC`
     )
     .all(...ids) as { file_path: string }[]
 
-  const head = safeFileName(prefix)
+  // 파일명으로 못 쓰는 문자 제거 — 비면 접두어 없이 내보낸다
+  const head = sanitizeFileName(prefix ?? '').trim()
   const pad = Math.max(3, String(rows.length).length)
   let count = 0
   for (const r of rows) {
@@ -309,14 +307,9 @@ export async function exportStack(stackId: number): Promise<number> {
   return exportImages(ids, stack.name)
 }
 
-/** 파일명으로 못 쓰는 문자 제거 — 비면 접두어 없이 내보낸다 */
-function safeFileName(s: string | undefined): string {
-  return (s ?? '').replace(/[/\\:*?"<>|]/g, '_').trim()
-}
-
 export function setStack(imageIds: number[], stackId: number | null): void {
   if (imageIds.length === 0) return
-  const q = imageIds.map(() => '?').join(',')
+  const q = placeholders(imageIds.length)
   getDb()
     .prepare(`UPDATE library_images SET stack_id = ? WHERE id IN (${q})`)
     .run(stackId, ...imageIds)

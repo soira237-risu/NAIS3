@@ -2,7 +2,7 @@ import { Globe, Image, LayoutGrid, Library, Wand2, type LucideIcon } from 'lucid
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MessageId } from '@shared/i18n'
 import { cn } from '../lib/utils'
-import { hasDesktopShell } from '../lib/compact'
+import { isWebRuntime } from '../lib/compact'
 import { useT } from '../lib/i18n'
 import { useLayoutStore, type CenterMode } from '../stores/layout-store'
 
@@ -63,8 +63,7 @@ export const PageNav = memo(function PageNav(): React.JSX.Element {
   // 웹 탭(<webview>)은 Electron 창에서만 열 수 있다
   const visible = PAGES.filter(
     (p) =>
-      p.id === 'main' ||
-      (!hiddenPages.includes(p.id) && (p.id !== 'websearch' || hasDesktopShell()))
+      p.id === 'main' || (!hiddenPages.includes(p.id) && (p.id !== 'websearch' || !isWebRuntime()))
   )
 
   // 클릭 직후 ~ 실제 전환 전까지 pill이 먼저 가 있을 탭. 스토어가 바뀌면(우리 전환이든 단축키든) 버린다

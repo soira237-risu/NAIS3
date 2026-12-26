@@ -13,10 +13,7 @@ import {
   MoreVertical,
   Pencil,
   Plus,
-  RectangleHorizontal,
-  RectangleVertical,
   SlidersHorizontal,
-  Square,
   Trash2,
   UserRound,
   UsersRound
@@ -30,24 +27,30 @@ import {
 } from '@dnd-kit/core'
 import { arrayMove, rectSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sortable'
 import { AnimatePresence, motion } from 'motion/react'
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Scene, SceneCast } from '@shared/types'
-import { RESOLUTIONS, imageUrl, thumbnailFallback } from '../lib/constants'
-import { hasDesktopShell } from '../lib/compact'
+import { CARD_ASPECT, RESOLUTIONS, imageUrl, thumbnailFallback } from '../lib/constants'
+import { isWebRuntime, useCompactLayout } from '../lib/compact'
 import { useT } from '../lib/i18n'
+import { sceneInGeneration } from '../lib/queue-view'
 import { useGenerationStore } from '../stores/generation-store'
 import { loadCasts, useScenesStore } from '../stores/scenes-store'
 import { useResolutionsStore } from '../stores/resolutions-store'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
-import { useCompactLayout } from '../lib/compact'
-import { mouseDragListeners, signalTouchDragStart, useDragSensors } from '../lib/dnd-sensors'
+import {
+  mouseDragListeners,
+  signalTouchDragStart,
+  sortableStyle,
+  useDragSensors
+} from '../lib/dnd-sensors'
 import { LazyRow, LazyRows } from './lazy-row'
 import { ReserveCount } from './reserve-count'
 import { SceneCastDialog } from './scene-cast-dialog'
 import { SceneDetail } from './scene-detail'
 import { SortableList, SortableRow } from './sortable-list'
+import { CardOrientationButton, ColumnCountGroup, IconBtn } from './card-grid-controls'
 import { Button } from './ui/button'
 import {
   ContextMenu,
@@ -58,7 +61,6 @@ import {
 } from './ui/context-menu'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
-import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 
 export function SceneMode(): React.JSX.Element {
   const scenes = useScenesStore((s) => s.scenes)
@@ -96,91 +98,84 @@ function PresetDropdown(): React.JSX.Element {
   }
 
   return (
-    <>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button className="flex h-8 min-w-52 items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-[13px] font-medium hover:bg-surface-2 max-md:h-10 max-md:min-w-0 max-md:flex-1 max-md:basis-1/2">
-            <span className="min-w-0 flex-1 truncate text-left">
-              {active?.name ?? t('ui.preset')}
-            </span>
-            <ChevronDown size={14} className="shrink-0 text-muted" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-1">
-          <div className="max-h-64 overflow-y-auto overflow-x-hidden no-scrollbar">
-            {/* 드래그로 순서 변경 */}
-            <SortableList
-              ids={presets.map((p) => p.id)}
-              onReorder={(ids) => void reorderPresets(ids)}
-            >
-              {presets.map((p) => (
-                <SortableRow
-                  key={p.id}
-                  id={p.id}
-                  className="group gap-1"
-                  onTap={() => choose(p.id)}
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button className="flex h-8 min-w-52 items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-[13px] font-medium hover:bg-surface-2 max-md:h-10 max-md:min-w-0 max-md:flex-1 max-md:basis-1/2">
+          <span className="min-w-0 flex-1 truncate text-left">
+            {active?.name ?? t('ui.preset')}
+          </span>
+          <ChevronDown size={14} className="shrink-0 text-muted" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-1">
+        <div className="max-h-64 overflow-y-auto overflow-x-hidden no-scrollbar">
+          {/* 드래그로 순서 변경 */}
+          <SortableList
+            ids={presets.map((p) => p.id)}
+            onReorder={(ids) => void reorderPresets(ids)}
+          >
+            {presets.map((p) => (
+              <SortableRow key={p.id} id={p.id} className="group gap-1" onTap={() => choose(p.id)}>
+                <div
+                  className={cn(
+                    'flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px]',
+                    p.id === activePresetId && 'font-semibold text-accent-ink'
+                  )}
                 >
-                  <div
-                    className={cn(
-                      'flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px]',
-                      p.id === activePresetId && 'font-semibold text-accent-ink'
-                    )}
-                  >
-                    <span className="truncate">{p.name}</span>
-                  </div>
+                  <span className="truncate">{p.name}</span>
+                </div>
+                <button
+                  type="button"
+                  className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 max-md:p-1.5 max-md:opacity-100"
+                  onClick={async () => {
+                    setOpen(false)
+                    const name = await askText(t('ui.presetName'), p.name)
+                    if (name) void renamePreset(p.id, name)
+                  }}
+                  title={t('ui.rename')}
+                  aria-label={t('ui.rename')}
+                >
+                  <Pencil size={12} />
+                </button>
+                {presets.length > 1 && (
                   <button
                     type="button"
-                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 max-md:p-1.5 max-md:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 max-md:p-1.5 max-md:opacity-100"
                     onClick={async () => {
                       setOpen(false)
-                      const name = await askText(t('ui.presetName'), p.name)
-                      if (name) void renamePreset(p.id, name)
+                      if (
+                        await askConfirm(t('ui.deletePreset'), {
+                          message: t('ui.deletesTheValuePresetAndAllScenesInIt', p.name),
+                          confirmLabel: t('ui.delete'),
+                          danger: true
+                        })
+                      )
+                        void deletePreset(p.id)
                     }}
-                    title={t('ui.rename')}
-                    aria-label={t('ui.rename')}
+                    title={t('ui.delete')}
+                    aria-label={t('ui.delete')}
                   >
-                    <Pencil size={12} />
+                    <Trash2 size={12} />
                   </button>
-                  {presets.length > 1 && (
-                    <button
-                      type="button"
-                      className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 max-md:p-1.5 max-md:opacity-100"
-                      onClick={async () => {
-                        setOpen(false)
-                        if (
-                          await askConfirm(t('ui.deletePreset'), {
-                            message: t('ui.deletesTheValuePresetAndAllScenesInIt', p.name),
-                            confirmLabel: t('ui.delete'),
-                            danger: true
-                          })
-                        )
-                          void deletePreset(p.id)
-                      }}
-                      title={t('ui.delete')}
-                      aria-label={t('ui.delete')}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  )}
-                </SortableRow>
-              ))}
-            </SortableList>
-          </div>
-          <div className="my-1 h-px bg-line" />
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-accent-ink hover:bg-surface-2"
-            onClick={async () => {
-              setOpen(false)
-              const name = await askText(t('ui.newPresetName'), t('ui.newPreset'))
-              if (name) void createPreset(name)
-            }}
-          >
-            <Plus size={14} /> {t('ui.newPreset')}
-          </button>
-        </PopoverContent>
-      </Popover>
-    </>
+                )}
+              </SortableRow>
+            ))}
+          </SortableList>
+        </div>
+        <div className="my-1 h-px bg-line" />
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-accent-ink hover:bg-surface-2"
+          onClick={async () => {
+            setOpen(false)
+            const name = await askText(t('ui.newPresetName'), t('ui.newPreset'))
+            if (name) void createPreset(name)
+          }}
+        >
+          <Plus size={14} /> {t('ui.newPreset')}
+        </button>
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -317,36 +312,6 @@ function CastSelector(): React.JSX.Element {
 }
 
 /** 아이콘 버튼 + 툴팁 */
-function IconBtn({
-  icon,
-  tip,
-  active,
-  onClick
-}: {
-  icon: React.ReactNode
-  tip: string
-  active?: boolean
-  onClick: () => void
-}): React.JSX.Element {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          onClick={onClick}
-          aria-label={tip}
-          aria-pressed={active === undefined ? undefined : active}
-          className={cn(
-            'grid size-8 place-items-center rounded-md transition-colors max-md:size-10',
-            active ? 'bg-accent text-on-accent' : 'text-muted hover:bg-surface-2 hover:text-ink'
-          )}
-        >
-          {icon}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent>{tip}</TooltipContent>
-    </Tooltip>
-  )
-}
 
 // 씬 그리드 스크롤 위치 — 다른 페이지/씬 상세를 다녀와도 위치 복원 (언마운트돼도 유지)
 let savedGridScroll = 0
@@ -399,9 +364,7 @@ function SceneGrid(): React.JSX.Element {
 
   // Streaming: only the scene being generated. The card subscribes to the preview frame itself,
   // so per-step frames re-render that one card instead of the whole sortable grid
-  const generatingSceneId = useGenerationStore(
-    (s) => s.queue?.items.find((i) => i.state === 'generating')?.request.sceneId ?? null
-  )
+  const generatingSceneId = useGenerationStore((s) => sceneInGeneration(s.queue))
 
   const [exporting, setExporting] = useState(false)
   async function exportJson(): Promise<void> {
@@ -492,54 +455,9 @@ function SceneGrid(): React.JSX.Element {
         />
         <div className="mx-1 h-5 w-px bg-line max-md:hidden" />
         {/* 카드 비율: 세로/가로/정사각 (해상도와 무관하게 고정) */}
-        <IconBtn
-          icon={
-            cardOrientation === 'portrait' ? (
-              <RectangleVertical size={16} />
-            ) : cardOrientation === 'landscape' ? (
-              <RectangleHorizontal size={16} />
-            ) : (
-              <Square size={16} />
-            )
-          }
-          tip={
-            cardOrientation === 'portrait'
-              ? t('ui.portraitCardsClickLandscape')
-              : cardOrientation === 'landscape'
-                ? t('ui.landscapeCardsClickSquare')
-                : t('ui.squareCardsClickPortrait')
-          }
-          onClick={() =>
-            setCardOrientation(
-              cardOrientation === 'portrait'
-                ? 'landscape'
-                : cardOrientation === 'landscape'
-                  ? 'square'
-                  : 'portrait'
-            )
-          }
-        />
+        <CardOrientationButton orientation={cardOrientation} onChange={setCardOrientation} />
         {/* 열 수 (2~5) */}
-        <div
-          role="group"
-          aria-label={t('ui.cardColumns')}
-          className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5 max-md:hidden"
-        >
-          {[2, 3, 4, 5].map((n) => (
-            <button
-              key={n}
-              onClick={() => setColumns(n)}
-              aria-label={t('ui.columnCount', n)}
-              aria-pressed={columns === n}
-              className={cn(
-                'grid h-6 w-6 place-items-center rounded text-[12px] font-medium transition-colors',
-                columns === n ? 'bg-paper text-ink shadow-sm' : 'text-muted hover:text-ink'
-              )}
-            >
-              {n}
-            </button>
-          ))}
-        </div>
+        <ColumnCountGroup columns={columns} onChange={setColumns} tone="scene" />
       </div>
 
       <AnimatePresence initial={false}>
@@ -557,7 +475,7 @@ function SceneGrid(): React.JSX.Element {
         )}
       </AnimatePresence>
 
-      {/* 카드 그리드 (열 수만큼 폭에 꽉 차게). scrollbar-gutter로 스크롤바 등장 시 밀림 방지 */}
+      {/* 카드 그리드 (열 수만큼 폭에 꽉 차게) */}
       <div
         ref={scrollRef}
         onScroll={(e) => {
@@ -609,7 +527,7 @@ function SceneGrid(): React.JSX.Element {
               >
                 {dragScene.thumbnailUrl || dragScene.thumbnailPath ? (
                   <img
-                    src={dragScene.thumbnailUrl || imageUrl(dragScene.thumbnailPath!)}
+                    src={dragScene.thumbnailUrl || imageUrl(dragScene.thumbnailPath)}
                     className="h-full w-full object-cover"
                     draggable={false}
                     alt=""
@@ -825,23 +743,6 @@ function BulkBar(): React.JSX.Element {
   )
 }
 
-// 카드 비율은 해상도와 무관하게 고정 (혼합 해상도에서도 레이아웃 균일)
-const CARD_ASPECT = { portrait: '832 / 1216', landscape: '1216 / 832', square: '1 / 1' } as const
-
-function dndStyle(sortable: ReturnType<typeof useSortable>): CSSProperties {
-  const t = sortable.transform
-  return {
-    // 드래그되는 원본은 숨긴다 — 실제 이동은 DragOverlay 클론이 담당 (프레임 저하 방지)
-    transform: t ? `translate3d(${Math.round(t.x)}px, ${Math.round(t.y)}px, 0)` : undefined,
-    transition: sortable.transition,
-    opacity: sortable.isDragging ? 0 : undefined
-  }
-}
-
-/**
- * 예약 배지 목록 — 사이드바('') 예약은 빨강(color: null → bg-danger), 출연 예약은 출연 고유색.
- * 삭제된 출연의 잔여 예약은 회색으로 표시해 정리할 수 있게 한다.
- */
 function reserveBadgeLabel(
   b: { key: string; name: string; deleted?: boolean },
   t: ReturnType<typeof useT>
@@ -851,17 +752,15 @@ function reserveBadgeLabel(
   return b.name || t('ui.unnamed')
 }
 
+/**
+ * 예약 배지 목록 — 사이드바('') 예약은 빨강(color: null → bg-danger), 출연 예약은 출연 고유색.
+ * 삭제된 출연의 잔여 예약은 회색으로 표시해 정리할 수 있게 한다.
+ */
 function reserveBadges(
   scene: Scene,
   casts: SceneCast[]
 ): { key: string; name: string; count: number; color: string | null; deleted?: boolean }[] {
-  const out: {
-    key: string
-    name: string
-    count: number
-    color: string | null
-    deleted?: boolean
-  }[] = []
+  const out: ReturnType<typeof reserveBadges> = []
   const sidebar = scene.reserves[''] ?? 0
   if (sidebar > 0) out.push({ key: '', name: '', count: sidebar, color: null })
   for (const c of casts) {
@@ -944,7 +843,7 @@ const SceneCard = memo(function SceneCard({
             editMode && checked ? 'border-accent ring-2 ring-accent/40' : 'border-line',
             sortable.isDragging && 'shadow-xl'
           )}
-          style={{ aspectRatio: CARD_ASPECT[cardOrientation], ...dndStyle(sortable) }}
+          style={{ aspectRatio: CARD_ASPECT[cardOrientation], ...sortableStyle(sortable, 0) }}
           onClick={(e) =>
             editMode
               ? e.shiftKey
@@ -1055,7 +954,7 @@ const SceneCard = memo(function SceneCard({
                     void duplicate(scene.id)
                   }}
                 />
-                {hasDesktopShell() && (
+                {!isWebRuntime() && (
                   <MenuItem
                     icon={<FolderOpen size={13} />}
                     label={t('ui.openFolder')}
@@ -1147,7 +1046,7 @@ const SceneCard = memo(function SceneCard({
           <Copy size={13} /> {t('ui.duplicate')}
         </ContextMenuItem>
         {/* 폴더 열기는 Electron 창에서만 된다 */}
-        {hasDesktopShell() && (
+        {!isWebRuntime() && (
           <ContextMenuItem onSelect={() => void openFolder()}>
             <FolderOpen size={13} className="text-hue-amber" /> {t('ui.openFolder')}
           </ContextMenuItem>

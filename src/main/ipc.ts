@@ -9,7 +9,7 @@ import {
   shell
 } from 'electron'
 import type { IpcMainInvokeEvent, NativeImage } from 'electron'
-import { showOpenDialog, showSaveDialog } from './dialogs'
+import { focusedOrFirstWindow, showOpenDialog, showSaveDialog } from './dialogs'
 import { applyZoom } from './zoom'
 import type {
   IpcEventMap,
@@ -43,6 +43,7 @@ import {
 import { metadataFromPng } from './images/metadata'
 import { metadataFromPayloadJson } from '../shared/image-metadata'
 import { withPayloadVibes } from '../shared/metadata-vibes'
+import { stripDataUrl } from '../shared/data-url'
 import {
   createFragment,
   createFragmentFolder,
@@ -81,6 +82,7 @@ import {
 } from './db/settings'
 import { anlasUsage, logBalance } from './nai/anlas-log'
 import { anlasGuardBlockForDirect, anlasGuardBlockForQueue } from './nai/anlas-guard'
+import type { NaiAccountBalance } from './nai/account-router'
 import { directorCharge, UPSCALE_CHARGE } from '../shared/anlas-guard'
 import {
   augmentImage,
@@ -225,6 +227,18 @@ export function broadcast<C extends keyof IpcEventMap>(channel: C, payload: IpcE
   }
 }
 
+/** Logs a balance that was looked up and sends it to every window. A failed lookup is dropped */
+export function publishBalance({ anlas, tier, usage }: NaiAccountBalance, accountId: string): void {
+  if (anlas === null) return
+  logBalance(anlas, accountId)
+  broadcast('anlas:balance', { anlas, tier, ...(usage ? { usage } : {}) })
+}
+
+/** Looks the balance up again after a paid request, in the background — a failure changes nothing */
+export function refreshBalance(token: string, accountId: string): void {
+  void fetchAnlasBalance(token).then((balance) => publishBalance(balance, accountId))
+}
+
 async function naiAccountInfos(): Promise<{
   accounts: NaiAccountInfo[]
   activeId: string | null
@@ -277,9 +291,9 @@ async function metadataSourceThumbnail(source: {
 }): Promise<Buffer | null> {
   try {
     let buf: Buffer | null = null
-    if (source?.base64) {
-      buf = Buffer.from(source.base64.replace(/^data:[^,]+,/, ''), 'base64')
-    } else if (source?.filePath) {
+    if (source.base64) {
+      buf = Buffer.from(stripDataUrl(source.base64), 'base64')
+    } else if (source.filePath) {
       if (isMemoryPath(source.filePath)) buf = getMemoryImage(source.filePath)
       else if (isUnderImagesRoot(source.filePath)) buf = readFileSync(source.filePath)
     }
@@ -341,14 +355,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     const balance = await fetchAnlasBalance(token)
     const account = getNaiAccounts().find((item) => item.id === id)
     broadcast('nai:accountChanged', { accountId: id, reason: 'selected', label: account?.label })
-    if (balance.anlas !== null) {
-      logBalance(balance.anlas, id)
-      broadcast('anlas:balance', {
-        anlas: balance.anlas,
-        tier: balance.tier,
-        ...(balance.usage ? { usage: balance.usage } : {})
-      })
-    }
+    publishBalance(balance, id)
     return { active: true, ...balance }
   })
   handle('nai:revealAccountToken', ({ id }) => ({ token: getNaiAccountToken(id) }))
@@ -459,9 +466,8 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('backup:export', async () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
     const stamp = localDateStamp()
-    const result = await showSaveDialog(win, {
+    const result = await showSaveDialog(focusedOrFirstWindow(), {
       title: t('ui.exportData'),
       defaultPath: `NAIS3-backup-${stamp}.nais`,
       filters: [{ name: t('ui.naisBackup'), extensions: ['nais'] }]
@@ -476,8 +482,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('backup:exportLegacy', async () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const result = await showSaveDialog(win, {
+    const result = await showSaveDialog(focusedOrFirstWindow(), {
       title: t('ui.exportLegacyJson'),
       defaultPath: `NAIS3-backup-${localDateStamp()}.json`,
       filters: [{ name: 'JSON', extensions: ['json'] }]
@@ -492,8 +497,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('backup:import', async () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const result = await showOpenDialog(win, {
+    const result = await showOpenDialog(focusedOrFirstWindow(), {
       title: t('ui.importArchiveOrLegacyBackup'),
       filters: [{ name: t('ui.naisBackup'), extensions: ['nais', 'json'] }],
       properties: ['openFile']
@@ -769,8 +773,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     if (!memory && !isUnderImagesRoot(filePath)) return { saved: false }
     const memBuf = memory ? getMemoryImage(filePath) : null
     if (memory && !memBuf) return { saved: false } // 원본 만료 (자동저장 꺼짐 생성분)
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const result = await showSaveDialog(win, {
+    const result = await showSaveDialog(focusedOrFirstWindow(), {
       title: t('ui.saveAs'),
       defaultPath: memory ? `NAIS3_${Date.now()}.png` : basename(filePath),
       filters: [{ name: 'PNG', extensions: ['png'] }]
@@ -782,14 +785,13 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('images:saveBase64As', async ({ base64, defaultName }) => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const result = await showSaveDialog(win, {
+    const result = await showSaveDialog(focusedOrFirstWindow(), {
       title: t('ui.saveImage'),
       defaultPath: defaultName ?? `NAIS3_${Date.now()}.png`,
       filters: [{ name: 'PNG', extensions: ['png'] }]
     })
     if (result.canceled || !result.filePath) return { saved: false }
-    writeFileSync(result.filePath, Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64'))
+    writeFileSync(result.filePath, Buffer.from(stripDataUrl(base64), 'base64'))
     return { saved: true }
   })
 
@@ -824,8 +826,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     }
   })
   handle('settings:pickSaveDir', async (req) => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-    const result = await showOpenDialog(win, {
+    const result = await showOpenDialog(focusedOrFirstWindow(), {
       title: req?.target === 'scene' ? t('ui.chooseSceneSaveFolder') : t('ui.chooseSaveFolder'),
       properties: ['openDirectory', 'createDirectory']
     })
@@ -869,7 +870,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   handle('images:readMetadata', async ({ filePath, base64 }) => {
     try {
       if (base64) {
-        const buf = Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64')
+        const buf = Buffer.from(stripDataUrl(base64), 'base64')
         const meta = await metadataFromPng(buf)
         return meta ? { meta } : { error: t('ui.noNaiMetadataFoundInThisImage') }
       }
@@ -924,7 +925,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     try {
       let buf: Buffer | null = null
       if (base64) {
-        buf = Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64')
+        buf = Buffer.from(stripDataUrl(base64), 'base64')
       } else if (filePath) {
         if (!isMemoryPath(filePath) && !isUnderImagesRoot(filePath))
           return { error: t('ui.pathNotAllowed') }
@@ -943,7 +944,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   // 무료 배경 제거 — HF Space 호출과 결과 내려받기는 메인에서. Anlas·토큰 불필요
   handle('images:removeBackgroundFree', async ({ imageBase64 }, event) => {
     try {
-      const input = Buffer.from(imageBase64.replace(/^data:[^,]+,/, ''), 'base64')
+      const input = Buffer.from(stripDataUrl(imageBase64), 'base64')
       if (input.length === 0) return { error: t('ui.noInputProvided') }
       // 업로드 전 메타데이터 제거·결과 PNG 변환은 개발 게이트웨이와 같은 코덱으로
       const { image: png, spaceId } = await removeBackgroundFree(input, {
@@ -970,29 +971,20 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
 
   handle('images:upscale', async ({ imageBase64 }) => {
     const account = getActiveNaiAccount()
-    const token = getNaiToken()
-    if (!account || !token) return { error: t('ui.naiTokenIsNotConfigured') }
+    if (!account?.token) return { error: t('ui.naiTokenIsNotConfigured') }
     try {
       // 업스케일은 항상 1 Anlas — 무료 범위 지킴이가 켜져 있으면 보내기 전에 확인
-      const blocked = await anlasGuardBlockForDirect(
-        { id: account.id, token },
-        () => UPSCALE_CHARGE
-      )
+      const blocked = await anlasGuardBlockForDirect(account, () => UPSCALE_CHARGE)
       if (blocked) return { error: blocked }
-      const input = Buffer.from(imageBase64.replace(/^data:[^,]+,/, ''), 'base64')
-      const png = await upscaleImage(token, input.toString('base64'))
+      const input = Buffer.from(stripDataUrl(imageBase64), 'base64')
+      const png = await upscaleImage(account.token, input.toString('base64'))
       const saved = await saveGeneratedImage({
         png,
         sentPayload: JSON.stringify({ upscale: UPSCALE_SCALE, model: UPSCALE_MODEL }),
         seed: 0,
         kind: 'upscale'
       })
-      void fetchAnlasBalance(token).then(({ anlas, tier, usage }) => {
-        if (anlas !== null) {
-          logBalance(anlas, account.id)
-          broadcast('anlas:balance', { anlas, tier, ...(usage ? { usage } : {}) })
-        }
-      })
+      refreshBalance(account.token, account.id)
       return { filePath: saved.filePath, base64: png.toString('base64') }
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) }
@@ -1001,7 +993,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
 
   handle('images:saveLocal', async ({ base64, kind }) => {
     try {
-      const png = Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64')
+      const png = Buffer.from(stripDataUrl(base64), 'base64')
       const saved = await saveGeneratedImage({
         png,
         sentPayload: JSON.stringify({ local: kind }),
@@ -1016,12 +1008,11 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
 
   handle('director:run', async ({ method, imageBase64, prompt, defry }) => {
     const account = getActiveNaiAccount()
-    const token = getNaiToken()
-    if (!account || !token) return { error: t('ui.naiTokenIsNotConfigured') }
+    if (!account?.token) return { error: t('ui.naiTokenIsNotConfigured') }
     try {
-      const input = Buffer.from(imageBase64.replace(/^data:[^,]+,/, ''), 'base64')
+      const input = Buffer.from(stripDataUrl(imageBase64), 'base64')
       const meta = await sharp(input).metadata()
-      const blocked = await anlasGuardBlockForDirect({ id: account.id, token }, (balance) =>
+      const blocked = await anlasGuardBlockForDirect(account, (balance) =>
         directorCharge(
           method,
           meta.width ?? 0,
@@ -1031,7 +1022,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
         )
       )
       if (blocked) return { error: blocked }
-      const png = await augmentImage(token, {
+      const png = await augmentImage(account.token, {
         method,
         imageBase64: input.toString('base64'),
         width: meta.width ?? 0,
@@ -1046,12 +1037,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
         kind: method // 툴별 kind (bg-removal 등) → 히스토리 뱃지 구분
       })
       // 잔액 갱신 (디렉터 툴도 Anlas 소모, Opus는 소형 무료)
-      void fetchAnlasBalance(token).then(({ anlas, tier, usage }) => {
-        if (anlas !== null) {
-          logBalance(anlas, account.id)
-          broadcast('anlas:balance', { anlas, tier, ...(usage ? { usage } : {}) })
-        }
-      })
+      refreshBalance(account.token, account.id)
       return { filePath: saved.filePath, base64: png.toString('base64') }
     } catch (e) {
       return { error: e instanceof Error ? e.message : String(e) }
@@ -1136,7 +1122,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('window:control', ({ action }) => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const win = focusedOrFirstWindow()
     if (!win) return
     if (action === 'minimize') win.minimize()
     else if (action === 'maximize') win.isMaximized() ? win.unmaximize() : win.maximize()
@@ -1149,12 +1135,12 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('window:getZoom', () => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const win = focusedOrFirstWindow()
     return { factor: win ? win.webContents.getZoomFactor() : 1 }
   })
 
   handle('window:zoom', ({ command }) => {
-    const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+    const win = focusedOrFirstWindow()
     if (!win || !['in', 'out', 'reset'].includes(command)) return { factor: 1 }
     return { factor: applyZoom(win.webContents, command) }
   })

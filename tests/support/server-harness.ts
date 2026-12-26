@@ -1,8 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { afterAll } from 'vitest'
+import type { GenerationRequest } from '../../src/shared/types'
 
 // Runs the built server bundle (out/server/index.js) as its own process, the way
 // scripts/run-server.mjs does: Electron's Node mode, so it loads the better-sqlite3 binary that
@@ -10,8 +13,10 @@ import { pathToFileURL } from 'node:url'
 // into it, and everything else goes through HTTP only.
 
 const root = resolve(__dirname, '../..')
-export const SERVER_BUNDLE = join(root, 'out', 'server', 'index.js')
+const SERVER_BUNDLE = join(root, 'out', 'server', 'index.js')
 const FAKE_NAI = pathToFileURL(join(root, 'tests', 'support', 'fake-nai.mjs')).href
+/** The Electron binary; with ELECTRON_RUN_AS_NODE=1 it runs as Node with the app's native modules. */
+export const ELECTRON = createRequire(join(root, 'package.json'))('electron') as unknown as string
 
 export interface RunningServer {
   base: string
@@ -40,15 +45,12 @@ export interface StartOptions {
 
 export async function startServer(
   dataDir: string,
-  timeoutOrOptions: number | StartOptions = 30_000
+  options: StartOptions = {}
 ): Promise<RunningServer> {
-  const options =
-    typeof timeoutOrOptions === 'number' ? { timeoutMs: timeoutOrOptions } : timeoutOrOptions
   const timeoutMs = options.timeoutMs ?? 30_000
   if (!existsSync(SERVER_BUNDLE)) {
     throw new Error(`${SERVER_BUNDLE} is missing — run \`pnpm run build:server\` first`)
   }
-  const electron = createRequire(join(root, 'package.json'))('electron') as unknown as string
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ELECTRON_RUN_AS_NODE: '1',
@@ -66,7 +68,7 @@ export async function startServer(
   }
   const preloads = [FAKE_NAI, ...(options.preload ?? []).map((path) => pathToFileURL(path).href)]
   const child: ChildProcess = spawn(
-    electron,
+    ELECTRON,
     [...preloads.flatMap((module) => ['--import', module]), SERVER_BUNDLE],
     {
       cwd: root,
@@ -128,28 +130,59 @@ export async function startServer(
   }
 }
 
-export class InvokeError extends Error {
-  constructor(
-    readonly status: number,
-    message: string
-  ) {
-    super(message)
-  }
-}
-
+/** Calls an IPC channel over HTTP. `onBody` sees every response body, errors included. */
 export async function invoke<T = unknown>(
   base: string,
   channel: string,
-  request?: unknown
+  request?: unknown,
+  onBody?: (text: string) => void
 ): Promise<T> {
   const response = await fetch(`${base}/api/invoke/${encodeURIComponent(channel)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: request === undefined ? '' : JSON.stringify(request)
   })
-  const body = (await response.json()) as { result?: T; error?: string }
-  if (!response.ok) throw new InvokeError(response.status, body.error ?? `HTTP ${response.status}`)
+  const text = await response.text()
+  onBody?.(text)
+  const body = JSON.parse(text) as { result?: T; error?: string }
+  if (!response.ok) throw new Error(body.error ?? `HTTP ${response.status}`)
   return body.result as T
+}
+
+/** Returns a maker of fresh temp data directories, all removed after the file's tests. */
+export function tempDataDirs(prefix: string): () => string {
+  const dirs: string[] = []
+  afterAll(() => {
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+  })
+  return () => {
+    const dir = mkdtempSync(join(tmpdir(), prefix))
+    dirs.push(dir)
+    return dir
+  }
+}
+
+/** A V5 Curated 832×1216 request; tests set the prompt, seed and whatever else they need. */
+export function generationRequest(patch: Partial<GenerationRequest> = {}): GenerationRequest {
+  return {
+    prompt: '',
+    negativePrompt: '',
+    model: 'nai-diffusion-5-curated',
+    width: 832,
+    height: 1216,
+    steps: 23,
+    cfgScale: 7,
+    cfgRescale: 0,
+    sampler: 'k_euler_ancestral',
+    noiseSchedule: 'karras',
+    seed: 0,
+    variety: false,
+    qualityToggle: true,
+    ucPreset: 0,
+    characterPrompts: [],
+    useCoords: false,
+    ...patch
+  }
 }
 
 export interface ServerEvent {
@@ -244,10 +277,8 @@ export interface FakeRequest {
   token: string | null
   accept: string | null
   status?: number
-  injected?: boolean
   aborted?: boolean
   completed?: boolean
-  framesSent?: number
   payload?: {
     action: string
     model: string

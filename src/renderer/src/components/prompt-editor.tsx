@@ -169,7 +169,6 @@ export const PromptEditor = memo(function PromptEditor({
   const tokens = external ? tokensOverride : tokenModel && value.trim() ? ownTokens : null
 
   // 세로 스크롤바가 생기면 textarea 콘텐츠 폭이 줄어 줄바꿈이 달라진다 —
-  // 미러의 오른쪽을 스크롤바 폭만큼 좁혀 두 레이어의 줄바꿈을 항상 일치시킨다
   // 스크롤바 폭 보정은 하지 않는다 — mirror·textarea 둘 다 scrollbar-gutter:stable(TYPO)이라
   // 콘텐츠 폭이 항상 동일. 수동 right 보정을 더하면 이중 인셋으로 줄바꿈이 어긋난다(배경 오정렬).
   const syncScroll = (): void => {
@@ -427,13 +426,16 @@ export const PromptEditor = memo(function PromptEditor({
     })
   }
 
+  /** 범위를 선택하면 닫는다 (남겨 두면 완성이 엉뚱한 자리에 들어간다). 닫았으면 true */
+  function closeOnRangeSelection(ta: HTMLTextAreaElement): boolean {
+    if (ta.selectionStart === ta.selectionEnd) return false
+    handledCaretRef.current = -1
+    if (suggestions.length > 0) closeSuggestions()
+    return true
+  }
+
   function handleCaretMove(ta: HTMLTextAreaElement): void {
-    // 범위를 선택하면 닫는다 (남겨 두면 완성이 엉뚱한 자리에 들어간다)
-    if (ta.selectionStart !== ta.selectionEnd) {
-      handledCaretRef.current = -1
-      if (suggestions.length > 0) closeSuggestions()
-      return
-    }
+    if (closeOnRangeSelection(ta)) return
     if (findOpen || completingRef.current) return
     if (ta.selectionStart === handledCaretRef.current) return
     // 클릭·방향키로 커서를 옮기면 그 자리 태그로 다시 추천한다 (passive)
@@ -517,11 +519,8 @@ export const PromptEditor = memo(function PromptEditor({
         }}
         onSelect={(e) => {
           const ta = e.currentTarget
-          // 범위를 선택하면 닫는다 (남겨 두면 완성이 엉뚱한 자리에 들어간다)
-          if (ta.selectionStart !== ta.selectionEnd) {
-            handledCaretRef.current = -1
+          if (closeOnRangeSelection(ta)) {
             caretMovePendingRef.current = false
-            if (suggestions.length > 0) closeSuggestions()
             return
           }
           if (suggestions.length > 0 && !suggestionsAtCaret(ta)) {

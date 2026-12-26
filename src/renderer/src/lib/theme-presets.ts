@@ -65,15 +65,13 @@ export interface Palette {
   warning: string
   error: string
   info: string
-  syntaxKeyword: string
-  syntaxComment: string
 }
 
-export interface ThemePreset {
+interface ThemePreset {
   id: string
   name: string
-  dark?: Palette
-  light?: Palette
+  dark: Palette
+  light: Palette
 }
 
 export function buildWhimsTokens(palette: Palette, mode: ThemeMode): Record<string, string> {
@@ -182,11 +180,6 @@ export function buildWhimsTokens(palette: Palette, mode: ThemeMode): Record<stri
     '--warning-ink': readable(palette.warning),
     '--info': palette.info,
     '--info-ink': readable(palette.info),
-    '--dialogue': palette.primary,
-    '--dialogue-bg': `color-mix(in srgb, ${palette.primary} 16%, transparent)`,
-    '--quote': palette.warning,
-    '--quote-bg': `color-mix(in srgb, ${palette.warning} 16%, transparent)`,
-    '--onomatopoeia': palette.accent,
     '--weight-up': mark(MARK_BASE.weightUp, MARK_ALPHA.weight),
     '--weight-down': mark(
       MARK_BASE.weightDown,
@@ -213,9 +206,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#84ac8e',
       warning: '#c4b184',
       error: '#c47a72',
-      info: '#8fa4b5',
-      syntaxKeyword: '#a6a8b2',
-      syntaxComment: '#606066'
+      info: '#8fa4b5'
     },
     light: {
       neutral: '#fafafa',
@@ -225,9 +216,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#4c7f5c',
       warning: '#8f7638',
       error: '#a85a52',
-      info: '#4f7189',
-      syntaxKeyword: '#5b5d68',
-      syntaxComment: '#8f8f95'
+      info: '#4f7189'
     }
   },
   {
@@ -241,9 +230,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#9ece6a',
       warning: '#e0af68',
       error: '#f7768e',
-      info: '#7dcfff',
-      syntaxKeyword: '#bb9af7',
-      syntaxComment: '#565f89'
+      info: '#7dcfff'
     },
     light: {
       neutral: '#e1e2e7',
@@ -253,9 +240,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#587539',
       warning: '#8c6c3e',
       error: '#c94060',
-      info: '#007197',
-      syntaxKeyword: '#9854f1',
-      syntaxComment: '#6b6f7a'
+      info: '#007197'
     }
   },
   {
@@ -269,9 +254,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#a6d189',
       warning: '#f4b8e4',
       error: '#f38ba8',
-      info: '#89dceb',
-      syntaxKeyword: '#cba6f7',
-      syntaxComment: '#6c7086'
+      info: '#89dceb'
     },
     light: {
       neutral: '#f5e0dc',
@@ -281,9 +264,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#40a02b',
       warning: '#df8e1d',
       error: '#d20f39',
-      info: '#04a5e5',
-      syntaxKeyword: '#8839ef',
-      syntaxComment: '#6c7086'
+      info: '#04a5e5'
     }
   },
   {
@@ -297,9 +278,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#50fa7b',
       warning: '#ffb86c',
       error: '#ff5555',
-      info: '#8be9fd',
-      syntaxKeyword: '#ff79c6',
-      syntaxComment: '#6272a4'
+      info: '#8be9fd'
     },
     light: {
       neutral: '#f8f8f2',
@@ -309,9 +288,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#2fbf71',
       warning: '#f7a14d',
       error: '#d9536f',
-      info: '#1d7fc5',
-      syntaxKeyword: '#d16090',
-      syntaxComment: '#7d7f97'
+      info: '#1d7fc5'
     }
   },
   {
@@ -325,9 +302,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#98c379',
       warning: '#e5c07b',
       error: '#e06c75',
-      info: '#d19a66',
-      syntaxKeyword: '#c678dd',
-      syntaxComment: '#5c6370'
+      info: '#d19a66'
     },
     light: {
       neutral: '#fafafa',
@@ -337,9 +312,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#50a14f',
       warning: '#c18401',
       error: '#e45649',
-      info: '#986801',
-      syntaxKeyword: '#a626a4',
-      syntaxComment: '#a0a1a7'
+      info: '#986801'
     }
   },
   {
@@ -353,9 +326,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#a3be8c',
       warning: '#d08770',
       error: '#bf616a',
-      info: '#81a1c1',
-      syntaxKeyword: '#81a1c1',
-      syntaxComment: '#616e88'
+      info: '#81a1c1'
     },
     light: {
       neutral: '#eceff4',
@@ -365,9 +336,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#8fbcbb',
       warning: '#d08770',
       error: '#bf616a',
-      info: '#81a1c1',
-      syntaxKeyword: '#5e81ac',
-      syntaxComment: '#6b7282'
+      info: '#81a1c1'
     }
   },
   {
@@ -381,9 +350,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#b8bb26',
       warning: '#fabd2f',
       error: '#fb4934',
-      info: '#d3869b',
-      syntaxKeyword: '#fb4934',
-      syntaxComment: '#928374'
+      info: '#d3869b'
     },
     light: {
       neutral: '#fbf1c7',
@@ -393,9 +360,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#79740e',
       warning: '#b57614',
       error: '#9d0006',
-      info: '#8f3f71',
-      syntaxKeyword: '#9d0006',
-      syntaxComment: '#928374'
+      info: '#8f3f71'
     }
   },
   {
@@ -409,9 +374,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#3fb950',
       warning: '#e3b341',
       error: '#f85149',
-      info: '#d29922',
-      syntaxKeyword: '#ff7b72',
-      syntaxComment: '#8b949e'
+      info: '#d29922'
     },
     light: {
       neutral: '#ffffff',
@@ -421,9 +384,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#1a7f37',
       warning: '#9a6700',
       error: '#cf222e',
-      info: '#bc4c00',
-      syntaxKeyword: '#cf222e',
-      syntaxComment: '#57606a'
+      info: '#bc4c00'
     }
   },
   {
@@ -437,9 +398,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#31748f',
       warning: '#f6c177',
       error: '#eb6f92',
-      info: '#9ccfd8',
-      syntaxKeyword: '#31748f',
-      syntaxComment: '#6e6a86'
+      info: '#9ccfd8'
     },
     light: {
       neutral: '#faf4ed',
@@ -449,9 +408,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#286983',
       warning: '#ea9d34',
       error: '#b4637a',
-      info: '#56949f',
-      syntaxKeyword: '#286983',
-      syntaxComment: '#9893a5'
+      info: '#56949f'
     }
   },
   {
@@ -465,9 +422,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#859900',
       warning: '#b58900',
       error: '#dc322f',
-      info: '#2aa198',
-      syntaxKeyword: '#859900',
-      syntaxComment: '#586e75'
+      info: '#2aa198'
     },
     light: {
       neutral: '#fdf6e3',
@@ -477,9 +432,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#859900',
       warning: '#b58900',
       error: '#dc322f',
-      info: '#2aa198',
-      syntaxKeyword: '#728600',
-      syntaxComment: '#657b83'
+      info: '#2aa198'
     }
   },
   {
@@ -493,9 +446,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#98bb6c',
       warning: '#d7a657',
       error: '#e82424',
-      info: '#76946a',
-      syntaxKeyword: '#957fb8',
-      syntaxComment: '#727169'
+      info: '#76946a'
     },
     light: {
       neutral: '#f2e9de',
@@ -505,9 +456,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#98bb6c',
       warning: '#d7a657',
       error: '#e82424',
-      info: '#76946a',
-      syntaxKeyword: '#957fb8',
-      syntaxComment: '#9e9389'
+      info: '#76946a'
     }
   },
   {
@@ -521,9 +470,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#46a758',
       warning: '#ffb224',
       error: '#e5484d',
-      info: '#52a8ff',
-      syntaxKeyword: '#f75590',
-      syntaxComment: '#878787'
+      info: '#52a8ff'
     },
     light: {
       neutral: '#ffffff',
@@ -533,9 +480,7 @@ export const THEME_PRESETS: ThemePreset[] = [
       success: '#388e3c',
       warning: '#ff9500',
       error: '#dc3545',
-      info: '#0070f3',
-      syntaxKeyword: '#e93d82',
-      syntaxComment: '#888888'
+      info: '#0070f3'
     }
   }
 ]

@@ -22,7 +22,6 @@ export async function readImageStream(
   const reader = body.getReader()
   let buffer = new Uint8Array(0)
   let finalImage: Buffer | null = null
-  let apiError: string | null = null
 
   try {
     while (true) {
@@ -52,7 +51,7 @@ export async function readImageStream(
           const eventType = decoded.event_type ?? decoded.event
 
           if (decoded.error || decoded.message) {
-            apiError = String(decoded.error ?? decoded.message)
+            const apiError = String(decoded.error ?? decoded.message)
             await reader.cancel()
             throw new NaiDeliveryError(t('ui.naiStreamErrorValue', apiError), 'unknown')
           }
@@ -79,7 +78,7 @@ export async function readImageStream(
   }
 
   if (!finalImage) {
-    throw new NaiDeliveryError(apiError ?? t('ui.noFinalImageReceivedFromStream'), 'unknown')
+    throw new NaiDeliveryError(t('ui.noFinalImageReceivedFromStream'), 'unknown')
   }
   return finalImage
 }

@@ -13,7 +13,10 @@ import type {
 } from '../../shared/types'
 import { getDb } from '../db'
 import { getSetting } from '../db/settings'
+import { sanitizeFileName } from '../fs-utils'
+import { placeholders } from '../db/sql'
 import { indexImage, isSearchAvailable } from '../search/indexer'
+import { PNG_SIG } from './metadata'
 import { buildSearchWhere, HISTORY_SCOPE } from '../search/query'
 import { compileSearchFilter } from '../../shared/search-query'
 
@@ -31,7 +34,7 @@ export interface SavedImage {
 }
 
 /** 기본 저장 폴더 (설정 미지정 시) */
-export function defaultImagesRoot(): string {
+function defaultImagesRoot(): string {
   return join(app.getPath('pictures'), 'NAIS3')
 }
 
@@ -66,22 +69,27 @@ export function isRescuedImage(filePath: string): boolean {
   return isInside(rescueRoot(), filePath)
 }
 
+/** 히스토리 썸네일: 카드가 커질 수 있어 640px로 (화질 열화 방지). webp q90 */
+function historyThumbnail(png: Buffer): Promise<Buffer> {
+  return sharp(png).resize(640, 640, { fit: 'inside' }).webp({ quality: 90 }).toBuffer()
+}
+
 /** 씬 이미지 폴더 경로 — 씬루트/<프리셋>/<씬 이름>/ (저장·폴더 열기 공용) */
 export function sceneDir(presetName: string | null, sceneName: string, sceneId?: number): string {
-  const safe = (s: string): string => s.replace(/[/\\:*?"<>|]/g, '_').trim()
+  const safe = (s: string): string => sanitizeFileName(s).trim()
   return join(scenesRoot(), safe(presetName ?? '') || '기본', safe(sceneName) || `씬-${sceneId}`)
 }
 
-/**
- * 프로토콜/파일 접근 허용 판정. 저장 폴더를 바꿔도 예전 이미지가 계속 보이도록
- * 현재/기본 저장 폴더와 내부 라이브러리 폴더를 모두 허용한다.
- */
 /** parent 디렉터리 안의 경로인지 — path.relative 기반 (Windows 대소문자·구분자·접두 충돌 안전) */
 function isInside(parent: string, child: string): boolean {
   const rel = relative(parent, child)
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
+/**
+ * 프로토콜/파일 접근 허용 판정. 저장 폴더를 바꿔도 예전 이미지가 계속 보이도록
+ * 현재/기본 저장 폴더와 내부 라이브러리 폴더를 모두 허용한다.
+ */
 export function isUnderImagesRoot(filePath: string): boolean {
   return (
     isInside(imagesRoot(), filePath) ||
@@ -95,7 +103,7 @@ export function isUnderImagesRoot(filePath: string): boolean {
 // 원본은 디스크에 안 쓰고 메모리 링버퍼(최근 N장)에만 보관. DB에는 썸네일 행만 남아
 // 히스토리에 보이고, 경로는 memory:// 마커. 재시작하면 원본은 사라지고 썸네일로 폴백.
 
-export const MEMORY_PREFIX = 'memory://'
+const MEMORY_PREFIX = 'memory://'
 const EPHEMERAL_KEEP = 20
 const memoryImages = new Map<string, Buffer>()
 
@@ -164,10 +172,7 @@ export async function saveEphemeralImage(input: {
       : input.png
   memoryImages.set(filePath, buffer)
 
-  const thumbnail = await sharp(input.png)
-    .resize(640, 640, { fit: 'inside' })
-    .webp({ quality: 90 })
-    .toBuffer()
+  const thumbnail = await historyThumbnail(input.png)
   const db = getDb()
   const result = db
     .prepare(
@@ -191,7 +196,7 @@ export async function saveEphemeralImage(input: {
     .all(EPHEMERAL_KEEP) as { id: number; file_path: string }[]
   if (stale.length > 0) {
     for (const s of stale) memoryImages.delete(s.file_path)
-    db.prepare(`DELETE FROM images WHERE id IN (${stale.map(() => '?').join(',')})`).run(
+    db.prepare(`DELETE FROM images WHERE id IN (${placeholders(stale.length)})`).run(
       ...stale.map((s) => s.id)
     )
   }
@@ -251,7 +256,7 @@ export async function saveGeneratedImage(input: {
   let filePath: string
   if (input.sceneName) {
     // 씬 이미지는 첫 장은 씬 이름 그대로, 중복부터 씬 이름_2, _3 ...
-    const safeName = input.sceneName.replace(/[/\\:*?"<>|]/g, '_').trim() || `씬-${input.sceneId}`
+    const safeName = sanitizeFileName(input.sceneName).trim() || `씬-${input.sceneId}`
     let max = 0
     const escaped = safeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const firstRe = new RegExp(`^${escaped}\\.`)
@@ -269,11 +274,7 @@ export async function saveGeneratedImage(input: {
   }
 
   try {
-    // 썸네일: 카드가 커질 수 있어 640px로 (화질 열화 방지). webp q90
-    const thumbnail = await sharp(input.png)
-      .resize(640, 640, { fit: 'inside' })
-      .webp({ quality: 90 })
-      .toBuffer()
+    const thumbnail = await historyThumbnail(input.png)
 
     // The scene can be deleted while the thumbnail is made. Linking only a scene that still
     // exists keeps the INSERT from failing on images.scene_id's foreign key.
@@ -330,14 +331,9 @@ function payloadWithLocalMetadata(
   const names = (characterNames ?? []).map((n) => n.trim()).filter(Boolean)
   if (!localMetadata && names.length === 0) return sentPayload
   const nais3 = { ...localMetadata, ...(names.length > 0 ? { characterNames: names } : {}) }
-  try {
-    return JSON.stringify({ ...JSON.parse(sentPayload), nais3 })
-  } catch {
-    return sentPayload
-  }
+  return JSON.stringify({ ...JSON.parse(sentPayload), nais3 })
 }
 
-const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const NAIS3_KEYWORD = 'nais3-params'
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256)

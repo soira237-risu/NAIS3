@@ -5,13 +5,15 @@ import type { GenerationRequest, UcPresetIndex } from '../src/shared/types'
 import {
   buildGenerateImagePayload,
   localPromptMetadata,
-  mergeUcPreset,
-  removeComments,
   varietySigma,
-  UC_PRESETS_V45_FULL,
-  QUALITY_TAGS_SUFFIX,
   type NaiImagePayload
 } from '../src/main/nai/payload'
+import {
+  mergeUcPreset,
+  removeComments,
+  UC_PRESETS_V45_FULL,
+  QUALITY_TAGS_SUFFIX
+} from '../src/shared/nai-presets'
 
 const baseRequest: GenerationRequest = {
   prompt: '1girl, silver hair',
@@ -101,10 +103,12 @@ describe('payload builder', () => {
   })
 
   it('V5 투명 배경은 태그·straight alpha·서버 힌트를 함께 보낸다', () => {
-    const p = buildGenerateImagePayload(
-      { ...baseRequest, model: 'nai-diffusion-5-curated', qualityToggle: true },
-      { transparentBackground: true }
-    )
+    const p = buildGenerateImagePayload({
+      ...baseRequest,
+      model: 'nai-diffusion-5-curated',
+      qualityToggle: true,
+      transparentBackground: true
+    })
     expect(p.input).toContain('transparent background')
     expect(p.parameters.straight_alpha).toBe(true)
     expect(p.parameters.tag_hint_transparent_background).toBe(true)

@@ -1,6 +1,5 @@
-import { dialog } from 'electron'
+import { BrowserWindow, dialog } from 'electron'
 import type {
-  BrowserWindow,
   OpenDialogOptions,
   OpenDialogReturnValue,
   SaveDialogOptions,
@@ -12,13 +11,18 @@ import { dirname, isAbsolute, join } from 'node:path'
 // longer restores the last folder between dialogs. Remember it for the session instead.
 let lastDirectory: string | undefined
 
+/** The window a dialog or window command belongs to: the focused one, else the first */
+export function focusedOrFirstWindow(): BrowserWindow {
+  return BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+}
+
 export function dialogDefaultPath(defaultPath?: string): string | undefined {
   if (!lastDirectory) return defaultPath
   if (!defaultPath) return lastDirectory
   return isAbsolute(defaultPath) ? defaultPath : join(lastDirectory, defaultPath)
 }
 
-export function rememberDialogPath(path: string, isDirectory: boolean): void {
+function rememberDialogPath(path: string, isDirectory: boolean): void {
   lastDirectory = isDirectory ? path : dirname(path)
 }
 

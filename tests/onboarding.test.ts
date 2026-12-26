@@ -89,6 +89,14 @@ async function choose(label: string): Promise<void> {
   await act(async () => radio.click())
 }
 
+/** Types into a React-controlled input the way a keyboard does. */
+async function typeInto(input: HTMLInputElement, value: string): Promise<void> {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }))
+  })
+}
+
 async function next(times: number): Promise<void> {
   for (let i = 0; i < times; i++) {
     // 계정 단계처럼 '다음'이 잠긴 단계는 '건너뛰기'로 넘긴다
@@ -189,14 +197,7 @@ describe('onboarding flow', () => {
     await act(async () => root.render(h(Onboarding)))
     await next(5)
     const input = container.querySelector<HTMLInputElement>('input[aria-label="NovelAI API 토큰"]')!
-    const type = async (value: string): Promise<void> =>
-      act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
-          input,
-          value
-        )
-        input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }))
-      })
+    const type = (value: string): Promise<void> => typeInto(input, value)
 
     await type('pst-wrong')
     await click('연결')
@@ -237,13 +238,7 @@ describe('onboarding flow', () => {
       return base(channel, request)
     })
     const input = container.querySelector<HTMLInputElement>('input[aria-label="NovelAI API 토큰"]')!
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(
-        input,
-        'pst-valid'
-      )
-      input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }))
-    })
+    await typeInto(input, 'pst-valid')
     await click('연결')
 
     expect(invoke.mock.calls.filter(([channel]) => channel === 'nai:listAccounts')).toHaveLength(1)

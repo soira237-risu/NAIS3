@@ -103,7 +103,8 @@ function strings(values: unknown[]): string[] {
   return values.filter((value): value is string => typeof value === 'string' && value.trim() !== '')
 }
 
-function list(value: unknown): unknown[] {
+/** The value itself if it is an array (from parsed JSON), else [] */
+export function list(value: unknown): unknown[] {
   return Array.isArray(value) ? value : []
 }
 

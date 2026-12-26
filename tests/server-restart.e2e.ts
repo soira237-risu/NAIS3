@@ -1,11 +1,16 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { CharacterCard, RecoverableBackup, WorkspaceCounts } from '../src/shared/types'
-import { EventLog, invoke, startServer, type RunningServer } from './support/server-harness'
+import {
+  ELECTRON,
+  EventLog,
+  invoke,
+  startServer,
+  tempDataDirs,
+  type RunningServer
+} from './support/server-harness'
 
 // Restarting the server process the way the desktop app relaunches itself, against the built
 // server bundle (`pnpm run test:server`):
@@ -18,24 +23,13 @@ import { EventLog, invoke, startServer, type RunningServer } from './support/ser
 // (backups/auto-*.db) while the server is stopped, as the app's periodic snapshot would be.
 
 const root = resolve(__dirname, '..')
-const electron = createRequire(join(root, 'package.json'))('electron') as unknown as string
 const SIGNAL_ON_STDIN = join(root, 'tests', 'support', 'signal-on-stdin.mjs')
-const dirs: string[] = []
-
-function newDataDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nais3-server-restart-'))
-  dirs.push(dir)
-  return dir
-}
-
-afterAll(() => {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
-})
+const newDataDir = tempDataDirs('nais3-server-restart-')
 
 /** VACUUM INTO, run in Electron's Node mode (its better-sqlite3 build). */
 function snapshot(database: string, copy: string): void {
   const result = spawnSync(
-    electron,
+    ELECTRON,
     [join(root, 'tests', 'support', 'sqlite-snapshot.mjs'), database, copy],
     {
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
@@ -104,8 +98,6 @@ describe('server restart after backup:restore', () => {
       const code = await server.waitForExit()
       expect(code).toBe(0)
       expect(server.output()).toContain('restart requested')
-      // The stream was ended by the server, not cut by the test
-      await events.close()
     } finally {
       await events?.close()
       await server.stop()

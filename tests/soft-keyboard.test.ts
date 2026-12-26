@@ -10,16 +10,12 @@ import {
   useSoftKeyboard,
   watchSoftKeyboard
 } from '../src/renderer/src/lib/soft-keyboard'
+import { stubMediaQuery } from './support/media-query'
 
 const frame = (): Promise<void> => new Promise((r) => requestAnimationFrame(() => r()))
 
 function stubPointer(coarse: boolean): void {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query === '(pointer: coarse)' ? coarse : false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  }))
+  stubMediaQuery('(pointer: coarse)', coarse)
 }
 
 function stubVisualViewport(height: number): EventTarget & { height: number; scale: number } {

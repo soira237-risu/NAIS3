@@ -1,12 +1,7 @@
 import Database from 'better-sqlite3'
 import { describe, expect, it } from 'vitest'
 import { migrations } from '../src/main/db/migrations'
-
-function plan(db: Database.Database, sql: string, ...params: unknown[]): string {
-  return (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[])
-    .map((row) => row.detail)
-    .join('\n')
-}
+import { plan } from './support/db-fixtures'
 
 describe('images file_path index', () => {
   it('serves path lookups and the ephemeral sweep from the index', () => {

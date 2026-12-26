@@ -7,6 +7,8 @@
  * 4) 원본 크기 유지면 최근접 확대로 다시 키운다
  * 캔버스 API에 의존하지 않아 테스트에서 그대로 검증할 수 있다.
  */
+import { mixHex } from './color'
+
 export interface PixelBuffer {
   data: Uint8ClampedArray<ArrayBuffer>
   width: number
@@ -20,14 +22,12 @@ export interface PixelateOptions {
   colors: number
   /** 팔레트로 줄일 때 Floyd–Steinberg 디더링 적용 */
   dither: boolean
-  /** true면 원본 해상도로 다시 키우고, false면 도트 1개 = 1픽셀인 작은 이미지 */
-  keepSize: boolean
   /** 색 계통 — 없으면 원본 색 그대로 */
   tone?: PixelateTone | null
 }
 
 /** 밝기 → 색 띠 매핑 (그라데이션 맵). 명암은 그대로 두고 색만 한 계통으로 바꾼다 */
-export interface PixelateTone {
+interface PixelateTone {
   /** 어두운 곳부터 밝은 곳까지의 색 띠 — '#rrggbb' 2개 이상 */
   ramp: readonly string[]
   /** 0~1 — 원본 색과 섞는 비율 (1이면 완전히 띠 색) */
@@ -48,19 +48,12 @@ export type PixelateTonePreset = keyof typeof PIXELATE_TONE_PRESETS
 
 /** 고른 색 하나로 만드는 색 띠 — 거의 검정 → 그 색 → 거의 흰색 */
 export function customToneRamp(hex: string): string[] {
-  const [r, g, b] = parseHex(hex)
-  const mix = (t: number, to: number): string =>
-    toHex([r, g, b].map((c) => c + (to - c) * t) as [number, number, number])
-  return [mix(0.88, 0), hex, mix(0.85, 255)]
+  return [mixHex(hex, '#000000', 0.88), hex, mixHex(hex, '#ffffff', 0.85)]
 }
 
 function parseHex(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1, 7), 16) || 0
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
-}
-
-function toHex(rgb: [number, number, number]): string {
-  return `#${rgb.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`
 }
 
 /** 불투명 픽셀을 밝기에 따라 색 띠로 다시 칠한다 (제자리 수정) */
@@ -148,7 +141,7 @@ function rng(seed: number): () => number {
 }
 
 /** 불투명 픽셀의 색을 k개 팔레트로 줄인다 (제자리 수정). 고유색이 k개 이하면 그대로 둔다 */
-export function quantize(img: PixelBuffer, k: number, dither = false, maxIter = 16): void {
+export function quantize(img: PixelBuffer, k: number, dither = false): void {
   const { data } = img
   // 고유색 + 빈도로 묶어 가중 k-means — 픽셀 수보다 훨씬 적은 점만 돌린다
   const counts = new Map<number, number>()
@@ -246,7 +239,7 @@ export function quantize(img: PixelBuffer, k: number, dither = false, maxIter = 
   }
 
   const assign = new Int32Array(n).fill(-1)
-  const iters = Math.max(2, Math.min(maxIter, Math.floor(KMEANS_BUDGET / (n * k))))
+  const iters = Math.max(2, Math.min(16, Math.floor(KMEANS_BUDGET / (n * k))))
   for (let iter = 0; iter < iters; iter++) {
     let changed = false
     for (let p = 0; p < n; p++) {
@@ -401,17 +394,9 @@ export function upscaleNearest(
 }
 
 /** 축소 + 톤 + 팔레트 축소까지 — 미리보기는 이 결과를 CSS로 키워 보여 준다 */
-export function pixelateSmall(
-  src: PixelBuffer,
-  opts: Pick<PixelateOptions, 'dot' | 'colors' | 'dither' | 'tone'>
-): PixelBuffer {
+export function pixelateSmall(src: PixelBuffer, opts: PixelateOptions): PixelBuffer {
   const small = downsample(src, opts.dot)
   if (opts.tone) applyTone(small, opts.tone)
   if (opts.colors > 0) quantize(small, opts.colors, opts.dither)
   return small
-}
-
-export function pixelate(src: PixelBuffer, opts: PixelateOptions): PixelBuffer {
-  const small = pixelateSmall(src, opts)
-  return opts.keepSize ? upscaleNearest(small, opts.dot, src.width, src.height) : small
 }

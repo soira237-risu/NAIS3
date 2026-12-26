@@ -6,6 +6,7 @@ import {
   type NotificationConstructorLike
 } from '../src/renderer/src/server-client/local-channels'
 import { createServerApi } from '../src/renderer/src/server-client/server-api'
+import { FakeEventSource } from './support/fake-event-source'
 
 // The channels the web client answers in the page (images:copy, notify:done) with fake browser
 // APIs. The browser run (docs tools) checks the same code against real Chrome.
@@ -315,16 +316,6 @@ describe('web client: notification permission is asked when the setting is turne
 })
 
 describe('web client: local channels in window.nais', () => {
-  class Source {
-    readyState = 0
-    addEventListener(): void {
-      // no server events in this test
-    }
-    close(): void {
-      // nothing to close
-    }
-  }
-
   it('answers local channels in the page and runs beforeInvoke right before a server call', async () => {
     const order: string[] = []
     const fetchImpl = vi.fn(async (url: string) => {
@@ -333,7 +324,7 @@ describe('web client: local channels in window.nais', () => {
     })
     const api = createServerApi({
       fetch: fetchImpl as unknown as typeof fetch,
-      createEventSource: () => new Source(),
+      createEventSource: () => new FakeEventSource(),
       clientId: 'c1',
       localChannels: { 'images:copy': async () => ({ copied: true }) },
       beforeInvoke: (channel) => order.push(`before ${channel}`)

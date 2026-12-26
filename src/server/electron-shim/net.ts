@@ -3,13 +3,7 @@ import { stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import {
-  addPrivilegedSchemes,
-  getProtocolHandler,
-  registerProtocolHandler,
-  removeProtocolHandler,
-  type ProtocolHandler
-} from './hub'
+import { addPrivilegedSchemes, registerProtocolHandler, type ProtocolHandler } from './hub'
 
 const MIME_TYPES: Record<string, string> = {
   '.png': 'image/png',
@@ -114,9 +108,6 @@ export const net = {
       return fetchFile(url, merged)
     }
     return fetch(input, init)
-  },
-  isOnline(): boolean {
-    return true
   }
 }
 
@@ -126,11 +117,5 @@ export const protocol = {
   },
   handle(scheme: string, handler: ProtocolHandler): void {
     registerProtocolHandler(scheme, handler)
-  },
-  unhandle(scheme: string): void {
-    removeProtocolHandler(scheme)
-  },
-  isProtocolHandled(scheme: string): boolean {
-    return getProtocolHandler(scheme) !== undefined
   }
 }

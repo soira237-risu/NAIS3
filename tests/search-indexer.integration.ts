@@ -116,10 +116,11 @@ function libraryMeta(
     .get(id) as never
 }
 
-function backfill(): Promise<void> {
+function backfill(onIndexing?: (indexed: number) => void): Promise<void> {
   return new Promise((resolve) => {
     setSearchProgressListener((status) => {
-      if (!status.indexing) resolve()
+      if (status.indexing) onIndexing?.(status.indexed)
+      else resolve()
     })
     startSearchBackfill()
   })
@@ -264,13 +265,7 @@ describe('history backfill', () => {
     insert.run('/out/empty.png', 'upscale', 4002, '', '2026-03-05 12:00:05')
 
     const progressUpdates: number[] = []
-    await new Promise<void>((resolve) => {
-      setSearchProgressListener((status) => {
-        if (status.indexing) progressUpdates.push(status.indexed)
-        else resolve()
-      })
-      startSearchBackfill()
-    })
+    await backfill((indexed) => progressUpdates.push(indexed))
 
     // 바이트 예산 덕분에 5행이 한 청크로 뭉치지 않고 2회 이상 진행 알림을 낸다
     expect(progressUpdates.filter((n) => n > 0).length).toBeGreaterThanOrEqual(2)

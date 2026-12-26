@@ -2,7 +2,7 @@ import { getNaiTokenStoreLock, NaiTokenStoreLockedError } from '../db/settings'
 import { t } from '../i18n'
 import type { NaiTokenStoreLockReason } from '../../shared/types'
 
-export function naiTokenStoreLockMessage(reason: NaiTokenStoreLockReason): string {
+function naiTokenStoreLockMessage(reason: NaiTokenStoreLockReason): string {
   return reason === 'corrupt' ? t('ui.naiTokenStoreCorrupt') : t('ui.naiTokenStoreLocked')
 }
 

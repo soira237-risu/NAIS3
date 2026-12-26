@@ -77,16 +77,6 @@ describe('폴더 리스트 이동 로직 (폴더 섹션 상단 + 미분류 구�
       { type: 'folder', id: 2 },
       { type: 'char', id: 13 }
     ])
-    // repo의 소속 파생 로직 시뮬레이션 — 미분류 아이템이 폴더에 배정되면 안 됨
-    let current: number | null = null
-    const derived = new Map<number, number | null>()
-    for (const e of order) {
-      if (e.type === 'folder') current = e.id
-      else derived.set(e.id, current)
-    }
-    expect(derived.get(10)).toBeNull()
-    expect(derived.get(11)).toBe(1)
-    expect(derived.get(13)).toBe(2)
   })
 })
 

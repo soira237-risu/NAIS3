@@ -10,7 +10,7 @@ import {
   X,
   type LucideIcon
 } from 'lucide-react'
-import type { CharacterCard, CharRefItem, SceneCast, VibeItem } from '@shared/types'
+import type { CharacterCard, SceneCast } from '@shared/types'
 import { cn } from '../lib/utils'
 import { useCharactersStore } from '../stores/characters-store'
 import { askConfirm } from '../stores/dialog-store'
@@ -37,8 +37,8 @@ export function SceneCastDialog({ onClose }: { onClose: () => void }): React.JSX
   const reorderCasts = useScenesStore((s) => s.reorderCasts)
   const characters = useCharactersStore((s) => s.items)
   const charFolders = useCharactersStore((s) => s.folders)
-  const charRefs = useCharRefsStore((s) => s.items) as CharRefItem[]
-  const vibes = useVibesStore((s) => s.items) as VibeItem[]
+  const charRefs = useCharRefsStore((s) => s.items)
+  const vibes = useVibesStore((s) => s.items)
 
   // 빌더 — 선택을 모아뒀다가 "출연 추가"(또는 편집 중이면 "변경 저장")로 확정
   const [editingId, setEditingId] = useState<string | null>(null)

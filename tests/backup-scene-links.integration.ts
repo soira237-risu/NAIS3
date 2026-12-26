@@ -4,13 +4,13 @@ import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDb, getDb, initDb } from '../src/main/db'
 import {
-  captureBackupDatabase,
   exportLegacyJson,
   exportNais,
   importLegacyJson,
   importNais,
   restoreBackupDatabase
 } from '../src/main/backup/repo'
+import { captureBackupDatabase } from './support/backup-capture'
 import { sceneEvents } from '../src/main/scenes/events'
 import { createPreset, createScene, listScenes } from '../src/main/scenes/repo'
 

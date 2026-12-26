@@ -1,36 +1,27 @@
 import JSZip from 'jszip'
-import type { GenerationRequest, OpusUsageStatus, SubscriptionInfo } from '../../shared/types'
+import type { GenerationRequest, SubscriptionInfo } from '../../shared/types'
 import { parseSubscriptionResponse, type NaiSubscriptionResponse } from '../../shared/subscription'
 import { t } from '../i18n'
-import { ENDPOINTS } from './endpoints'
+import type { NaiAccountBalance } from './account-router'
+import { ENDPOINTS, naiHeaders } from './endpoints'
 import { buildGenerateImagePayload, type BuildOptions } from './payload'
 import {
   NAI_TIMEOUT_MS,
   NaiDeliveryError,
   NaiHttpError,
   naiRequest,
-  parseRetryAfterMs
+  parseRetryAfterMs,
+  throwNaiHttpError
 } from './request'
 import { readImageStream } from './stream'
-
-export { NaiHttpError, parseSubscriptionResponse }
 
 /**
  * NAI HTTP 클라이언트. 메인 프로세스 전용 (CORS/CSP 무관).
  * 응답 zip 해제·파일 저장은 큐 쪽 책임 — 여기는 순수 API 호출만.
  */
 
-function headers(token: string): Record<string, string> {
-  return {
-    Authorization: `Bearer ${token.trim()}`,
-    'Content-Type': 'application/json',
-    // 500 에러 리포트용 상관관계 ID (docs/nai-api-2026-07.md)
-    'x-correlation-id': Math.random().toString(36).slice(2, 8)
-  }
-}
-
 /** 토큰 확인을 기다리는 최대 시간 — 온보딩·계정 설정이 확인하는 동안 조작을 막으므로 끝이 있어야 한다 */
-export const VERIFY_TOKEN_TIMEOUT_MS = 15_000
+const VERIFY_TOKEN_TIMEOUT_MS = 15_000
 
 export async function verifyToken(
   token: string,
@@ -39,7 +30,7 @@ export async function verifyToken(
   try {
     // 신호는 본문을 읽는 동안에도 유효해서, 응답이 중간에 멈춰도 시간이 지나면 끝난다
     const res = await fetch(ENDPOINTS.subscription, {
-      headers: headers(token),
+      headers: naiHeaders(token),
       signal: AbortSignal.timeout(timeoutMs)
     })
     if (res.status === 401) return { valid: false, error: t('ui.invalidApiToken') }
@@ -62,18 +53,11 @@ export async function verifyToken(
 export async function fetchAnlasBalance(
   token: string,
   signal?: AbortSignal
-): Promise<{
-  anlas: number | null
-  tier: SubscriptionInfo['tier'] | null
-  usage?: OpusUsageStatus
-  expired?: boolean
-  /** Why the lookup failed. The guard needs it: "not known right now" is not "not subscribed" */
-  failure?: Error
-}> {
+): Promise<NaiAccountBalance> {
   try {
     const data = await naiRequest(
       ENDPOINTS.subscription,
-      { headers: headers(token) },
+      { headers: naiHeaders(token) },
       { timeoutMs: NAI_TIMEOUT_MS.subscription, signal, repeatable: true },
       async (res) => {
         if (!res.ok) {
@@ -119,17 +103,14 @@ export async function generateImageStream(
     ENDPOINTS.generateImageStream,
     {
       method: 'POST',
-      headers: { ...headers(token), Accept: 'application/x-msgpack' },
+      headers: { ...naiHeaders(token), Accept: 'application/x-msgpack' },
       body: sentPayload
     },
     { timeoutMs: NAI_TIMEOUT_MS.streamStart, signal },
     async (res, extend) => {
       if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        throw new NaiHttpError(
-          t('ui.generationFailedValueValue', res.status, text.slice(0, 300)),
-          res.status,
-          parseRetryAfterMs(res)
+        await throwNaiHttpError(res, (status, body) =>
+          t('ui.generationFailedValueValue', status, body)
         )
       }
       if (!res.body) throw new NaiDeliveryError(t('ui.noStreamingResponse'), 'unknown')
@@ -170,15 +151,12 @@ export async function augmentImage(
 
   const zip = await naiRequest(
     ENDPOINTS.augmentImage,
-    { method: 'POST', headers: headers(token), body: JSON.stringify(body) },
+    { method: 'POST', headers: naiHeaders(token), body: JSON.stringify(body) },
     { timeoutMs: NAI_TIMEOUT_MS.image },
     async (res) => {
       if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        throw new NaiHttpError(
-          t('ui.directorToolsFailedValueValue', res.status, text.slice(0, 300)),
-          res.status,
-          parseRetryAfterMs(res)
+        await throwNaiHttpError(res, (status, body) =>
+          t('ui.directorToolsFailedValueValue', status, body)
         )
       }
       return JSZip.loadAsync(await res.arrayBuffer())
@@ -201,11 +179,8 @@ export async function upscaleImage(token: string, imageBase64: string): Promise<
     { timeoutMs: NAI_TIMEOUT_MS.image },
     async (res) => {
       if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        throw new NaiHttpError(
-          t('ui.upscaleFailedValueValue', res.status, text.slice(0, 300)),
-          res.status,
-          parseRetryAfterMs(res)
+        await throwNaiHttpError(res, (status, body) =>
+          t('ui.upscaleFailedValueValue', status, body)
         )
       }
       return JSZip.loadAsync(await res.arrayBuffer())
@@ -231,15 +206,12 @@ export async function generateImageZip(
   const sentPayload = JSON.stringify(payload)
   const zip = await naiRequest(
     ENDPOINTS.generateImage,
-    { method: 'POST', headers: headers(token), body: sentPayload },
+    { method: 'POST', headers: naiHeaders(token), body: sentPayload },
     { timeoutMs: NAI_TIMEOUT_MS.image, signal },
     async (res) => {
       if (!res.ok) {
-        const text = await res.text().catch(() => '')
-        throw new NaiHttpError(
-          t('ui.generationFailedValueValue', res.status, text.slice(0, 300)),
-          res.status,
-          parseRetryAfterMs(res)
+        await throwNaiHttpError(res, (status, body) =>
+          t('ui.generationFailedValueValue', status, body)
         )
       }
       return JSZip.loadAsync(await res.arrayBuffer())

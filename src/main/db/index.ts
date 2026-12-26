@@ -107,11 +107,6 @@ export function migrateInWorker(
   })
 }
 
-/** 주기 백업용: 압축 정리된 스냅샷을 원자적으로 생성 */
-export function backupNow(): string {
-  return writeTimestampedSnapshot(getBackupDir(), 'auto', 10)
-}
-
 /** 가져오기 직전 스냅샷 보관 수 — 가져올 때마다 DB 전체 크기만큼 쌓인다 */
 const IMPORT_SNAPSHOTS_KEPT = 3
 

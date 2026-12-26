@@ -13,27 +13,22 @@ import {
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  effectiveGenerationStrength,
-  estimateAnlas,
-  formatAnlasEstimate,
-  isOpusUsageDepleted,
-  type AnlasEstimateInput
-} from '@shared/anlas'
+import { formatAnlasEstimate } from '@shared/anlas'
 import { formatAnlasPaidReasons, generationCharge } from '@shared/anlas-guard'
 import type { MessageId } from '@shared/i18n'
 import { snapNaiResolution } from '@shared/nai-resolution'
 import {
-  inpaintingModelFor,
   isMediumEffortModel,
   MEDIUM_EFFORT_FIXED,
   modelCapabilities,
   promptTokenLimit
 } from '@shared/nai-models'
-import { sentReferenceCount } from '@shared/precise-reference'
 import { useCompactLayout } from '../lib/compact'
 import { useCompactSheetFocus } from '../lib/compact-sheet'
+import { useGenerationEstimate } from '../lib/generation-estimate'
 import { useT } from '../lib/i18n'
+import { useTokenTotals } from '../lib/token-totals'
+import { activeQueueCount } from '../lib/queue-view'
 import { useCharactersStore } from '../stores/characters-store'
 import { useFragmentsStore } from '../stores/fragments-store'
 import { useGenerationStore } from '../stores/generation-store'
@@ -58,17 +53,10 @@ export function PromptPanel(): React.JSX.Element {
   const prompt = useGenerationStore((s) => s.request.prompt)
   const negativePrompt = useGenerationStore((s) => s.request.negativePrompt)
   const promptParts = useGenerationStore((s) => s.request.promptParts)
-  const width = useGenerationStore((s) => s.request.width)
-  const height = useGenerationStore((s) => s.request.height)
-  const steps = useGenerationStore((s) => s.request.steps)
-  const i2iStrength = useGenerationStore((s) => s.request.i2iStrength)
   const patch = useGenerationStore((s) => s.patchRequest)
   const patchPromptParts = useGenerationStore((s) => s.patchPromptParts)
   const promptSplitEnabled = useGenerationStore((s) => s.promptSplitEnabled)
-  const queueCount = useGenerationStore(
-    (s) =>
-      s.queue?.items.filter((i) => i.state === 'pending' || i.state === 'generating').length ?? 0
-  )
+  const queueCount = useGenerationStore((s) => activeQueueCount(s.queue))
   const batchCount = useGenerationStore((s) => s.batchCount)
   const setBatchCount = useGenerationStore((s) => s.setBatchCount)
   const generate = useGenerationStore((s) => s.generate)
@@ -85,26 +73,11 @@ export function PromptPanel(): React.JSX.Element {
   const setFragOverlayOpen = useFragmentsStore((s) => s.setOverlayOpen)
   const vibeOverlayOpen = useVibesStore((s) => s.overlayOpen)
   const setVibeOverlayOpen = useVibesStore((s) => s.setOverlayOpen)
-  const enabledVibes = useVibesStore((s) => s.items.filter((v) => v.enabled).length)
-  const unencodedVibes = useVibesStore(
-    (s) => s.items.filter((v) => v.enabled && !v.encodedModels?.includes(model)).length
-  )
   const crefOverlayOpen = useCharRefsStore((s) => s.overlayOpen)
   const setCrefOpen = useCharRefsStore((s) => s.setOverlayOpen)
   const source = useGenerationStore((s) => s.source)
-  const opusUsage = useGenerationStore((s) => s.opusUsage)
   const capabilities = modelCapabilities(model)
   const tokenLimit = promptTokenLimit(model)
-  const estimateModel = source?.maskBase64 ? inpaintingModelFor(model) : model
-  // 실제로 보낼 레퍼런스만 (Outfit 미지원 모델의 Outfit, V5 인페인트는 제외 — 각 5 Anlas)
-  const sentCrefs = useCharRefsStore((s) =>
-    sentReferenceCount(
-      s.items.filter((c) => c.enabled).map((c) => c.refType),
-      estimateModel,
-      Boolean(source?.maskBase64)
-    )
-  )
-  const estimateSize = source ? snapNaiResolution(source.width, source.height) : { width, height }
   const paramsOpen = useLayoutStore((s) => s.paramsOpen)
   const setParamsOpen = useLayoutStore((s) => s.setParamsOpen)
   const quickGenerationControlsEnabled = useLayoutStore((s) => s.quickGenerationControlsEnabled)
@@ -140,6 +113,7 @@ export function PromptPanel(): React.JSX.Element {
     const v = Number(localStorage.getItem('prompt_pos_ratio'))
     return v >= 0.15 && v <= 0.85 ? v : 0.62
   })
+  const posRatioRef = useRef(posRatio)
   const bothOpen = !posCollapsed && !negCollapsed
   const resizeCleanupRef = useRef<(() => void) | null>(null)
   useEffect(() => () => resizeCleanupRef.current?.(), [])
@@ -152,6 +126,7 @@ export function PromptPanel(): React.JSX.Element {
       const rect = area.getBoundingClientRect()
       if (rect.height <= 0) return
       const r = Math.min(0.85, Math.max(0.15, (ev.clientY - rect.top) / rect.height))
+      posRatioRef.current = r
       setPosRatio(r)
     }
     const cleanup = (): void => {
@@ -168,10 +143,6 @@ export function PromptPanel(): React.JSX.Element {
     window.addEventListener('mouseup', onUp)
   }
   const [batchDraft, setBatchDraft] = useState<string | null>(null)
-  const posRatioRef = useRef(posRatio)
-  useEffect(() => {
-    posRatioRef.current = posRatio
-  }, [posRatio])
 
   const subscriptionTier = useGenerationStore((s) => s.subscriptionTier)
   const generating = queueCount > 0
@@ -183,77 +154,13 @@ export function PromptPanel(): React.JSX.Element {
 
   // 토큰 표시: 포지티브는 기본+캐릭터 합산(공홈과 동일), 네거티브는 메인 것만 —
   // 공홈이 메인 네거와 캐릭터 네거를 별개로 세므로 합산하지 않는다 (캐릭 네거는 카드에서 자체 표시)
-  const [tokenTotals, setTokenTotals] = useState<{ pos: number | null; neg: number | null }>({
-    pos: null,
-    neg: null
-  })
-  useEffect(() => {
-    const posTexts = [prompt, ...enabledCharPrompts].filter((t) => t.trim())
-    const negTexts = [negativePrompt].filter((t) => t.trim())
-    if (posTexts.length === 0 && negTexts.length === 0) {
-      const timer = setTimeout(() => setTokenTotals({ pos: null, neg: null }))
-      return () => clearTimeout(timer)
-    }
-    let cancelled = false
-    const timer = setTimeout(() => {
-      void window.nais
-        .invoke('tokens:count', { texts: [...posTexts, ...negTexts], model })
-        .then(({ counts }) => {
-          if (cancelled) return
-          // 캡션별로 센 결과를 그대로 합산한다 (T5만 각 캡션에 EOS 포함).
-          const sum = (arr: number[]): number | null =>
-            arr.length === 0 ? null : arr.reduce((a, b) => a + b, 0)
-          setTokenTotals({
-            pos: sum(counts.slice(0, posTexts.length)),
-            neg: sum(counts.slice(posTexts.length))
-          })
-        })
-        .catch(() => {
-          if (!cancelled) setTokenTotals({ pos: null, neg: null })
-        })
-    }, 250)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [model, prompt, negativePrompt, enabledCharPrompts])
+  const tokenPosTexts = useMemo(() => [prompt, ...enabledCharPrompts], [prompt, enabledCharPrompts])
+  const tokenNegTexts = useMemo(() => [negativePrompt], [negativePrompt])
+  const tokenTotals = useTokenTotals(model, tokenPosTexts, tokenNegTexts)
 
-  const estimateInput = useMemo(
-    (): AnlasEstimateInput => ({
-      model: estimateModel,
-      width: estimateSize.width,
-      height: estimateSize.height,
-      steps,
-      strength: effectiveGenerationStrength(
-        Boolean(source),
-        Boolean(source?.maskBase64),
-        i2iStrength
-      ),
-      charRefCount: sentCrefs,
-      isOpus: subscriptionTier === 'opus',
-      // 메인 판정(isOpusUsageExhausted)과 같은 기준이어야 미리 알림이 실제 차단과 맞는다
-      opusUsageExhausted: opusUsage ? isOpusUsageDepleted(opusUsage) : undefined,
-      batchCount,
-      vibeCount: capabilities.vibes ? enabledVibes : 0,
-      unencodedVibes: capabilities.vibes ? unencodedVibes : 0
-    }),
-    [
-      estimateModel,
-      estimateSize.width,
-      estimateSize.height,
-      steps,
-      i2iStrength,
-      source,
-      subscriptionTier,
-      opusUsage,
-      batchCount,
-      sentCrefs,
-      enabledVibes,
-      unencodedVibes,
-      capabilities.vibes
-    ]
-  )
-  const anlas = useMemo(() => estimateAnlas(estimateInput), [estimateInput])
+  // 바이브·캐릭터 레퍼런스 배지도 예상 소모와 같은 수 (실제로 보낼 것만 — Outfit 미지원 모델의 Outfit,
+  // V5 인페인트 캐릭레퍼는 빠진다)
+  const { input: estimateInput, estimate: anlas } = useGenerationEstimate()
   // 무료 범위 지킴이를 켰으면 막힐 요청을 생성 전에 미리 알린다 (실제 차단은 메인)
   const blockPaid = useGenerationStore((s) => s.anlasGuard.blockPaid)
   const paidReasons = useMemo(
@@ -458,7 +365,7 @@ export function PromptPanel(): React.JSX.Element {
           active={vibeOverlayOpen}
           icon={<Layers size={14} />}
           label="ui.vibes"
-          badge={capabilities.vibes ? enabledVibes : 0}
+          badge={estimateInput.vibeCount ?? 0}
           disabled={!capabilities.vibes}
           onClick={() => only('vibe')}
         />
@@ -466,7 +373,7 @@ export function PromptPanel(): React.JSX.Element {
           active={crefOverlayOpen}
           icon={<ImageUp size={14} />}
           label="ui.reference"
-          badge={capabilities.characterReferences ? sentCrefs : 0}
+          badge={capabilities.characterReferences ? (estimateInput.charRefCount ?? 0) : 0}
           disabled={!capabilities.characterReferences}
           onClick={() => only('cref')}
         />
@@ -645,9 +552,7 @@ const QuickGenerationControls = memo(function QuickGenerationControls(): React.J
             const raw = event.target.value
             setStepsDraft(raw)
             const parsed = Number.parseInt(raw, 10)
-            if (!Number.isNaN(parsed) && parsed >= 1) {
-              patch({ steps: Math.max(1, Math.min(50, parsed)) })
-            }
+            if (parsed >= 1) patch({ steps: Math.min(50, parsed) })
           }}
           onBlur={() => {
             if (stepsDraft !== null) {
@@ -775,9 +680,6 @@ function SplitPromptFields({
   const [collapsed, setCollapsed] = useState(loadSplitCollapsed)
   const [sizes, setSizes] = useState(loadSplitSizes)
   const sizesRef = useRef(sizes)
-  useEffect(() => {
-    sizesRef.current = sizes
-  }, [sizes])
 
   const openKeys = SPLIT_PARTS.filter((part) => !collapsed[part.key]).map((part) => part.key)
 

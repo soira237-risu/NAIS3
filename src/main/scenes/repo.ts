@@ -1,6 +1,5 @@
-import { BrowserWindow } from 'electron'
-import { showOpenDialog, showSaveDialog } from '../dialogs'
-import { readFileSync, unlinkSync, writeFileSync } from 'fs'
+import { focusedOrFirstWindow, showOpenDialog, showSaveDialog } from '../dialogs'
+import { readFileSync, writeFileSync } from 'fs'
 import { extname, isAbsolute, relative } from 'path'
 import { writeZipFile } from '../zip-writer'
 import { planSceneReservations } from '../../shared/scene-request'
@@ -14,6 +13,7 @@ import type {
   SceneReservation
 } from '../../shared/types'
 import { getDb } from '../db'
+import { maxSortOrder, placeholders } from '../db/sql'
 import {
   dropMemoryImage,
   isMemoryPath,
@@ -21,6 +21,7 @@ import {
   libraryRoot,
   storedThumbnailUrl
 } from '../images/storage'
+import { sanitizeFileName, unlinkQuietly } from '../fs-utils'
 import { t } from '../i18n'
 import { sceneEvents } from './events'
 import { parseSceneImport } from './import-formats'
@@ -94,7 +95,6 @@ function toScene(
   }
 }
 
-// ── 프리셋 ──────────────────────────────────────────────
 export function listPresets(): ScenePreset[] {
   const rows = getDb()
     .prepare(
@@ -128,11 +128,9 @@ export function setPresetCharacters(id: number, characterIds: number[] | null): 
 
 export function createPreset(name: string): number {
   const db = getDb()
-  const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM scene_presets').get() as {
-    m: number
-  }
+  const max = maxSortOrder(db, 'scene_presets')
   return Number(
-    db.prepare('INSERT INTO scene_presets (name, sort_order) VALUES (?, ?)').run(name, max.m + 1)
+    db.prepare('INSERT INTO scene_presets (name, sort_order) VALUES (?, ?)').run(name, max + 1)
       .lastInsertRowid
   )
 }
@@ -159,7 +157,6 @@ export function deletePreset(id: number): void {
   )
 }
 
-// ── 씬 ──────────────────────────────────────────────────
 /** 프리셋별 목록 (썸네일은 씬당 1장만 조인 — 수만 장이어도 가벼움) */
 export function listScenes(presetId: number): Scene[] {
   // 카드 썸네일: 즐겨찾기가 있으면 최상단(최신) 즐겨찾기, 없으면 최신 이미지 (NAIS2 방식)
@@ -220,9 +217,7 @@ export function getScene(id: number): Scene | null {
 
 export function createScene(presetId: number, name: string): number {
   const db = getDb()
-  const max = db
-    .prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM gen_scenes WHERE preset_id = ?')
-    .get(presetId) as { m: number }
+  const max = maxSortOrder(db, 'gen_scenes', 'preset_id = ?', presetId)
   // 프리셋 기본 해상도 적용 (미설정 시 832×1216)
   const preset = db
     .prepare('SELECT default_width AS w, default_height AS h FROM scene_presets WHERE id = ?')
@@ -232,7 +227,7 @@ export function createScene(presetId: number, name: string): number {
       .prepare(
         'INSERT INTO gen_scenes (preset_id, name, width, height, sort_order) VALUES (?, ?, ?, ?, ?)'
       )
-      .run(presetId, name, preset?.w ?? 832, preset?.h ?? 1216, max.m + 1).lastInsertRowid
+      .run(presetId, name, preset?.w ?? 832, preset?.h ?? 1216, max + 1).lastInsertRowid
   )
 }
 
@@ -240,9 +235,7 @@ export function duplicateScene(id: number): number {
   const db = getDb()
   const s = db.prepare('SELECT * FROM gen_scenes WHERE id = ?').get(id) as Row | undefined
   if (!s) return 0
-  const max = db
-    .prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM gen_scenes WHERE preset_id = ?')
-    .get(s.preset_id) as { m: number }
+  const max = maxSortOrder(db, 'gen_scenes', 'preset_id = ?', s.preset_id)
   return Number(
     db
       .prepare(
@@ -256,7 +249,7 @@ export function duplicateScene(id: number): number {
         s.negative_prompt,
         s.width,
         s.height,
-        max.m + 1
+        max + 1
       ).lastInsertRowid
   )
 }
@@ -402,25 +395,24 @@ export function reservedTotal(): number {
   return row.t
 }
 
-/** 프리셋 내 전체 씬 예약 수를 delta만큼 증감 (최소 0) */
-export function adjustReserveAll(presetId: number, castId: string, delta: number): void {
+/** `where`에 맞는 씬들의 해당 출연 예약을 delta만큼 증감 (최소 0) */
+function adjustReserves(where: string, params: number[], castId: string, delta: number): void {
   const db = getDb()
   const rows = db
-    .prepare('SELECT id, reserve_json FROM gen_scenes WHERE preset_id = ?')
-    .all(presetId) as { id: number; reserve_json: string | null }[]
-  const tx = db.transaction(() => {
+    .prepare(`SELECT id, reserve_json FROM gen_scenes WHERE ${where}`)
+    .all(...params) as { id: number; reserve_json: string | null }[]
+  db.transaction(() => {
     for (const row of rows) {
       const reserves = parseReserves(row.reserve_json)
       reserves[castId] = Math.max(0, (reserves[castId] ?? 0) + delta)
       setSceneReserves(row.id, reserves)
     }
-  })
-  tx()
+  })()
 }
 
-// ── 편집 모드 일괄 작업 ──────────────────────────────────
-function placeholders(n: number): string {
-  return Array(n).fill('?').join(',')
+/** 프리셋 내 전체 씬 예약 수를 delta만큼 증감 (최소 0) */
+export function adjustReserveAll(presetId: number, castId: string, delta: number): void {
+  adjustReserves('preset_id = ?', [presetId], castId, delta)
 }
 
 export function bulkMove(ids: number[], presetId: number): void {
@@ -450,17 +442,7 @@ export function bulkSetResolution(ids: number[], width: number, height: number):
 /** 선택 씬들의 해당 출연 예약을 delta만큼 증감 (최소 0) */
 export function bulkAdjustReserve(ids: number[], castId: string, delta: number): void {
   if (ids.length === 0) return
-  const db = getDb()
-  const rows = db
-    .prepare(`SELECT id, reserve_json FROM gen_scenes WHERE id IN (${placeholders(ids.length)})`)
-    .all(...ids) as { id: number; reserve_json: string | null }[]
-  db.transaction(() => {
-    for (const row of rows) {
-      const reserves = parseReserves(row.reserve_json)
-      reserves[castId] = Math.max(0, (reserves[castId] ?? 0) + delta)
-      setSceneReserves(row.id, reserves)
-    }
-  })()
+  adjustReserves(`id IN (${placeholders(ids.length)})`, ids, castId, delta)
 }
 
 export function bulkClearFavorites(ids: number[]): void {
@@ -479,16 +461,11 @@ export function bulkClearImages(ids: number[]): number {
     .all(...ids) as { file_path: string }[]
   db.prepare(`DELETE FROM images WHERE scene_id IN (${placeholders(ids.length)})`).run(...ids)
   for (const r of rows) {
-    try {
-      unlinkSync(r.file_path)
-    } catch {
-      // 파일이 이미 없으면 무시
-    }
+    unlinkQuietly(r.file_path)
   }
   return rows.length
 }
 
-// ── 씬 상세 이미지 (페이지네이션) ────────────────────────
 export function sceneImages(
   sceneId: number,
   limit: number,
@@ -532,11 +509,7 @@ export function deleteNonFavorites(sceneId: number): number {
     .all(sceneId) as { id: number; file_path: string }[]
   db.prepare('DELETE FROM images WHERE scene_id = ? AND favorite = 0').run(sceneId)
   for (const r of rows) {
-    try {
-      unlinkSync(r.file_path)
-    } catch {
-      // 무시
-    }
+    unlinkQuietly(r.file_path)
   }
   return rows.length
 }
@@ -547,17 +520,12 @@ export function setImageFavorite(id: number, favorite: boolean): void {
     .run(favorite ? 1 : 0, id)
 }
 
-/** 히스토리 전체 비우기 — 모든 이미지 레코드+원본 파일 삭제 (씬 이미지 포함) */
 /** 앱 내부 라이브러리(자동 저장 OFF 보관소) 파일만 실제 삭제 — 유저 저장 폴더 파일은 보존 */
 function unlinkIfInternal(filePath: string): void {
   const rel = relative(libraryRoot(), filePath)
   if (rel.startsWith('..') || isAbsolute(rel)) return // 저장 폴더 파일 → 보존
   if (isRescuedImage(filePath)) return // 저장 폴더에 못 써서 대신 둔 파일 → 보존
-  try {
-    unlinkSync(filePath)
-  } catch {
-    // 무시
-  }
+  unlinkQuietly(filePath)
 }
 
 /** 히스토리 전체 비우기 — 기록만 삭제, 파일 보존 (내부 라이브러리 파일은 정리) */
@@ -585,25 +553,19 @@ export function deleteImage(id: number, deleteFile: boolean): void {
     return
   }
   if (deleteFile) {
-    try {
-      unlinkSync(r.file_path)
-    } catch {
-      // 무시
-    }
+    unlinkQuietly(r.file_path)
   } else {
     unlinkIfInternal(r.file_path)
   }
 }
 
-// ── JSON / ZIP ──────────────────────────────────────────
 export async function exportScenesJson(presetId: number): Promise<boolean> {
   const scenes = getDb()
     .prepare(
       'SELECT name, prompt, negative_prompt, width, height FROM gen_scenes WHERE preset_id = ? ORDER BY sort_order, id'
     )
     .all(presetId) as Row[]
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const result = await showSaveDialog(win, {
+  const result = await showSaveDialog(focusedOrFirstWindow(), {
     title: t('ui.exportScenes'),
     defaultPath: 'nais3-scenes.json',
     filters: [{ name: 'JSON', extensions: ['json'] }]
@@ -623,8 +585,7 @@ export async function exportScenesJson(presetId: number): Promise<boolean> {
 export async function importScenesJson(
   presetId: number
 ): Promise<IpcInvokeMap['scenes:importJson']['res']> {
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const result = await showOpenDialog(win, {
+  const result = await showOpenDialog(focusedOrFirstWindow(), {
     title: t('ui.importScenes'),
     properties: ['openFile'],
     filters: [{ name: 'JSON', extensions: ['json'] }]
@@ -633,10 +594,7 @@ export async function importScenesJson(
   const scenes = parseSceneImport(readFileSync(result.filePaths[0], 'utf-8'))
   if (!scenes) return { count: 0, unrecognized: true }
   const db = getDb()
-  const max = db
-    .prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM gen_scenes WHERE preset_id = ?')
-    .get(presetId) as { m: number }
-  let order = max.m
+  let order = maxSortOrder(db, 'gen_scenes', 'preset_id = ?', presetId)
   const stmt = db.prepare(
     'INSERT INTO gen_scenes (preset_id, name, prompt, negative_prompt, width, height, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)'
   )
@@ -660,8 +618,7 @@ type ZipEntry = { file_path: string; name: string }
 
 async function zipFiles(entries: ZipEntry[], defaultName: string): Promise<number> {
   if (entries.length === 0) return 0
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
-  const result = await showSaveDialog(win, {
+  const result = await showSaveDialog(focusedOrFirstWindow(), {
     title: t('ui.exportZip'),
     defaultPath: defaultName,
     filters: [{ name: 'ZIP', extensions: ['zip'] }]
@@ -700,7 +657,7 @@ function zipEntriesForScenes(sceneIds: number[]): ZipEntry[] {
         : (db
             .prepare('SELECT file_path FROM images WHERE scene_id = ? ORDER BY id DESC LIMIT 1')
             .all(sceneId) as { file_path: string }[])
-    const safe = scene.name.replace(/[/\\:*?"<>|]/g, '_').trim() || `씬-${sceneId}`
+    const safe = sanitizeFileName(scene.name).trim() || `씬-${sceneId}`
     picks.forEach((p, i) => {
       const suffix = picks.length > 1 ? `_${i + 1}` : ''
       entries.push({
@@ -719,7 +676,7 @@ export async function exportZip(presetId: number): Promise<number> {
       .prepare('SELECT id FROM gen_scenes WHERE preset_id = ? ORDER BY sort_order, id')
       .all(presetId) as { id: number }[]
   ).map((r) => r.id)
-  const presetName = (getPresetName(presetId) ?? '씬').replace(/[/\\:*?"<>|]/g, '_')
+  const presetName = sanitizeFileName(getPresetName(presetId) ?? '씬')
   return zipFiles(zipEntriesForScenes(sceneIds), `${presetName}_${Date.now()}.zip`)
 }
 

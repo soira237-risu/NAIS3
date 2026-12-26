@@ -53,24 +53,29 @@ export function formatBackupDate(createdAt: number): string {
 
 /**
  * 확인을 받고 백업으로 되돌린다. 성공하면 메인이 곧 앱을 다시 시작하므로 true만 돌려준다.
- * 지금 데이터는 메인이 backups/pre-restore/에 먼저 남긴다
+ * 지금 데이터는 메인이 backups/pre-restore/에 먼저 남긴다. 실패는 여기서 알리고 false
  */
 export async function restoreRecoverableBackup(backup: RecoverableBackup): Promise<boolean> {
-  const ok = await askConfirm(t('ui.recoveryRestoreTitle'), {
-    message: t(
-      'ui.recoveryRestoreMessage',
-      formatBackupDate(backup.createdAt),
-      backupKindLabel(t, backup.kind, backup.schemaVersion)
-    ),
-    confirmLabel: t('ui.restoreThisBackup'),
-    danger: true
-  })
-  if (!ok) return false
-  const result = await window.nais.invoke('backup:restore', { id: backup.id })
-  if ('error' in result) {
-    toast(t('ui.recoveryRestoreFailed', result.error), 'error')
+  try {
+    const ok = await askConfirm(t('ui.recoveryRestoreTitle'), {
+      message: t(
+        'ui.recoveryRestoreMessage',
+        formatBackupDate(backup.createdAt),
+        backupKindLabel(t, backup.kind, backup.schemaVersion)
+      ),
+      confirmLabel: t('ui.restoreThisBackup'),
+      danger: true
+    })
+    if (!ok) return false
+    const result = await window.nais.invoke('backup:restore', { id: backup.id })
+    if ('error' in result) {
+      toast(t('ui.recoveryRestoreFailed', result.error), 'error')
+      return false
+    }
+    toast(t('ui.recoveryRestarting'), 'success')
+    return true
+  } catch (err) {
+    toast(t('ui.recoveryRestoreFailed', err instanceof Error ? err.message : String(err)), 'error')
     return false
   }
-  toast(t('ui.recoveryRestarting'), 'success')
-  return true
 }

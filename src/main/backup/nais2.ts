@@ -1,7 +1,9 @@
 import { getDb } from '../db'
+import { maxSortOrder } from '../db/sql'
 import { getSetting, setSetting } from '../db/settings'
 import { t } from '../i18n'
 import { createPromptPreset } from '../prompts/repo'
+import { removeComments } from '../../shared/nai-presets'
 import type { PresetParams } from '../../shared/types'
 import type { ImportOptions } from './types'
 
@@ -26,12 +28,6 @@ function state(data: Obj, key: string): Obj {
   const wrap = data[key] as Obj | undefined
   return (wrap?.state ?? {}) as Obj
 }
-function removeComments(s: string): string {
-  return s
-    .split('\n')
-    .filter((l) => !l.trimStart().startsWith('#'))
-    .join('\n')
-}
 
 /** base+additional+detail를 NAIS2 규칙(주석 제거, ', ' 결합)으로 합친다 */
 function mergePrompt(base: unknown, add: unknown, detail: unknown): string {
@@ -41,7 +37,7 @@ function mergePrompt(base: unknown, add: unknown, detail: unknown): string {
     .join(', ')
 }
 
-/** NAIS2 프리셋의 생성 파라미터 → NAIS3 PresetParams (해당 필드가 있을 때만) (F5) */
+/** NAIS2 프리셋의 생성 파라미터 → NAIS3 PresetParams (해당 필드가 있을 때만) */
 function nais2PresetParams(p: Obj): PresetParams | undefined {
   const num = (v: unknown): number | undefined =>
     typeof v === 'number' && Number.isFinite(v) ? v : undefined
@@ -80,9 +76,7 @@ export function importNais2(data: Obj, options: ImportOptions = {}): Nais2Import
     const existing = db.prepare(`SELECT id FROM ${table} WHERE name = ?`).get(name) as
       { id: number } | undefined
     if (existing) return existing.id
-    const max = (
-      db.prepare(`SELECT COALESCE(MAX(sort_order),0) AS m FROM ${table}`).get() as { m: number }
-    ).m
+    const max = maxSortOrder(db, table)
     return Number(
       db.prepare(`INSERT INTO ${table} (name, sort_order) VALUES (?, ?)`).run(name, max + 1)
         .lastInsertRowid
@@ -127,7 +121,7 @@ export function importNais2(data: Obj, options: ImportOptions = {}): Nais2Import
     }
 
     // 2. 프롬프트 프리셋 — '기본'(default) 포함(내용 있는 경우 많음). 빈 것만 제외.
-    //    NAIS2 프리셋의 생성 파라미터(모델·해상도·스텝·CFG 등)도 함께 가져온다 (F5).
+    //    NAIS2 프리셋의 생성 파라미터(모델·해상도·스텝·CFG 등)도 함께 가져온다.
     const ps = state(data, 'nais2-presets')
     const presets = (Array.isArray(ps.presets) ? (ps.presets as Obj[]) : [])
       .map((p) => ({
@@ -166,7 +160,7 @@ export function importNais2(data: Obj, options: ImportOptions = {}): Nais2Import
       .filter((f) => f.name)
     if (frags.length) {
       db.prepare('DELETE FROM fragments').run()
-      // 이름 UNIQUE — 충돌 시 스킵하지 말고 -2, -3 접미사로 전부 보존 (일부 누락 버그 수정)
+      // 이름 UNIQUE — 충돌 시 스킵하지 말고 -2, -3 접미사로 전부 보존
       const used = new Set<string>()
       const unique = (name: string): string => {
         if (!used.has(name)) {
@@ -206,11 +200,7 @@ export function importNais2(data: Obj, options: ImportOptions = {}): Nais2Import
           height: Number(s.height) || 1216
         }))
         if (!scenes.length) continue
-        const maxOrder = (
-          db.prepare('SELECT COALESCE(MAX(sort_order),0) AS m FROM scene_presets').get() as {
-            m: number
-          }
-        ).m
+        const maxOrder = maxSortOrder(db, 'scene_presets')
         const presetId = Number(
           db
             .prepare('INSERT INTO scene_presets (name, sort_order) VALUES (?, ?)')

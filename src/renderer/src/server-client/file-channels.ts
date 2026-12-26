@@ -1,4 +1,6 @@
+import { DOWNLOAD_HEADER, FILES_HEADER, type DownloadInfo } from '@shared/server-protocol'
 import type { IpcInvokeMap } from '@shared/types'
+import { base64ToBytes } from '../lib/decode-image'
 
 // File dialogs for the web client of the NAIS3 server. The server cannot open a file dialog in
 // the browser, so for the channels below the client does the dialog's part:
@@ -19,8 +21,6 @@ import type { IpcInvokeMap } from '@shared/types'
 
 type InvokeChannel = keyof IpcInvokeMap
 
-export const FILES_HEADER = 'x-nais-files'
-export const DOWNLOAD_HEADER = 'x-nais-download'
 /** Upload ids per invoke; larger picks are sent in several invokes (the header has a size limit). */
 export const FILES_PER_INVOKE = 100
 
@@ -35,12 +35,6 @@ export interface FileIo {
   saveBlob(blob: Blob, name: string): void
   /** Downloads a same-origin URL that answers with an attachment. */
   saveUrl(url: string, name: string): void
-}
-
-export interface DownloadInfo {
-  token: string
-  name: string
-  size: number
 }
 
 /** What a file channel adds to one invoke: extra headers, and the whole answer body to read. */
@@ -131,10 +125,7 @@ export function pathFileName(path: string): string {
 
 /** Decodes base64 (optionally a data URL) into bytes. */
 export function base64Bytes(value: string): Uint8Array<ArrayBuffer> {
-  const binary = atob(value.replace(/^data:[^,]+,/, ''))
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  return bytes
+  return base64ToBytes(value.replace(/^data:[^,]+,/, ''))
 }
 
 function readDownloads(body: Record<string, unknown>): DownloadInfo[] {

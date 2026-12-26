@@ -8,7 +8,7 @@ function currentLang(): Lang {
     const value = getSetting('ui_language')
     if (isLang(value)) return value
   } catch {
-    // DB 초기화 전 — 로케일 폴백
+    // DB 초기화 전 — 아래 기본값으로
   }
   // 여기 도달 = resolveInitialLanguage 이전(DB 미초기화). 기존 사용자 보호를 위해 한국어.
   return 'ko'
