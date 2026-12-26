@@ -1,5 +1,10 @@
 import type { QueueItemSummary, QueueStatus } from '../../shared/types'
-import type { QueuePatchFrame, QueueSnapshotFrame } from '../../shared/queue-patch'
+import {
+  foldQueueDigest,
+  queueItemHash,
+  type QueuePatchFrame,
+  type QueueSnapshotFrame
+} from '../../shared/queue-patch'
 
 // Turns each 'queue:changed' into a patch against the one before (see shared/queue-patch.ts).
 // Every stream that takes patches got every change since its snapshot, so one numbering serves all.
@@ -7,6 +12,10 @@ import type { QueuePatchFrame, QueueSnapshotFrame } from '../../shared/queue-pat
 interface Encoded {
   ids: string[]
   json: Map<string, string>
+  /** queueItemHash() per item */
+  hashes: Map<string, number>
+  /** foldQueueDigest() of all items, sent with every frame so the page can check what it rebuilt */
+  digest: string
 }
 
 /** Patch frames are about this much bigger than the JSON of the items in them */
@@ -33,14 +42,16 @@ export class QueuePatches {
     this.status = status
     this.encoded = null
     if (!track) return undefined
-    const after = encode(status)
+    const after = encode(status, before)
     this.encoded = after
-    return before ? diff(this.seq, before, after, status) : replaceAll(this.seq, status)
+    return before
+      ? diff(this.seq, before, after, status)
+      : replaceAll(this.seq, status, after.digest)
   }
 
   /** `patch` as a frame that does not need the status before it (for a stream without one) */
   whole(patch: QueuePatchFrame): QueuePatchFrame {
-    return patch.replace || !this.status ? patch : replaceAll(patch.seq, this.status)
+    return patch.replace || !this.status ? patch : replaceAll(patch.seq, this.status, patch.digest)
   }
 
   /**
@@ -58,7 +69,7 @@ export class QueuePatches {
     let patch: QueuePatchFrame | undefined
     if (latest && latest !== this.status) {
       const before = this.encoded ?? (this.status ? encode(this.status) : null)
-      const after = encode(latest)
+      const after = encode(latest, before)
       if (!before || !sameItems(before, after)) {
         patch = this.change(latest, track)
       } else {
@@ -68,18 +79,32 @@ export class QueuePatches {
       }
     }
     if (this.status && !this.encoded) this.encoded = encode(this.status)
-    return { ...(this.status ? { snapshot: { seq: this.seq, status: this.status } } : {}), patch }
+    const snapshot: QueueSnapshotFrame | undefined =
+      this.status && this.encoded
+        ? { seq: this.seq, status: this.status, digest: this.encoded.digest }
+        : undefined
+    return { ...(snapshot ? { snapshot } : {}), patch }
   }
 }
 
-function encode(status: QueueStatus): Encoded {
+/** `status` as JSON per item; hashes of items whose JSON is the same as in `before` are reused */
+function encode(status: QueueStatus, before?: Encoded | null): Encoded {
   const ids: string[] = []
   const json = new Map<string, string>()
-  for (const item of status.items) {
+  const hashes = new Map<string, number>()
+  const order = new Uint32Array(status.items.length)
+  status.items.forEach((item, i) => {
+    const text = JSON.stringify(item)
+    const hash =
+      before?.json.get(item.id) === text
+        ? (before.hashes.get(item.id) as number)
+        : queueItemHash(item, text)
     ids.push(item.id)
-    json.set(item.id, JSON.stringify(item))
-  }
-  return { ids, json }
+    json.set(item.id, text)
+    hashes.set(item.id, hash)
+    order[i] = hash
+  })
+  return { ids, json, hashes, digest: foldQueueDigest(order) }
 }
 
 function sameItems(a: Encoded, b: Encoded): boolean {
@@ -97,8 +122,14 @@ function overviewOf(status: QueueStatus): Omit<QueueStatus, 'items'> {
   return overview as Omit<QueueStatus, 'items'>
 }
 
-function replaceAll(seq: number, status: QueueStatus): QueuePatchFrame {
-  return { seq, ...overviewOf(status), items: status.items, replace: true }
+function replaceAll(seq: number, status: QueueStatus, digest?: string): QueuePatchFrame {
+  return {
+    seq,
+    ...overviewOf(status),
+    items: status.items,
+    replace: true,
+    ...(digest ? { digest } : {})
+  }
 }
 
 /**
@@ -122,7 +153,7 @@ function diff(seq: number, before: Encoded, after: Encoded, status: QueueStatus)
     } else {
       while (gone.has(before.ids[old])) old++
       // An item that was there before after a new one, or one that moved: say it all
-      if (added || before.ids[old] !== item.id) return replaceAll(seq, status)
+      if (added || before.ids[old] !== item.id) return replaceAll(seq, status, after.digest)
       old++
       if (previous === json) continue
     }
@@ -130,11 +161,12 @@ function diff(seq: number, before: Encoded, after: Encoded, status: QueueStatus)
     patchBytes += json.length + 1
   }
   for (const id of removed) patchBytes += id.length + ID_OVERHEAD
-  if (patchBytes >= fullBytes) return replaceAll(seq, status)
+  if (patchBytes >= fullBytes) return replaceAll(seq, status, after.digest)
   return {
     seq,
     ...overviewOf(status),
     ...(items.length > 0 ? { items } : {}),
-    ...(removed.length > 0 ? { removed } : {})
+    ...(removed.length > 0 ? { removed } : {}),
+    digest: after.digest
   }
 }

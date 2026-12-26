@@ -1,10 +1,12 @@
 import type { NaisApi } from '../../../preload/index'
+import { toMediaUrl } from '@shared/media-url'
 import {
   applyQueuePatch,
   QUEUE_PATCH_EVENT,
   QUEUE_PATCH_PARAM,
   QUEUE_PATCH_VALUE,
   QUEUE_SNAPSHOT_EVENT,
+  QueueDigest,
   type QueueBase,
   type QueuePatchFrame,
   type QueueSnapshotFrame
@@ -24,18 +26,7 @@ import {
 // /api/invoke/<channel>, on() listens on one shared EventSource (/api/events), and image URLs in
 // server answers (nais-image://local/?...) are rewritten to the same-origin /media route.
 
-export const NAIS_IMAGE_PREFIX = 'nais-image://local/'
-export const MEDIA_PATH = '/media'
-
-/**
- * `nais-image://local/?path=…` → `/media?path=…`. Only strings that start with the prefix are
- * image URLs; text that merely contains it (a prompt, a note) is left alone.
- */
-export function toMediaUrl(value: string): string {
-  return value.startsWith(NAIS_IMAGE_PREFIX)
-    ? `${MEDIA_PATH}${value.slice(NAIS_IMAGE_PREFIX.length)}`
-    : value
-}
+export { MEDIA_PATH, NAIS_IMAGE_PREFIX, toMediaUrl } from '@shared/media-url'
 
 /** JSON.parse that rewrites every image URL string, at any depth. */
 export function parseServerJson(text: string): unknown {
@@ -129,6 +120,12 @@ const PROXY_DOWN_STATUS = new Set([502, 503, 504])
 const CLOSED = 2
 
 /**
+ * A second queue digest mismatch this soon after the one before means patches cannot be trusted in
+ * this page (a fault that keeps coming back): it asks for the whole status again, as before patches.
+ */
+export const QUEUE_MISMATCH_WINDOW_MS = 5 * 60_000
+
+/**
  * After this long in the background the event stream is opened anew, even one that looks open: a
  * phone that slept may hold a dead connection the browser has not noticed, or one with minutes of
  * outdated events still to be read. Quick tab switches keep their stream.
@@ -172,6 +169,10 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   let queueEvents = 0
   /** The queue as the current stream last told it, for its next patch (shared/queue-patch.ts) */
   let queueBase: QueueBase | null = null
+  const queueDigest = new QueueDigest()
+  /** Set once patches proved untrustworthy here: streams then carry the whole status */
+  let queuePatchesOff = false
+  let lastQueueMismatchAt = Number.NEGATIVE_INFINITY
   let hiddenAt: number | null = null
   let lastBalanceAt = Number.NEGATIVE_INFINITY
 
@@ -317,8 +318,46 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   function onQueueSnapshot(current: EventSourceLike): (event: MessageEvent) => void {
     return (event) => {
       const frame = queueFrame<QueueSnapshotFrame>(current, event, QUEUE_SNAPSHOT_EVENT)
-      if (frame) queueBase = { seq: frame.seq, status: frame.status }
+      if (!frame) return
+      // Nothing was rebuilt yet: a snapshot that does not match means this page cannot check
+      // patches against the server, so it takes the whole status from now on
+      if (!digestMatches(frame.status, frame.digest)) {
+        console.warn(
+          `nais queue: snapshot ${frame.seq} does not match its digest; using whole statuses`
+        )
+        queuePatchesOff = true
+        connect()
+        return
+      }
+      queueBase = { seq: frame.seq, status: frame.status }
     }
+  }
+
+  /** True when `digest` is absent (an older server) or matches the items of `status` */
+  function digestMatches(status: QueueBase['status'], digest: string | undefined): boolean {
+    if (digest === undefined) return true
+    try {
+      return queueDigest.of(status.items) === digest
+    } catch (error) {
+      console.warn('nais queue: computing the digest failed:', error)
+      return false
+    }
+  }
+
+  /**
+   * The rebuilt status differs from the server's: start over from a new stream, as for a missed
+   * patch. Twice within QUEUE_MISMATCH_WINDOW_MS, the new stream carries the whole status instead.
+   */
+  function queueMismatch(seq: number): void {
+    const at = now()
+    const again = at - lastQueueMismatchAt < QUEUE_MISMATCH_WINDOW_MS
+    lastQueueMismatchAt = at
+    if (again) queuePatchesOff = true
+    console.warn(
+      `nais queue: status after patch ${seq} does not match the server's; ` +
+        (again ? 'using whole statuses from now on' : 'reading it again')
+    )
+    connect()
   }
 
   /** A queue change, handed on as the whole status ('queue:changed') */
@@ -334,6 +373,10 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
         )
         queueBase = null
         connect()
+        return
+      }
+      if (!digestMatches(next.status, frame.digest)) {
+        queueMismatch(frame.seq)
         return
       }
       queueBase = next
@@ -417,8 +460,9 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
     }
     source?.close()
     queueBase = null
+    const patches = queuePatchesOff ? '' : `&${QUEUE_PATCH_PARAM}=${QUEUE_PATCH_VALUE}`
     const current = options.createEventSource(
-      `/api/events?client=${encodeURIComponent(clientId)}&${QUEUE_PATCH_PARAM}=${QUEUE_PATCH_VALUE}`
+      `/api/events?client=${encodeURIComponent(clientId)}${patches}`
     )
     source = current
     options.onEventSource?.(current)

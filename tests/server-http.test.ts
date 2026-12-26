@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { QueueDigest } from '../src/shared/queue-patch'
+import type { QueueItemSummary } from '../src/shared/types'
 
 // The HTTP transport on a real port (0 = any free one), with fake handlers and a fake image
 // protocol registered in the shim's hub.
@@ -16,6 +18,8 @@ type NaisHttpServer = import('../src/server/http/server').NaisHttpServer
 const workDir = mkdtempSync(join(tmpdir(), 'nais3-http-test-'))
 const staticDir = join(workDir, 'client')
 const SECRET = 'top secret outside the client folder'
+/** The queue digest the page computes for these items */
+const digest = (items: QueueItemSummary[]): string => new QueueDigest().of(items)
 
 beforeAll(() => {
   mkdirSync(join(staticDir, 'assets'), { recursive: true })
@@ -361,10 +365,16 @@ describe('server http: events', () => {
     await patched.waitFor(3)
     await plain.waitFor(2)
     expect(patched.frames.slice(1).map(({ event, data }) => [event, JSON.parse(data)])).toEqual([
-      ['queue:snapshot', { seq: 1, status: first }],
+      ['queue:snapshot', { seq: 1, status: first, digest: digest(first.items) }],
       [
         'queue:patch',
-        { seq: 2, running: true, delayMs: 600, items: [item('a', 'generating'), item('b')] }
+        {
+          seq: 2,
+          running: true,
+          delayMs: 600,
+          items: [item('a', 'generating'), item('b')],
+          digest: digest(next.items)
+        }
       ]
     ])
     expect(plain.frames.slice(1)).toEqual([{ event: 'queue:changed', data: JSON.stringify(next) }])
@@ -378,9 +388,14 @@ describe('server http: events', () => {
       seq: 3,
       running: true,
       delayMs: 600,
-      removed: ['a']
+      removed: ['a'],
+      digest: digest(now.items)
     })
-    expect(JSON.parse(late.frames[1].data)).toEqual({ seq: 3, status: now })
+    expect(JSON.parse(late.frames[1].data)).toEqual({
+      seq: 3,
+      status: now,
+      digest: digest(now.items)
+    })
     expect(plain.frames).toHaveLength(2)
     patched.close()
     plain.close()
@@ -400,8 +415,18 @@ describe('server http: events', () => {
     hub.allClients.send('queue:changed', { ...first, running: true })
     await patched.waitFor(3)
     expect(patched.frames.slice(1).map(({ event, data }) => [event, JSON.parse(data)])).toEqual([
-      ['queue:patch', { seq: 1, running: false, delayMs: 0, items: first.items, replace: true }],
-      ['queue:patch', { seq: 2, running: true, delayMs: 0 }]
+      [
+        'queue:patch',
+        {
+          seq: 1,
+          running: false,
+          delayMs: 0,
+          items: first.items,
+          replace: true,
+          digest: digest(first.items)
+        }
+      ],
+      ['queue:patch', { seq: 2, running: true, delayMs: 0, digest: digest(first.items) }]
     ])
     patched.close()
   })

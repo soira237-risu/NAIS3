@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
   applyQueuePatch,
+  QueueDigest,
   type QueueBase,
   type QueuePatchFrame,
   type QueueSnapshotFrame
@@ -39,7 +40,7 @@ const request: GenerationRequest = {
   useCoords: false
 }
 
-/** The statuses a patch stream gives, rebuilt as the web client does */
+/** The statuses a patch stream gives, rebuilt and checked against each digest as the web client does */
 function rebuilt(log: EventLog): {
   first: QueueSnapshotFrame | undefined
   statuses: QueueStatus[]
@@ -47,13 +48,19 @@ function rebuilt(log: EventLog): {
   let base: QueueBase | null = null
   let first: QueueSnapshotFrame | undefined
   const statuses: QueueStatus[] = []
+  const digest = new QueueDigest()
   for (const { channel, data } of log.events) {
     if (channel === 'queue:snapshot') {
       first ??= data as QueueSnapshotFrame
       base = { seq: first.seq, status: first.status }
+      if (digest.of(first.status.items) !== first.digest) throw new Error('snapshot digest')
     } else if (channel === 'queue:patch') {
-      base = applyQueuePatch(base, data as QueuePatchFrame)
-      if (!base) throw new Error(`patch ${(data as QueuePatchFrame).seq} does not follow`)
+      const frame = data as QueuePatchFrame
+      base = applyQueuePatch(base, frame)
+      if (!base) throw new Error(`patch ${frame.seq} does not follow`)
+      if (digest.of(base.status.items) !== frame.digest) {
+        throw new Error(`patch ${frame.seq} does not match its digest`)
+      }
       statuses.push(base.status)
     } else if (channel === 'queue:changed') {
       throw new Error('a patch stream got the whole status')
@@ -108,7 +115,10 @@ describe('queue patches from the server', () => {
         'both streams'
       )
       const fromPatches = rebuilt(patched).statuses
-      expect(fromPatches).toEqual(whole.of<QueueStatus>('queue:changed'))
+      // The same statuses, down to key order and left-out fields
+      expect(fromPatches.map((s) => JSON.stringify(s))).toEqual(
+        whole.of<QueueStatus>('queue:changed').map((s) => JSON.stringify(s))
+      )
       expect(fromPatches.length).toBeGreaterThan(6)
       // the long batch is still running: its patches carry only what changed
       const sizes = patched.events
