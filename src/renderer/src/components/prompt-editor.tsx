@@ -426,13 +426,16 @@ export const PromptEditor = memo(function PromptEditor({
     })
   }
 
+  /** 범위를 선택하면 닫는다 (남겨 두면 완성이 엉뚱한 자리에 들어간다). 닫았으면 true */
+  function closeOnRangeSelection(ta: HTMLTextAreaElement): boolean {
+    if (ta.selectionStart === ta.selectionEnd) return false
+    handledCaretRef.current = -1
+    if (suggestions.length > 0) closeSuggestions()
+    return true
+  }
+
   function handleCaretMove(ta: HTMLTextAreaElement): void {
-    // 범위를 선택하면 닫는다 (남겨 두면 완성이 엉뚱한 자리에 들어간다)
-    if (ta.selectionStart !== ta.selectionEnd) {
-      handledCaretRef.current = -1
-      if (suggestions.length > 0) closeSuggestions()
-      return
-    }
+    if (closeOnRangeSelection(ta)) return
     if (findOpen || completingRef.current) return
     if (ta.selectionStart === handledCaretRef.current) return
     // 클릭·방향키로 커서를 옮기면 그 자리 태그로 다시 추천한다 (passive)
@@ -516,11 +519,8 @@ export const PromptEditor = memo(function PromptEditor({
         }}
         onSelect={(e) => {
           const ta = e.currentTarget
-          // 범위를 선택하면 닫는다 (남겨 두면 완성이 엉뚱한 자리에 들어간다)
-          if (ta.selectionStart !== ta.selectionEnd) {
-            handledCaretRef.current = -1
+          if (closeOnRangeSelection(ta)) {
             caretMovePendingRef.current = false
-            if (suggestions.length > 0) closeSuggestions()
             return
           }
           if (suggestions.length > 0 && !suggestionsAtCaret(ta)) {
