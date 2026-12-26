@@ -18,7 +18,7 @@ export function dialogDefaultPath(defaultPath?: string): string | undefined {
   return isAbsolute(defaultPath) ? defaultPath : join(lastDirectory, defaultPath)
 }
 
-export function rememberDialogPath(path: string, isDirectory: boolean): void {
+function rememberDialogPath(path: string, isDirectory: boolean): void {
   lastDirectory = isDirectory ? path : dirname(path)
 }
 

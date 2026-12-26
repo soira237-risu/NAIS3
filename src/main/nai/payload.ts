@@ -21,13 +21,6 @@ import type { CharRefType, GenerationRequest } from '../../shared/types'
  */
 
 // 프리셋 텍스트·병합 규칙은 shared로 이동 (렌더러의 토큰 카운트도 병합 후 텍스트 기준이어야 해서 공유)
-export {
-  QUALITY_TAGS_SUFFIX,
-  UC_PRESETS_V45_FULL,
-  mergeQualityTags,
-  mergeUcPreset,
-  removeComments
-} from '../../shared/nai-presets'
 import {
   mergeQualityTags,
   mergeUcPreset,

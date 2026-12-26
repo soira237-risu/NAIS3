@@ -31,7 +31,7 @@ export interface SavedImage {
 }
 
 /** 기본 저장 폴더 (설정 미지정 시) */
-export function defaultImagesRoot(): string {
+function defaultImagesRoot(): string {
   return join(app.getPath('pictures'), 'NAIS3')
 }
 
@@ -95,7 +95,7 @@ export function isUnderImagesRoot(filePath: string): boolean {
 // 원본은 디스크에 안 쓰고 메모리 링버퍼(최근 N장)에만 보관. DB에는 썸네일 행만 남아
 // 히스토리에 보이고, 경로는 memory:// 마커. 재시작하면 원본은 사라지고 썸네일로 폴백.
 
-export const MEMORY_PREFIX = 'memory://'
+const MEMORY_PREFIX = 'memory://'
 const EPHEMERAL_KEEP = 20
 const memoryImages = new Map<string, Buffer>()
 

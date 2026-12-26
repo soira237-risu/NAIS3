@@ -116,14 +116,14 @@ describe('NAI 토큰 저장소: 키체인을 쓸 수 없는 실행', () => {
       locked: true,
       lockReason: 'keychain'
     })
-    expect(store.isNaiTokenStoreLocked()).toBe(true)
+    expect(store.getNaiTokenStoreLock()).not.toBeNull()
 
     expect(env.state.writes).toBe(0)
     expect(env.settings).toEqual(before)
 
     // 키체인이 돌아오면 원래 계정이 그대로 있다
     env.state.available = true
-    expect(store.isNaiTokenStoreLocked()).toBe(false)
+    expect(store.getNaiTokenStoreLock()).toBeNull()
     expect(store.getNaiAccounts().map((a) => a.token)).toEqual(['pst-aaaa', 'pst-bbbb'])
   })
 
@@ -146,7 +146,7 @@ describe('NAI 토큰 저장소: 키체인을 쓸 수 없는 실행', () => {
     env.state.available = false
 
     expect(store.getNaiToken()).toBeNull()
-    expect(store.isNaiTokenStoreLocked()).toBe(true)
+    expect(store.getNaiTokenStoreLock()).not.toBeNull()
     expect(env.settings).toEqual(before)
   })
 
@@ -183,7 +183,7 @@ describe('NAI 토큰 저장소: 표지 없는 구버전 값', () => {
   it('키체인이 있으면 구버전 암호문 다계정 값을 읽는다', () => {
     env.settings.set(ACCOUNTS_KEY, legacyEncrypted(accountState(['pst-aaaa', 'pst-bbbb'])))
     expect(store.getNaiToken()).toBe('pst-aaaa')
-    expect(store.isNaiTokenStoreLocked()).toBe(false)
+    expect(store.getNaiTokenStoreLock()).toBeNull()
   })
 
   it('키체인이 있으면 구버전 평문 폴백 다계정 값도 검증 후 읽는다', () => {
@@ -195,7 +195,7 @@ describe('NAI 토큰 저장소: 표지 없는 구버전 값', () => {
     env.state.available = false
     env.settings.set(ACCOUNTS_KEY, legacyPlain(accountState(['pst-aaaa', 'pst-bbbb'])))
     expect(store.getNaiAccounts().map((a) => a.token)).toEqual(['pst-aaaa', 'pst-bbbb'])
-    expect(store.isNaiTokenStoreLocked()).toBe(false)
+    expect(store.getNaiTokenStoreLock()).toBeNull()
   })
 
   it('키체인이 있으면 구버전 암호문 단일 토큰을 다계정으로 옮긴다', () => {
@@ -218,7 +218,7 @@ describe('NAI 토큰 저장소: 표지 없는 구버전 값', () => {
     env.state.available = false
 
     expect(store.getNaiToken()).toBeNull()
-    expect(store.isNaiTokenStoreLocked()).toBe(true)
+    expect(store.getNaiTokenStoreLock()).not.toBeNull()
     expect(env.state.writes).toBe(0)
     expect(env.settings).toEqual(before)
   })
@@ -275,7 +275,7 @@ describe('NAI 토큰 저장소: 구버전 단일 토큰 이전', () => {
 
       expect(store.getNaiToken()).toBeNull()
       expect(store.getNaiTokenStoreLock()).toBe('corrupt')
-      expect(store.isNaiTokenStoreLocked()).toBe(true)
+      expect(store.getNaiTokenStoreLock()).not.toBeNull()
       expect(store.getNaiTokenInfo()).toMatchObject({ locked: true, lockReason: 'corrupt' })
       expect(() => store.addNaiAccount('pst-new')).toThrow(
         expect.objectContaining({ name: 'NaiTokenStoreLockedError', reason: 'corrupt' })
@@ -316,7 +316,7 @@ describe('NAI 토큰 저장소: 구버전 단일 토큰 이전', () => {
     env.settings.set(TOKEN_KEY, legacyEncrypted('pst-legacy'))
 
     expect(store.getNaiAccounts()).toEqual([])
-    expect(store.isNaiTokenStoreLocked()).toBe(false)
+    expect(store.getNaiTokenStoreLock()).toBeNull()
   })
 })
 
@@ -343,7 +343,7 @@ describe('NAI 토큰 저장소: 잠긴 동안의 변경', () => {
     store.deleteNaiToken()
     expect(env.settings.has(ACCOUNTS_KEY)).toBe(false)
     expect(env.settings.has(TOKEN_KEY)).toBe(false)
-    expect(store.isNaiTokenStoreLocked()).toBe(false)
+    expect(store.getNaiTokenStoreLock()).toBeNull()
     store.addNaiAccount('pst-fresh')
     expect(store.getNaiToken()).toBe('pst-fresh')
   })

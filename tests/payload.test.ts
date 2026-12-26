@@ -5,13 +5,15 @@ import type { GenerationRequest, UcPresetIndex } from '../src/shared/types'
 import {
   buildGenerateImagePayload,
   localPromptMetadata,
-  mergeUcPreset,
-  removeComments,
   varietySigma,
-  UC_PRESETS_V45_FULL,
-  QUALITY_TAGS_SUFFIX,
   type NaiImagePayload
 } from '../src/main/nai/payload'
+import {
+  mergeUcPreset,
+  removeComments,
+  UC_PRESETS_V45_FULL,
+  QUALITY_TAGS_SUFFIX
+} from '../src/shared/nai-presets'
 
 const baseRequest: GenerationRequest = {
   prompt: '1girl, silver hair',

@@ -13,7 +13,7 @@ import { createRequire } from 'module'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { backupNow, closeDb, getDb, initDb } from '../src/main/db'
+import { closeDb, getDb, initDb, snapshotBeforeImport } from '../src/main/db'
 import { migrations } from '../src/main/db/migrations'
 import { resolveInitialLanguage } from '../src/main/i18n'
 
@@ -167,7 +167,7 @@ describe('existing workspace migration', () => {
     expect(snapshot(getDb())).toEqual(edited)
   })
 
-  it('includes committed WAL pages in the original copy, migration and periodic snapshots', () => {
+  it('includes committed WAL pages in the original copy, migration and later snapshots', () => {
     const old = seedLegacy()
     old.pragma('wal_checkpoint(TRUNCATE)')
     old
@@ -184,7 +184,7 @@ describe('existing workspace migration', () => {
     withBackup((copy) => expect(snapshot(copy)).toEqual(before), upgradeCopyPath())
     getDb().prepare('UPDATE settings SET value = ? WHERE key = ?').run('newer WAL data', 'wal_only')
     const current = snapshot(getDb())
-    withBackup((backup) => expect(snapshot(backup)).toEqual(current), backupNow())
+    withBackup((backup) => expect(snapshot(backup)).toEqual(current), snapshotBeforeImport())
   })
 
   it('rolls back a failed migration and can safely replace the backup on a later attempt', () => {

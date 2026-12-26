@@ -47,7 +47,7 @@ function refsDir(): string {
  * 인코딩 캐시(encoded 컬럼과 같은 형식)를 담은 파일을 둔다 — 백업/복제/삭제가 다른 바이브와
  * 똑같이 파일을 다루고, 확장자로 재인코딩 불가 항목을 구분한다.
  */
-export const ENCODED_VIBE_EXTENSION = '.nais3vibe'
+const ENCODED_VIBE_EXTENSION = '.nais3vibe'
 /** 메타데이터에 information extracted가 없을 때 (NAI 기본값) */
 const METADATA_VIBE_DEFAULT_IE = 1
 
@@ -145,7 +145,7 @@ const REF_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp']
 /** 앱 안 경로로 받는 원본 크기 상한 — 생성 이미지는 수 MB 수준 */
 const MAX_REF_IMAGE_BYTES = 64 * 1024 * 1024
 
-export interface RefImageSource {
+interface RefImageSource {
   /** 표시 이름 (확장자 없이) */
   name: string
   /** 원본 바이트 — 한 장씩 처리하도록 지연 로드 (읽을 수 없으면 null) */
@@ -156,7 +156,7 @@ export interface RefImageSource {
  * 원본 버퍼들 → refs/에 저장 + 썸네일 생성 + 행 삽입 (다이얼로그·경로·드롭 공용).
  * 내용이 PNG/JPEG/WebP가 아니거나 디코딩에 실패한 항목은 건너뛰고, 추가된 개수를 반환한다.
  */
-export async function insertRefImages(
+async function insertRefImages(
   kind: Kind,
   folderId: number | null,
   sources: RefImageSource[]

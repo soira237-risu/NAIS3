@@ -21,7 +21,7 @@ export interface NaiAccountBalance {
   failure?: Error
 }
 
-export interface NaiAccountSelection {
+interface NaiAccountSelection {
   account: StoredNaiAccount
   balance?: NaiAccountBalance
   rotated: boolean
@@ -93,12 +93,4 @@ export async function previewNaiAccountForGeneration(
 
 export function commitNaiAccountSelection(selection: NaiAccountSelection): void {
   if (selection.rotated) setActiveNaiAccount(selection.account.id)
-}
-
-export async function resolveNaiAccountForGeneration(
-  usesV5Usage: boolean
-): Promise<NaiAccountSelection | null> {
-  const selection = await previewNaiAccountForGeneration(usesV5Usage)
-  if (selection) commitNaiAccountSelection(selection)
-  return selection
 }

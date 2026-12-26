@@ -32,7 +32,17 @@ vi.mock('../src/main/nai/client', () => ({
   fetchAnlasBalance: async (token: string) => balances[token]
 }))
 
-const { resolveNaiAccountForGeneration } = await import('../src/main/nai/account-router')
+const { commitNaiAccountSelection, previewNaiAccountForGeneration } =
+  await import('../src/main/nai/account-router')
+
+// 생성 경로(main/index.ts)와 같은 순서: 고른 뒤 확정한다
+async function resolveNaiAccountForGeneration(
+  usesV5Usage: boolean
+): ReturnType<typeof previewNaiAccountForGeneration> {
+  const selection = await previewNaiAccountForGeneration(usesV5Usage)
+  if (selection) commitNaiAccountSelection(selection)
+  return selection
+}
 
 describe('NAI 계정 자동 전환 설정', () => {
   beforeEach(() => {

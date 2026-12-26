@@ -141,7 +141,7 @@ export function ensureSearchSchema(db: Database.Database): void {
 }
 
 /** 색인을 비운다 — 다음 백필이 처음부터 다시 만든다 (테스트·복구용) */
-export function resetSearchIndex(db: Database.Database): void {
+function resetSearchIndex(db: Database.Database): void {
   db.transaction(() => {
     db.prepare('DELETE FROM image_search_meta').run()
     db.prepare('DELETE FROM library_search_meta').run()

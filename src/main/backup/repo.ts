@@ -330,9 +330,3 @@ export function importLegacyJson(
   const { database, skippedFiles } = legacyNais3ToBackupDatabase(data)
   return { ...restoreBackupDatabase(database, options), skippedFiles }
 }
-
-// Compatibility exports for existing main-process call sites.
-export const exportAll = exportLegacyJson
-export function importAll(data: Record<string, unknown>): { imported: number } {
-  return importLegacyJson(data)
-}

@@ -13,8 +13,6 @@ import {
 } from './request'
 import { readImageStream } from './stream'
 
-export { NaiHttpError, parseSubscriptionResponse }
-
 /**
  * NAI HTTP 클라이언트. 메인 프로세스 전용 (CORS/CSP 무관).
  * 응답 zip 해제·파일 저장은 큐 쪽 책임 — 여기는 순수 API 호출만.
@@ -30,7 +28,7 @@ function headers(token: string): Record<string, string> {
 }
 
 /** 토큰 확인을 기다리는 최대 시간 — 온보딩·계정 설정이 확인하는 동안 조작을 막으므로 끝이 있어야 한다 */
-export const VERIFY_TOKEN_TIMEOUT_MS = 15_000
+const VERIFY_TOKEN_TIMEOUT_MS = 15_000
 
 export async function verifyToken(
   token: string,

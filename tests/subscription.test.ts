@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { parseSubscriptionResponse, verifyToken } from '../src/main/nai/client'
+import { verifyToken } from '../src/main/nai/client'
+import { parseSubscriptionResponse } from '../src/shared/subscription'
 
 describe('V5 Opus usage 응답', () => {
   it('subscription 응답의 충전 게이지와 Anlas를 함께 정규화한다', () => {

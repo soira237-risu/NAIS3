@@ -14,7 +14,7 @@ export interface CharacterPromptInput {
 
 /**
  * UC 프리셋 인덱스 (NAI 웹 실캡처 확정): 0=Heavy, 1=Light, 3=Human Focus, 4=None. 2는 미사용.
- * 실제 병합되는 텍스트는 main/nai/payload.ts의 UC_PRESETS_V45_FULL 참조.
+ * 실제 병합되는 텍스트는 shared/nai-presets.ts의 UC_PRESETS_V45_FULL 참조.
  */
 export type UcPresetIndex = 0 | 1 | 2 | 3 | 4
 
