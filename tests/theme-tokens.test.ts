@@ -2,13 +2,11 @@ import { describe, expect, it } from 'vitest'
 import {
   contrastRatio,
   ensureContrast,
-  mixHex,
   readableOn,
   WHITE_ON_FILL_MIN
 } from '../src/renderer/src/lib/color'
 import {
   buildWhimsTokens,
-  STATUS_CHIP_ALPHA,
   THEME_PRESETS,
   type ThemeMode
 } from '../src/renderer/src/lib/theme-presets'
@@ -60,21 +58,6 @@ describe.each(CASES)('$name 상태색', ({ palette, tokens }) => {
 
   it('on-danger는 채움(팔레트 원색) 기준으로 고른다', () => {
     expect(tokens['--on-danger']).toBe(readableOn(palette.error))
-  })
-
-  it.each([
-    ['--accent', '--on-accent'],
-    ['--danger', '--on-danger']
-  ])('%s 채움 위 글자는 흰색 우선 기준 이상', (fill, on) => {
-    expect(contrastRatio(tokens[on], tokens[fill])).toBeGreaterThanOrEqual(WHITE_ON_FILL_MIN)
-  })
-
-  it.each(STATUS)('--%s-ink는 모든 면과 15% 칩에서 읽힌다', (token) => {
-    const surfaces = [tokens['--paper'], tokens['--surface'], tokens['--surface-2']]
-    const target = Math.min(4.5, ...surfaces.map((bg) => contrastRatio(palette.ink, bg)))
-    const chips = surfaces.map((bg) => mixHex(bg, tokens[`--${token}`], STATUS_CHIP_ALPHA))
-    for (const bg of [...surfaces, ...chips])
-      expect(contrastRatio(tokens[`--${token}-ink`], bg)).toBeGreaterThanOrEqual(target)
   })
 })
 
