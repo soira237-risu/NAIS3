@@ -517,8 +517,7 @@ describe('server files: expiry and start-up', () => {
   it('deletes unused uploads and unfetched downloads after the time limit', async () => {
     vi.resetModules()
     const { FileTransfer } = await import('../src/server/http/file-transfer')
-    const { runInDialogScope } = await import('../src/server/electron-shim/dialog')
-    const { showSaveDialog } = await import('../src/server/electron-shim/dialog')
+    const { runInDialogScope, showSaveDialog } = await import('../src/server/electron-shim/dialog')
     let clock = 1_000
     const tempDir = join(workDir, 'expiry')
     const transfer = new FileTransfer(tempDir, { ttlMs: 100, now: () => clock })
