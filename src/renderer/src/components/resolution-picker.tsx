@@ -52,9 +52,7 @@ export function ResolutionPicker({
   const isCurrent = (rw: number, rh: number): boolean => rw === width && rh === height
 
   const doAdd = (): void => {
-    const nw = Number(w)
-    const nh = Number(h)
-    if (!nw || !nh) return
+    if (!canAddCustom) return
     const item = add(nw, nh, lastEditedDimension)
     if (item) {
       onPick(item.width, item.height)
