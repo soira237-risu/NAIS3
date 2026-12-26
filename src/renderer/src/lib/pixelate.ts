@@ -7,6 +7,8 @@
  * 4) 원본 크기 유지면 최근접 확대로 다시 키운다
  * 캔버스 API에 의존하지 않아 테스트에서 그대로 검증할 수 있다.
  */
+import { mixHex } from './color'
+
 export interface PixelBuffer {
   data: Uint8ClampedArray<ArrayBuffer>
   width: number
@@ -46,19 +48,12 @@ export type PixelateTonePreset = keyof typeof PIXELATE_TONE_PRESETS
 
 /** 고른 색 하나로 만드는 색 띠 — 거의 검정 → 그 색 → 거의 흰색 */
 export function customToneRamp(hex: string): string[] {
-  const [r, g, b] = parseHex(hex)
-  const mix = (t: number, to: number): string =>
-    toHex([r, g, b].map((c) => c + (to - c) * t) as [number, number, number])
-  return [mix(0.88, 0), hex, mix(0.85, 255)]
+  return [mixHex(hex, '#000000', 0.88), hex, mixHex(hex, '#ffffff', 0.85)]
 }
 
 function parseHex(hex: string): [number, number, number] {
   const n = parseInt(hex.slice(1, 7), 16) || 0
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
-}
-
-function toHex(rgb: [number, number, number]): string {
-  return `#${rgb.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`
 }
 
 /** 불투명 픽셀을 밝기에 따라 색 띠로 다시 칠한다 (제자리 수정) */
