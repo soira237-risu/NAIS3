@@ -70,13 +70,35 @@ export function setSearchProgressListener(listener: (status: SearchIndexStatus) 
   progressListener = listener
 }
 
+/**
+ * 연결마다 한 번만 준비한다 — 백필은 행마다 upsert하므로 매번 prepare하면 10만 장에서 몇 초가 된다.
+ * 백업 복원은 연결을 바꾸므로 연결을 키로 둔다
+ */
+function cachedStatement(
+  cache: WeakMap<Database.Database, Database.Statement>,
+  db: Database.Database,
+  sql: string
+): Database.Statement {
+  let statement = cache.get(db)
+  if (!statement) {
+    statement = db.prepare(sql)
+    cache.set(db, statement)
+  }
+  return statement
+}
+
+const imageUpserts = new WeakMap<Database.Database, Database.Statement>()
+const libraryUpserts = new WeakMap<Database.Database, Database.Statement>()
+
 function upsertImageDoc(
   db: Database.Database,
   id: number,
   doc: SearchDocument,
   createdAt: string
 ): void {
-  db.prepare(
+  cachedStatement(
+    imageUpserts,
+    db,
     `INSERT INTO image_search_meta
        (image_id, kind, model_id, seed, created_at, prompt_text, artist_text, character_text)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -102,7 +124,9 @@ function upsertLibraryDoc(
   doc: SearchDocument,
   createdAt: string
 ): void {
-  db.prepare(
+  cachedStatement(
+    libraryUpserts,
+    db,
     `INSERT INTO library_search_meta
        (library_image_id, kind, model_id, seed, created_at, name_text, prompt_text, artist_text,
         character_text)
