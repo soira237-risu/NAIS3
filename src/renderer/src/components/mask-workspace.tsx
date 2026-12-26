@@ -30,7 +30,7 @@ import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Slider } from './ui/slider'
 import { Switch } from './ui/switch'
 import { useImageViewport } from '../lib/image-viewport'
-import { hasOpenModal } from '../lib/modal-guard'
+import { hasOpenModal, isEditableTarget } from '../lib/modal-guard'
 import { ZoomControls } from './image-viewport'
 
 type MaskTool = 'brush' | 'erase' | 'rectangle'
@@ -306,14 +306,7 @@ export function MaskWorkspace({
       // 대화상자 밖(디렉터 화면 안)에 놓인 작업대는 앱 모달이 위에 떠 있으면 단축키를 넘긴다.
       // 대화상자 안의 작업대(escapeHandlerRef를 받은 쪽)는 자기 대화상자가 곧 모달이라 검사하지 않는다
       if (!escapeHandlerRef && hasOpenModal()) return
-      const target = event.target as HTMLElement | null
-      if (
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLTextAreaElement ||
-        target instanceof HTMLSelectElement ||
-        target?.isContentEditable
-      )
-        return
+      if (isEditableTarget(event.target, { select: true })) return
       const hasMod = event.metaKey || event.ctrlKey
       if (hasMod && event.code === 'KeyZ') {
         event.preventDefault()
