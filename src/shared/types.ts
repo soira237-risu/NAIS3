@@ -885,6 +885,7 @@ export interface IpcInvokeMap {
   /** 특정 프리셋의 씬 목록 */
   'scenes:list': { req: { presetId: number }; res: { items: Scene[] } }
   'scenes:create': { req: { presetId: number; name: string }; res: { id: number } }
+  /** One scene as its card in scenes:list shows it (cover, image count, favorite); null if gone */
   'scenes:get': { req: { id: number }; res: { scene: Scene | null } }
   'scenes:update': {
     req: {

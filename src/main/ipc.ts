@@ -111,6 +111,7 @@ import {
   listScenes,
   createScene,
   getScene,
+  getSceneCard,
   getPresetName,
   updateScene,
   duplicateScene,
@@ -589,7 +590,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
   handle('scenes:list', ({ presetId }) => ({ items: listScenes(presetId) }))
   handle('scenes:create', ({ presetId, name }) => ({ id: createScene(presetId, name) }))
-  handle('scenes:get', ({ id }) => ({ scene: getScene(id) }))
+  handle('scenes:get', ({ id }) => ({ scene: getSceneCard(id) }))
   handle('scenes:update', ({ id, patch }) => {
     updateScene(id, patch)
   })
