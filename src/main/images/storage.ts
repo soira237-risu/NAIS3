@@ -14,7 +14,12 @@ import type {
 import { getDb } from '../db'
 import { getSetting } from '../db/settings'
 import { indexImage, isSearchAvailable } from '../search/indexer'
-import { buildSearchWhere, countSearchMatches, HISTORY_SCOPE } from '../search/query'
+import {
+  buildSearchWhere,
+  countFilteredMatches,
+  HISTORY_SCOPE,
+  recountWithoutFts
+} from '../search/query'
 import { compileSearchFilter } from '../../shared/search-query'
 
 /**
@@ -422,19 +427,9 @@ export function listImages(
   }
 
   const where = buildSearchWhere(db, HISTORY_SCOPE, search)
-  // 검색어만 걸렸으면 FTS에서 바로 센다 — meta를 맞는 행마다 찾아가지 않는다 (20만 장 ~60 → ~7 ms)
-  const total =
-    where.ftsMatch !== undefined
-      ? countSearchMatches(
-          db,
-          'SELECT COUNT(*) FROM image_search_fts WHERE image_search_fts MATCH ?',
-          [where.ftsMatch]
-        )
-      : countSearchMatches(
-          db,
-          `SELECT COUNT(*) FROM image_search_meta m WHERE ${where.sql}`,
-          where.params
-        )
+  // 검색어만 걸렸으면 FTS에서 바로 센다 (FTS가 meta와 문서 수까지 맞을 때만)
+  const counted = countFilteredMatches(db, HISTORY_SCOPE, where)
+  let total = counted.total
   // 맞는 행이 없거나 그 너머의 페이지면 목록을 찾지 않는다 — 한글 검색어는 찾는 것만으로 meta 전체를 훑는다
   if (offset >= total) return { total, unfilteredTotal, items: [] }
   const rows = db
@@ -447,6 +442,11 @@ export function listImages(
        ORDER BY i.id DESC`
     )
     .all(...where.params, limit, offset) as HistoryRow[]
+  // FTS로 센 수만큼 행이 없으면(FTS에만 남은 문서) 그 수는 틀렸다 — meta로 다시 세어 돌려준다.
+  // FTS로 센 수는 meta로 센 수보다 작을 수 없으므로(meta 쪽도 같은 FTS로 찾는다) 이 쪽만 보면 된다
+  if (counted.fromFts && rows.length < Math.min(limit, total - offset)) {
+    total = recountWithoutFts(db, HISTORY_SCOPE, where)
+  }
   return { total, unfilteredTotal, items: rows.map(toHistoryItem) }
 }
 

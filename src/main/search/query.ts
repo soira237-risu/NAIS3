@@ -18,7 +18,7 @@ import type { SearchFacetCount, SearchFacets } from '../../shared/types'
  * 맞지 않으므로 정규화 텍스트에 instr로 찾는다.
  */
 
-interface SearchScope {
+export interface SearchScope {
   meta: 'image_search_meta' | 'library_search_meta'
   fts: 'image_search_fts' | 'library_search_fts'
   id: 'image_id' | 'library_image_id'
@@ -44,8 +44,9 @@ export interface SqlWhere {
   sql: string
   params: unknown[]
   /**
-   * 조건이 모두 FTS 검색어(부정 없음)일 때 그 교집합을 FTS5 식 하나로 쓴 것. FTS는 meta와 트리거로
-   * 한 행씩 맞물려 있으므로 `COUNT(*) … MATCH ftsMatch`가 meta를 행마다 찾아가는 COUNT와 같다
+   * 조건이 모두 FTS 검색어(부정 없음)일 때 그 교집합을 FTS5 식 하나로 쓴 것. FTS가 meta와 트리거로
+   * 한 행씩 맞물려 있으면 `COUNT(*) … MATCH ftsMatch`가 meta를 행마다 찾아가는 COUNT와 같다
+   * (countFilteredMatches가 문서 수로 확인하고, 어긋나면 meta로 센다)
    */
   ftsMatch?: string
 }
@@ -189,6 +190,8 @@ interface CountCache {
   changes: number
   dataVersion: number
   counts: Map<string, number>
+  /** FTS 표 이름 → 그 FTS의 문서 수가 meta 행 수와 같은가 (이 DB 상태에서 한 번 잰다) */
+  ftsInSync: Map<string, boolean>
 }
 
 const countCaches = new WeakMap<Database.Database, CountCache>()
@@ -197,15 +200,24 @@ function paramKey(value: unknown): string {
   return `${typeof value}:${String(value)}`
 }
 
-/** `sql`(COUNT 한 값을 내는 문장)의 결과 — DB가 그대로면 직전 값을 재사용한다 */
-export function countSearchMatches(db: Database.Database, sql: string, params: unknown[]): number {
+/** 이 연결의 COUNT 캐시 — 그사이 이 연결의 쓰기나 다른 연결의 커밋이 있었으면 비운다 */
+function currentCountCache(db: Database.Database): CountCache {
   const changes = db.prepare('SELECT total_changes()').pluck().get() as number
   const dataVersion = db.pragma('data_version', { simple: true }) as number
   let cache = countCaches.get(db)
   if (!cache || cache.changes !== changes || cache.dataVersion !== dataVersion) {
-    cache = { changes, dataVersion, counts: new Map() }
+    cache = { changes, dataVersion, counts: new Map(), ftsInSync: new Map() }
     countCaches.set(db, cache)
   }
+  return cache
+}
+
+function cachedCount(
+  db: Database.Database,
+  cache: CountCache,
+  sql: string,
+  params: unknown[]
+): number {
   const key = [sql, ...params.map(paramKey)].join('\u0000')
   const cached = cache.counts.get(key)
   if (cached !== undefined) return cached
@@ -217,6 +229,77 @@ export function countSearchMatches(db: Database.Database, sql: string, params: u
   if (cache.counts.size >= COUNT_CACHE_SIZE) cache.counts.clear()
   cache.counts.set(key, count)
   return count
+}
+
+/**
+ * FTS5 색인의 문서 수. `<fts>_data`의 id 1 행(averages 레코드)은 문서 수를 SQLite varint로 먼저 적고
+ * 열마다 토큰 수를 잇는다 — FTS5가 문서를 넣고 뺄 때마다 같은 트랜잭션에서 고친다. 행이 없거나 읽을 수
+ * 없으면 null (그때는 FTS로 세지 않는다). 20만 장에서도 한 행만 읽는다 (차가운 캐시 1~4 ms)
+ */
+function ftsDocumentCount(db: Database.Database, fts: string): number | null {
+  const block = db.prepare(`SELECT block FROM ${fts}_data WHERE id = 1`).pluck().get()
+  if (!Buffer.isBuffer(block) || block.length === 0) return null
+  let value = 0
+  for (let i = 0; i < 9; i++) {
+    if (i >= block.length) return null
+    const byte = block[i]
+    if (i === 8) return value * 256 + byte
+    value = value * 128 + (byte & 0x7f)
+    if ((byte & 0x80) === 0) return value
+  }
+  return null
+}
+
+/**
+ * FTS 문서 수가 meta 행 수와 같은가. FTS는 트리거로 meta와 한 행씩 맞물리지만, 손상·트리거 없이 쓴
+ * 행 등으로 어긋나면 FTS에만 남은 문서가 FTS COUNT에 끼어 전체 수가 부푼다. 문서 수까지 같을 때만 FTS로
+ * 센다. 이 DB 상태에서 한 번만 잰다 (meta COUNT는 가장 작은 인덱스를 훑는다: 20만 장 따뜻 ~0.05 ms,
+ * 차가운 캐시 ~40 ms — 앱은 시작할 때 색인 상태를 세면서 그 인덱스를 이미 읽어 둔다)
+ */
+function ftsInSync(db: Database.Database, scope: SearchScope, cache: CountCache): boolean {
+  const known = cache.ftsInSync.get(scope.fts)
+  if (known !== undefined) return known
+  const documents = ftsDocumentCount(db, scope.fts)
+  const inSync =
+    documents !== null &&
+    documents === (db.prepare(`SELECT COUNT(*) FROM ${scope.meta}`).pluck().get() as number)
+  cache.ftsInSync.set(scope.fts, inSync)
+  return inSync
+}
+
+const metaCountSql = (scope: SearchScope, where: SqlWhere): string =>
+  `SELECT COUNT(*) FROM ${scope.meta} m WHERE ${where.sql}`
+
+/**
+ * 필터에 맞는 행 수. 조건이 모두 FTS 검색어이고 FTS가 meta와 맞으면 FTS에서 바로 센다 — meta를 맞는
+ * 행마다 찾아가지 않는다 (20만 장 첫 쪽 76 → 23 ms). 트랜잭션 안에서는 FTS의 문서 수가 아직 적히지
+ * 않았을 수 있어 meta로 센다. fromFts면 목록이 덜 찼을 때 recountWithoutFts로 고친다
+ */
+export function countFilteredMatches(
+  db: Database.Database,
+  scope: SearchScope,
+  where: SqlWhere
+): { total: number; fromFts: boolean } {
+  const cache = currentCountCache(db)
+  if (where.ftsMatch !== undefined && !db.inTransaction && ftsInSync(db, scope, cache)) {
+    const sql = `SELECT COUNT(*) FROM ${scope.fts} WHERE ${scope.fts} MATCH ?`
+    return { total: cachedCount(db, cache, sql, [where.ftsMatch]), fromFts: true }
+  }
+  return { total: cachedCount(db, cache, metaCountSql(scope, where), where.params), fromFts: false }
+}
+
+/**
+ * FTS로 센 수가 목록과 맞지 않았다 (쪽이 그 수보다 덜 찼다) — FTS에 meta 없는 문서가 있다는 뜻이다.
+ * 이 DB 상태에서는 더 이상 FTS로 세지 않고 meta로 다시 센다
+ */
+export function recountWithoutFts(
+  db: Database.Database,
+  scope: SearchScope,
+  where: SqlWhere
+): number {
+  const cache = currentCountCache(db)
+  if (!db.inTransaction) cache.ftsInSync.set(scope.fts, false)
+  return cachedCount(db, cache, metaCountSql(scope, where), where.params)
 }
 
 // ── 집계 (필터 팝오버) ─────────────────────────────────
