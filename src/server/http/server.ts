@@ -6,7 +6,7 @@ import { FileTransfer } from './file-transfer'
 import { DEFAULT_BODY_LIMIT, handleInvoke, handleThumbs, sendJson } from './invoke'
 import { serveMedia } from './media'
 import { isHostAllowed, isSameOriginRequest } from './security'
-import { LatestPreview, PREVIEW_PATH } from './previews'
+import { LatestPreview, PREVIEW_PATH, PREVIEW_PULL_PARAM, PREVIEW_PULL_VALUE } from './previews'
 import { EventStreams, eventFrame, isValidClientId } from './sse'
 import { serveStatic } from './static-files'
 
@@ -18,6 +18,8 @@ import { serveStatic } from './static-files'
 //   POST /api/thumbs            card thumbnails a client is missing (see ./thumb-refs)
 //   POST /api/upload            a file for an open dialog (see ./file-transfer)
 //   GET  /api/download/:token   a file a save dialog produced, once
+//   GET  /api/preview           the newest generation preview, for streams opened with
+//                               &previews=pull (see ./previews)
 //   GET  /media?...             the nais-image:// protocol
 //   GET  /healthz               200 once the main process has opened the database
 //   GET  anything else          the built web client
@@ -103,18 +105,21 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
   const bodyLimit = options.bodyLimit ?? DEFAULT_BODY_LIMIT
   const bootId = options.bootId ?? randomUUID()
   const events = new EventStreams(options.keepAliveMs)
-  const previews = new LatestPreview()
-  const stopBroadcasts = onBroadcast((channel, args) => {
-    if (channel === 'generation:progress') {
-      events.broadcast(channel, previews.take(args[0]))
-      return
-    }
-    if (channel === 'queue:changed' && !isGenerating(args[0])) previews.clear()
-    events.broadcast(channel, args[0])
-  })
+  const stopBroadcasts = onBroadcast((channel, args) => events.broadcast(channel, args[0]))
   const files = options.tempDir
     ? new FileTransfer(options.tempDir, { uploadLimit: options.uploadLimit })
     : null
+  // Streams that ask for it (&previews=pull) get previewSeq and pull the picture from
+  // /api/preview; the others get it inline as before (see ./previews)
+  const previews = new LatestPreview()
+  const pullStreams = new WeakSet<ServerResponse>()
+  events.perStream('generation:progress', (payload) => {
+    const pulled = previews.take(payload)
+    return (res) => (pullStreams.has(res) ? pulled : payload)
+  })
+  const stopPreviews = onBroadcast((channel, args) => {
+    if (channel === 'queue:changed' && !isGenerating(args[0])) previews.clear()
+  })
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.setHeader('x-content-type-options', 'nosniff')
@@ -210,6 +215,9 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
         isValidClientId(client) ? client : null,
         eventFrame(HELLO_EVENT, { bootId })
       )
+      if (new URLSearchParams(search).get(PREVIEW_PULL_PARAM) === PREVIEW_PULL_VALUE) {
+        pullStreams.add(res)
+      }
       return
     }
     if (path === PREVIEW_PATH) {
@@ -260,6 +268,7 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
     },
     close() {
       stopBroadcasts()
+      stopPreviews()
       events.closeAll()
       files?.close()
       return new Promise((resolve) => {

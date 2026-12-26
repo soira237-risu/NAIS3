@@ -22,6 +22,11 @@ export function eventFrame(channel: string, payload: unknown): string {
 
 export class EventStreams {
   private readonly clients = new Map<string, Set<ServerResponse>>()
+  /** Channels whose broadcasts carry a payload per stream (perStream) */
+  private readonly perStreamChannels = new Map<
+    string,
+    (payload: unknown) => (res: ServerResponse) => unknown
+  >()
   private readonly keepAlive: NodeJS.Timeout
   private closed = false
   private anonymous = 0
@@ -84,8 +89,35 @@ export class EventStreams {
 
   /** Sends an event to every stream. */
   broadcast(channel: string, payload: unknown): void {
+    const perStream = this.perStreamChannels.get(channel)
+    if (perStream) return this.broadcastEach(channel, perStream(payload))
     if (!CHANNEL.test(channel)) return
     this.writeAll(eventFrame(channel, payload))
+  }
+
+  /**
+   * Lets the broadcasts of `channel` carry a payload per stream: `payloadFor` gets the broadcast
+   * payload once and returns what each stream gets.
+   */
+  perStream(
+    channel: string,
+    payloadFor: (payload: unknown) => (res: ServerResponse) => unknown
+  ): void {
+    this.perStreamChannels.set(channel, payloadFor)
+  }
+
+  /** Sends an event to every stream; one frame per distinct payload, shared by those streams. */
+  private broadcastEach(channel: string, payloadFor: (res: ServerResponse) => unknown): void {
+    if (!CHANNEL.test(channel)) return
+    const frames = new Map<unknown, string>()
+    for (const streams of this.clients.values()) {
+      for (const res of streams) {
+        const payload = payloadFor(res)
+        let frame = frames.get(payload)
+        if (frame === undefined) frames.set(payload, (frame = eventFrame(channel, payload)))
+        this.write(res, frame)
+      }
+    }
   }
 
   /** Sends an event to the streams of one client. */

@@ -19,6 +19,8 @@ export const NAIS_IMAGE_PREFIX = 'nais-image://local/'
 export const PREVIEW_PATH = '/api/preview'
 const PREVIEW_SEQ_HEADER = 'x-nais-preview-seq'
 const PREVIEW_ID_HEADER = 'x-nais-preview-id'
+/** Asks the event stream for `previewSeq` in place of inline pictures */
+const PREVIEW_PULL_QUERY = 'previews=pull'
 export const MEDIA_PATH = '/media'
 
 /**
@@ -270,7 +272,8 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   }
 
   // Generation previews (src/server/http/previews.ts): the event says a newer one exists; it is
-  // fetched when no fetch is running, so a slow link gets fewer previews instead of a backlog
+  // fetched when no fetch is running, so a slow link gets fewer previews instead of a backlog.
+  // An event with the picture inline (a server from before this) is handed on as it is
   let previewWanted = 0
   let previewHave = 0
   let previewFetching = false
@@ -445,7 +448,9 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
       reconnectTimer = undefined
     }
     source?.close()
-    const current = options.createEventSource(`/api/events?client=${encodeURIComponent(clientId)}`)
+    const current = options.createEventSource(
+      `/api/events?client=${encodeURIComponent(clientId)}&${PREVIEW_PULL_QUERY}`
+    )
     source = current
     options.onEventSource?.(current)
     current.addEventListener('open', () => {

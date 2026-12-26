@@ -209,7 +209,7 @@ describe('server client: events', () => {
   it('shares one EventSource for this client and parses payloads', async () => {
     const { api, source } = makeApi({})
     expect(FakeEventSource.instances).toHaveLength(1)
-    expect(source().url).toBe('/api/events?client=client-1')
+    expect(source().url).toBe('/api/events?client=client-1&previews=pull')
 
     const progress = vi.fn()
     const progressAgain = vi.fn()
@@ -282,6 +282,18 @@ describe('server client: events', () => {
     await vi.waitFor(() => expect(previewCalls).toHaveLength(3))
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(progress).toHaveBeenCalledTimes(6)
+  })
+
+  it('hands on a preview a server sends inline (one from before pulling) without fetching', async () => {
+    const fetchImpl = vi.fn() as unknown as typeof fetch
+    const { api, source } = makeApi({}, { fetch: fetchImpl })
+    const progress = vi.fn()
+    api.on('generation:progress', progress)
+    source().fire('queue:changed', '{"items":[{"id":"a","state":"generating"}]}')
+    source().fire('generation:progress', '{"id":"a","stepIx":1,"totalSteps":3,"previewPng":"iVBO"}')
+    expect(progress).toHaveBeenCalledWith({ id: 'a', stepIx: 1, totalSteps: 3, previewPng: 'iVBO' })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 
   it('re-reads queue and balance after a reconnect, not on the first connect', async () => {
