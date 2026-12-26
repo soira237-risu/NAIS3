@@ -33,7 +33,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Scene, SceneCast } from '@shared/types'
 import { RESOLUTIONS, imageUrl, thumbnailFallback } from '../lib/constants'
-import { isWebRuntime } from '../lib/compact'
+import { isWebRuntime, useCompactLayout } from '../lib/compact'
 import { useT } from '../lib/i18n'
 import { useGenerationStore } from '../stores/generation-store'
 import { loadCasts, useScenesStore } from '../stores/scenes-store'
@@ -41,7 +41,6 @@ import { useResolutionsStore } from '../stores/resolutions-store'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
-import { useCompactLayout } from '../lib/compact'
 import { mouseDragListeners, signalTouchDragStart, useDragSensors } from '../lib/dnd-sensors'
 import { LazyRow, LazyRows } from './lazy-row'
 import { ReserveCount } from './reserve-count'
@@ -96,91 +95,84 @@ function PresetDropdown(): React.JSX.Element {
   }
 
   return (
-    <>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
-          <button className="flex h-8 min-w-52 items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-[13px] font-medium hover:bg-surface-2 max-md:h-10 max-md:min-w-0 max-md:flex-1 max-md:basis-1/2">
-            <span className="min-w-0 flex-1 truncate text-left">
-              {active?.name ?? t('ui.preset')}
-            </span>
-            <ChevronDown size={14} className="shrink-0 text-muted" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-1">
-          <div className="max-h-64 overflow-y-auto overflow-x-hidden no-scrollbar">
-            {/* 드래그로 순서 변경 */}
-            <SortableList
-              ids={presets.map((p) => p.id)}
-              onReorder={(ids) => void reorderPresets(ids)}
-            >
-              {presets.map((p) => (
-                <SortableRow
-                  key={p.id}
-                  id={p.id}
-                  className="group gap-1"
-                  onTap={() => choose(p.id)}
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button className="flex h-8 min-w-52 items-center gap-1.5 rounded-md border border-line bg-paper px-2.5 text-[13px] font-medium hover:bg-surface-2 max-md:h-10 max-md:min-w-0 max-md:flex-1 max-md:basis-1/2">
+          <span className="min-w-0 flex-1 truncate text-left">
+            {active?.name ?? t('ui.preset')}
+          </span>
+          <ChevronDown size={14} className="shrink-0 text-muted" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-1">
+        <div className="max-h-64 overflow-y-auto overflow-x-hidden no-scrollbar">
+          {/* 드래그로 순서 변경 */}
+          <SortableList
+            ids={presets.map((p) => p.id)}
+            onReorder={(ids) => void reorderPresets(ids)}
+          >
+            {presets.map((p) => (
+              <SortableRow key={p.id} id={p.id} className="group gap-1" onTap={() => choose(p.id)}>
+                <div
+                  className={cn(
+                    'flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px]',
+                    p.id === activePresetId && 'font-semibold text-accent-ink'
+                  )}
                 >
-                  <div
-                    className={cn(
-                      'flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px]',
-                      p.id === activePresetId && 'font-semibold text-accent-ink'
-                    )}
-                  >
-                    <span className="truncate">{p.name}</span>
-                  </div>
+                  <span className="truncate">{p.name}</span>
+                </div>
+                <button
+                  type="button"
+                  className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 max-md:p-1.5 max-md:opacity-100"
+                  onClick={async () => {
+                    setOpen(false)
+                    const name = await askText(t('ui.presetName'), p.name)
+                    if (name) void renamePreset(p.id, name)
+                  }}
+                  title={t('ui.rename')}
+                  aria-label={t('ui.rename')}
+                >
+                  <Pencil size={12} />
+                </button>
+                {presets.length > 1 && (
                   <button
                     type="button"
-                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 max-md:p-1.5 max-md:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 max-md:p-1.5 max-md:opacity-100"
                     onClick={async () => {
                       setOpen(false)
-                      const name = await askText(t('ui.presetName'), p.name)
-                      if (name) void renamePreset(p.id, name)
+                      if (
+                        await askConfirm(t('ui.deletePreset'), {
+                          message: t('ui.deletesTheValuePresetAndAllScenesInIt', p.name),
+                          confirmLabel: t('ui.delete'),
+                          danger: true
+                        })
+                      )
+                        void deletePreset(p.id)
                     }}
-                    title={t('ui.rename')}
-                    aria-label={t('ui.rename')}
+                    title={t('ui.delete')}
+                    aria-label={t('ui.delete')}
                   >
-                    <Pencil size={12} />
+                    <Trash2 size={12} />
                   </button>
-                  {presets.length > 1 && (
-                    <button
-                      type="button"
-                      className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 max-md:p-1.5 max-md:opacity-100"
-                      onClick={async () => {
-                        setOpen(false)
-                        if (
-                          await askConfirm(t('ui.deletePreset'), {
-                            message: t('ui.deletesTheValuePresetAndAllScenesInIt', p.name),
-                            confirmLabel: t('ui.delete'),
-                            danger: true
-                          })
-                        )
-                          void deletePreset(p.id)
-                      }}
-                      title={t('ui.delete')}
-                      aria-label={t('ui.delete')}
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  )}
-                </SortableRow>
-              ))}
-            </SortableList>
-          </div>
-          <div className="my-1 h-px bg-line" />
-          <button
-            type="button"
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-accent-ink hover:bg-surface-2"
-            onClick={async () => {
-              setOpen(false)
-              const name = await askText(t('ui.newPresetName'), t('ui.newPreset'))
-              if (name) void createPreset(name)
-            }}
-          >
-            <Plus size={14} /> {t('ui.newPreset')}
-          </button>
-        </PopoverContent>
-      </Popover>
-    </>
+                )}
+              </SortableRow>
+            ))}
+          </SortableList>
+        </div>
+        <div className="my-1 h-px bg-line" />
+        <button
+          type="button"
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] text-accent-ink hover:bg-surface-2"
+          onClick={async () => {
+            setOpen(false)
+            const name = await askText(t('ui.newPresetName'), t('ui.newPreset'))
+            if (name) void createPreset(name)
+          }}
+        >
+          <Plus size={14} /> {t('ui.newPreset')}
+        </button>
+      </PopoverContent>
+    </Popover>
   )
 }
 

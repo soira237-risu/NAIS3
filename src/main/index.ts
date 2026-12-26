@@ -271,7 +271,7 @@ const startup = app.whenReady().then(async () => {
       ? await normalizeInpaintMask(source.maskBase64, request.width, request.height)
       : undefined
     if (source?.maskBase64) {
-      // TODO(fixture): 인페인트 실캡처로 모델 스위칭 여부 확정 필요 (웹 enum에 -inpainting 존재)
+      // 웹 enum의 -inpainting 모델로 바꿔 보낸다 (인페인트 실캡처로는 아직 확인하지 못함)
       request = { ...request, model: inpaintingModelFor(request.model) }
     }
 
@@ -284,7 +284,7 @@ const startup = app.whenReady().then(async () => {
         ? {
             strength: source.strength,
             noise: source.noise,
-            // TODO(fixture): 캡처 1건에서 seed-1이었음 — 규칙 미확정이라 캡처값 방식 채택
+            // 웹 캡처 1건에서 seed-1이었다 — 규칙은 확인하지 못해 캡처값을 따른다
             extraNoiseSeed: Math.max(0, request.seed - 1),
             colorCorrect: false,
             imageBase64: source.imageBase64,
@@ -295,24 +295,23 @@ const startup = app.whenReady().then(async () => {
 
     // t2i·i2i·인페인트 모두 스트리밍으로 진행 미리보기 (인페인트는 서버가 스트림에서도 합성 확인됨,
     // i2i는 합성 단계가 없어 최종 프레임이 곧 결과). 스트리밍 설정 off면 전부 zip.
-    const streamingOn = getSetting('gen_streaming') !== '0'
-    const useZip = !streamingOn
-    const { png, sentPayload } = useZip
-      ? await generateImageZip(token, request, buildOpts, signal)
-      : await generateImageStream(
-          token,
-          request,
-          buildOpts,
-          (stepIx, preview) => {
-            broadcast('generation:progress', {
-              id,
-              stepIx,
-              totalSteps: effectiveSteps(request.model, request.steps),
-              previewPng: preview?.toString('base64')
-            })
-          },
-          signal
-        )
+    const { png, sentPayload } =
+      getSetting('gen_streaming') === '0'
+        ? await generateImageZip(token, request, buildOpts, signal)
+        : await generateImageStream(
+            token,
+            request,
+            buildOpts,
+            (stepIx, preview) => {
+              broadcast('generation:progress', {
+                id,
+                stepIx,
+                totalSteps: effectiveSteps(request.model, request.steps),
+                previewPng: preview?.toString('base64')
+              })
+            },
+            signal
+          )
 
     // Read the scene at save time from the queue-owned request: deleting the scene during
     // generation clears its sceneId (SQLite may hand the ID to a new scene). A scene that is
