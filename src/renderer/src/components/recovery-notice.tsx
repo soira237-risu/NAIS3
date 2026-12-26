@@ -9,7 +9,6 @@ import {
 } from '../lib/backup-recovery'
 import { useT } from '../lib/i18n'
 import { useLayoutStore } from '../stores/layout-store'
-import { toast } from '../stores/toast-store'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from './ui/dialog'
 
@@ -84,19 +83,9 @@ export function RecoveryNotice({ ready }: { ready: boolean }): React.JSX.Element
                 disabled={busy || restarting}
                 onClick={async () => {
                   setBusy(true)
-                  try {
-                    if (await restoreRecoverableBackup(backup)) {
-                      setRestarting(true)
-                      return
-                    }
-                  } catch (err) {
-                    toast(
-                      t(
-                        'ui.recoveryRestoreFailed',
-                        err instanceof Error ? err.message : String(err)
-                      ),
-                      'error'
-                    )
+                  if (await restoreRecoverableBackup(backup)) {
+                    setRestarting(true)
+                    return
                   }
                   setBusy(false)
                 }}

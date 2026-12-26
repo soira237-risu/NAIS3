@@ -63,18 +63,8 @@ export function ImportStep({ done, onDone, busy, onBusyChange }: StepProps): Rea
                 disabled={busy}
                 onClick={async () => {
                   onBusyChange(true)
-                  try {
-                    // 성공하면 앱이 다시 시작된다 — 그때까지 온보딩 이동을 잠가 둔다
-                    if (await restoreRecoverableBackup(found)) return
-                  } catch (err) {
-                    toast(
-                      t(
-                        'ui.recoveryRestoreFailed',
-                        err instanceof Error ? err.message : String(err)
-                      ),
-                      'error'
-                    )
-                  }
+                  // 성공하면 앱이 다시 시작된다 — 그때까지 온보딩 이동을 잠가 둔다
+                  if (await restoreRecoverableBackup(found)) return
                   onBusyChange(false)
                 }}
               >
