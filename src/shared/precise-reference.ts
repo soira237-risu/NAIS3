@@ -71,9 +71,7 @@ export function referenceTypeOptions(model: string): BaseReferenceType[] {
 export function referenceTypeForModel(type: CharRefType, model: string): CharRefType | null {
   if (modelCapabilities(model).outfitReferences) return type
   if (type === 'costume') return null
-  if (type === 'character_mainoutfit') return 'character'
-  if (type === 'character&style_anyoutfit') return 'character&style'
-  return type
+  return baseReferenceType(type)
 }
 
 /** Whether a request to this model sends references at all (V5 inpainting does not). */
