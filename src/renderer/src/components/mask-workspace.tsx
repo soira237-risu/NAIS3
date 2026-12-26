@@ -308,6 +308,7 @@ export function MaskWorkspace({
       if (!escapeHandlerRef && hasOpenModal()) return
       if (isEditableTarget(event.target, { select: true })) return
       const hasMod = event.metaKey || event.ctrlKey
+      const brushStep = brushSize >= 64 ? 8 : brushSize >= 24 ? 4 : 2 // [ ] 키 한 번의 크기 변화
       if (hasMod && event.code === 'KeyZ') {
         event.preventDefault()
         if (event.shiftKey) redo()
@@ -319,11 +320,9 @@ export function MaskWorkspace({
       else if (!hasMod && !event.altKey && event.code === 'KeyE') setTool('erase')
       else if (!hasMod && !event.altKey && event.code === 'KeyR') setTool('rectangle')
       else if (!hasMod && !event.altKey && event.key === '[') {
-        const step = brushSize >= 64 ? 8 : brushSize >= 24 ? 4 : 2
-        setAndPersistBrush(Math.max(2, brushSize - step))
+        setAndPersistBrush(Math.max(2, brushSize - brushStep))
       } else if (!hasMod && !event.altKey && event.key === ']') {
-        const step = brushSize >= 64 ? 8 : brushSize >= 24 ? 4 : 2
-        setAndPersistBrush(Math.min(maxBrush, brushSize + step))
+        setAndPersistBrush(Math.min(maxBrush, brushSize + brushStep))
       } else if (event.key === 'Escape') {
         event.preventDefault()
         handleEscape()
@@ -352,10 +351,14 @@ export function MaskWorkspace({
     setBrushSize(value)
     persist('inpaint_brush', value)
   }
-  function pushAction(action: MaskAction): void {
+  // 되돌린 뒤의 기록을 버리고 동작을 쌓는다 (그리기는 부르는 쪽 몫)
+  function recordAction(action: MaskAction): void {
     actions.current = actions.current.slice(0, historyIndex.current)
     actions.current.push(action)
     historyIndex.current = actions.current.length
+  }
+  function pushAction(action: MaskAction): void {
+    recordAction(action)
     // 획 도중이면 그 획이 기록상 이 동작 뒤에 오므로 순서대로 다시 그린다
     if (activeStroke.current) {
       replayHistory()
@@ -499,9 +502,7 @@ export function MaskWorkspace({
     } else if (activeStroke.current) {
       const action = activeStroke.current
       activeStroke.current = null
-      actions.current = actions.current.slice(0, historyIndex.current)
-      actions.current.push(action)
-      historyIndex.current = actions.current.length
+      recordAction(action)
       setHistoryVersion((version) => version + 1)
     }
   }
