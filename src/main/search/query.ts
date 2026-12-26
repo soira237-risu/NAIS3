@@ -43,6 +43,15 @@ export const LIBRARY_SCOPE: SearchScope = {
 export interface SqlWhere {
   sql: string
   params: unknown[]
+  /**
+   * 조건이 모두 FTS 검색어(부정 없음)일 때 그 교집합을 FTS5 식 하나로 쓴 것. FTS는 meta와 트리거로
+   * 한 행씩 맞물려 있으므로 `COUNT(*) … MATCH ftsMatch`가 meta를 행마다 찾아가는 COUNT와 같다
+   */
+  ftsMatch?: string
+}
+
+function ftsCondition(scope: SearchScope): string {
+  return `m.${scope.id} IN (SELECT rowid FROM ${scope.fts} WHERE ${scope.fts} MATCH ?)`
 }
 
 const placeholders = (n: number): string => Array.from({ length: n }, () => '?').join(',')
@@ -74,7 +83,7 @@ function textCondition(
     // 열 하나면 FTS5 열 필터, 'any'(전 열)면 필터 없이
     const phrase = ftsPhrase(term.text, columns.length === 1 ? columns[0] : undefined)
     if (phrase) {
-      parts.push(`m.${scope.id} IN (SELECT rowid FROM ${scope.fts} WHERE ${scope.fts} MATCH ?)`)
+      parts.push(ftsCondition(scope))
       params.push(phrase)
     }
   } else {
@@ -158,7 +167,13 @@ export function buildSearchWhere(
     conditions.push(term.negate ? `NOT ${condition}` : condition)
     params.push(...termParams)
   }
-  return { sql: conditions.length > 0 ? conditions.join(' AND ') : '1', params }
+  const sql = conditions.length > 0 ? conditions.join(' AND ') : '1'
+  // FTS 조건은 인자를 검색어 하나씩만 받으므로, 조건이 모두 그것이면 params가 곧 검색어들이다
+  const fts = ftsCondition(scope)
+  if (conditions.length > 0 && conditions.every((condition) => condition === fts)) {
+    return { sql, params, ftsMatch: params.map((phrase) => `(${String(phrase)})`).join(' AND ') }
+  }
+  return { sql, params }
 }
 
 // ── 검색 결과 수 ───────────────────────────────────────

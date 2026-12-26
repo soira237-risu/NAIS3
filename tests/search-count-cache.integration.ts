@@ -7,7 +7,10 @@ import { closeDb, getDb, getDbPath, initDb } from '../src/main/db'
 import { listImages } from '../src/main/images/storage'
 import { deleteImage, setImageFavorite } from '../src/main/scenes/repo'
 import { indexImage, initSearchIndex } from '../src/main/search/indexer'
+import { buildSearchWhere, HISTORY_SCOPE } from '../src/main/search/query'
 import { resetSearchIndex } from '../src/main/search/schema'
+import { compileSearchFilter } from '../src/shared/search-query'
+import type { ImageSearchFilter } from '../src/shared/types'
 
 const environment = vi.hoisted(() => ({ directory: '' }))
 vi.mock('electron', () => ({
@@ -62,7 +65,7 @@ function countPrepares(): () => number {
   const prepare = vi.spyOn(getDb(), 'prepare')
   return () =>
     prepare.mock.calls.filter(([sql]) =>
-      String(sql).startsWith('SELECT COUNT(*) FROM image_search_meta')
+      String(sql).startsWith('SELECT COUNT(*) FROM image_search_')
     ).length
 }
 
@@ -154,5 +157,66 @@ describe('filtered history without matches', () => {
     })
     expect(prepare.mock.calls.some(([sql]) => String(sql).includes('FROM images i'))).toBe(false)
     expect(listImages(60, 0, { query: 'night' }).items).toHaveLength(1)
+  })
+})
+
+describe('filtered history count straight from FTS', () => {
+  const filters: ImageSearchFilter[] = [
+    { query: 'night' },
+    { query: 'nig' },
+    { query: 'night sky' },
+    { query: '"night sky"' },
+    { query: 'night girl' },
+    { query: 'artist:wlop' },
+    { query: 'artist:wlop night' },
+    { query: 'character:miku' },
+    { query: 'artist:wlop character:miku' },
+    { query: '-night' },
+    { query: 'night -sky' },
+    { query: '미쿠' },
+    { query: 'night 미쿠' },
+    { query: '12345' },
+    { query: 'night', favoritesOnly: true },
+    { query: 'night', models: ['nai-diffusion-4-5-full'] },
+    { query: 'nomatch' }
+  ]
+
+  it('gives the same totals as counting the meta rows', () => {
+    addHistory('1girl, night sky, artist:wlop')
+    addHistory('2girls, night city, artist:mika_pikazo', true)
+    addHistory('miku, 하츠네 미쿠, artist:wlop, night')
+    addHistory('1girl, day sky')
+    addHistory('nightingale, girl')
+    const db = getDb()
+    db.prepare(
+      "UPDATE image_search_meta SET character_text = 'hatsune miku' WHERE image_id IN (1, 3)"
+    ).run()
+    for (const filter of filters) {
+      const search = compileSearchFilter(filter)
+      if (!search) throw new Error(`inactive filter ${JSON.stringify(filter)}`)
+      const where = buildSearchWhere(db, HISTORY_SCOPE, search)
+      const truth = db
+        .prepare(`SELECT COUNT(*) FROM image_search_meta m WHERE ${where.sql}`)
+        .pluck()
+        .get(...where.params)
+      expect({ filter, total: listImages(60, 0, filter).total }).toEqual({ filter, total: truth })
+    }
+  })
+
+  it('is used only when every condition is a positive FTS term', () => {
+    const fts = (filter: ImageSearchFilter): boolean => {
+      const search = compileSearchFilter(filter)
+      if (!search) throw new Error('inactive filter')
+      return buildSearchWhere(getDb(), HISTORY_SCOPE, search).ftsMatch !== undefined
+    }
+    expect(fts({ query: 'night' })).toBe(true)
+    expect(fts({ query: 'artist:wlop night' })).toBe(true)
+    expect(fts({ query: '-night' })).toBe(false)
+    expect(fts({ query: 'night -sky' })).toBe(false)
+    expect(fts({ query: '미쿠' })).toBe(false)
+    expect(fts({ query: 'night 미쿠' })).toBe(false)
+    expect(fts({ query: '12345' })).toBe(false)
+    expect(fts({ query: 'night', favoritesOnly: true })).toBe(false)
+    expect(fts({ query: 'night', models: ['nai-diffusion-4-5-full'] })).toBe(false)
   })
 })
