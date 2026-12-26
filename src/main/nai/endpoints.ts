@@ -14,3 +14,13 @@ export const ENDPOINTS = {
   subscription: `${NAI_HOST}/user/subscription`,
   upscale: `${NAI_HOST}/ai/upscale`
 } as const
+
+/** Headers of a JSON request to NAI. Electron-free, so the browser development gateway uses it too */
+export function naiHeaders(token: string): Record<string, string> {
+  return {
+    Authorization: `Bearer ${token.trim()}`,
+    'Content-Type': 'application/json',
+    // 500 에러 리포트용 상관관계 ID (docs/nai-api-2026-07.md)
+    'x-correlation-id': Math.random().toString(36).slice(2, 8)
+  }
+}

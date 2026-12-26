@@ -17,7 +17,7 @@ import {
   type CharacterReferenceOptions,
   type VibeOptions
 } from '../main/nai/payload'
-import { ENDPOINTS } from '../main/nai/endpoints'
+import { ENDPOINTS, naiHeaders } from '../main/nai/endpoints'
 import { upscaleRequest } from '../main/nai/upscale-request'
 import { inpaintingModelFor, isV5Model, modelCapabilities } from '../shared/nai-models'
 import { referencesSentFor, referenceTypeForModel } from '../shared/precise-reference'
@@ -34,14 +34,6 @@ import {
 const API_PREFIX = '/__nais/api/'
 const MAX_BODY_BYTES = 64 * 1024 * 1024
 let qwenTokenizer: ReturnType<typeof loadQwenTokenizer> | null = null
-
-function naiHeaders(token: string): Record<string, string> {
-  return {
-    Authorization: `Bearer ${token.trim()}`,
-    'Content-Type': 'application/json',
-    'x-correlation-id': Math.random().toString(36).slice(2, 8)
-  }
-}
 
 async function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = []
