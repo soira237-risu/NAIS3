@@ -8,14 +8,9 @@ import { migrations } from '../src/main/db/migrations'
 import { listLibrary } from '../src/main/library/repo'
 import { listScenes, sceneImages } from '../src/main/scenes/repo'
 import { thumbnailUrl } from '../src/shared/thumbnail-url'
+import { environment } from './support/electron-mock'
 
-const environment = vi.hoisted(() => ({ directory: '' }))
-vi.mock('electron', () => ({
-  app: { getPath: () => environment.directory, getLocale: () => 'en-US' },
-  BrowserWindow: {},
-  dialog: {},
-  safeStorage: { isEncryptionAvailable: () => false }
-}))
+vi.mock('electron', () => import('./support/electron-mock').then((m) => m.electronMock('en-US')))
 
 function plan(db: Database.Database, sql: string, ...params: unknown[]): string {
   return (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[])

@@ -7,14 +7,9 @@ import { listImages, thumbnailForUrl } from '../src/main/images/storage'
 import { listLibrary } from '../src/main/library/repo'
 import { listScenes, sceneImages } from '../src/main/scenes/repo'
 import { thumbnailUrl } from '../src/shared/thumbnail-url'
+import { environment } from './support/electron-mock'
 
-const environment = vi.hoisted(() => ({ directory: '' }))
-vi.mock('electron', () => ({
-  app: { getPath: () => environment.directory, getLocale: () => 'en-US' },
-  BrowserWindow: {},
-  dialog: {},
-  safeStorage: { isEncryptionAvailable: () => false }
-}))
+vi.mock('electron', () => import('./support/electron-mock').then((m) => m.electronMock('en-US')))
 
 const T1 = '2026-01-02 03:04:05'
 const T2 = '2026-02-03 04:05:06'

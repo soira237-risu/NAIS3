@@ -5,14 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDb, getDb, initDb } from '../src/main/db'
 import { addRefImagesFrom, createRefFolder, refImagePreview } from '../src/main/refs/repo'
 import sharp from '../src/main/sharp'
+import { environment } from './support/electron-mock'
 
-const environment = vi.hoisted(() => ({ directory: '' }))
-vi.mock('electron', () => ({
-  app: { getPath: () => environment.directory, getLocale: () => 'en-US' },
-  BrowserWindow: {},
-  dialog: {},
-  safeStorage: { isEncryptionAvailable: () => false }
-}))
+vi.mock('electron', () => import('./support/electron-mock').then((m) => m.electronMock('en-US')))
 
 function png(): Promise<Buffer> {
   return sharp({

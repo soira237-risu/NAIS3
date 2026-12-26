@@ -7,14 +7,9 @@ import { listImages } from '../src/main/images/storage'
 import { createStack, listLibrary } from '../src/main/library/repo'
 import { indexImage, initSearchIndex } from '../src/main/search/indexer'
 import { searchDocumentFromPayload } from '../src/shared/search-extract'
+import { environment } from './support/electron-mock'
 
-const environment = vi.hoisted(() => ({ directory: '' }))
-vi.mock('electron', () => ({
-  app: { getPath: () => environment.directory, getLocale: () => 'en-US' },
-  BrowserWindow: {},
-  dialog: {},
-  safeStorage: { isEncryptionAvailable: () => false }
-}))
+vi.mock('electron', () => import('./support/electron-mock').then((m) => m.electronMock('en-US')))
 
 let root: string
 
