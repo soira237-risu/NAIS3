@@ -1,4 +1,4 @@
-import { DOWNLOAD_HEADER, FILES_HEADER } from '@shared/server-protocol'
+import { DOWNLOAD_HEADER, FILES_HEADER, type DownloadInfo } from '@shared/server-protocol'
 import type { IpcInvokeMap } from '@shared/types'
 
 // File dialogs for the web client of the NAIS3 server. The server cannot open a file dialog in
@@ -34,12 +34,6 @@ export interface FileIo {
   saveBlob(blob: Blob, name: string): void
   /** Downloads a same-origin URL that answers with an attachment. */
   saveUrl(url: string, name: string): void
-}
-
-export interface DownloadInfo {
-  token: string
-  name: string
-  size: number
 }
 
 /** What a file channel adds to one invoke: extra headers, and the whole answer body to read. */

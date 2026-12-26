@@ -15,3 +15,16 @@ export const RESTARTING_EVENT = 'nais:restarting'
 export const THUMB_REFS_HEADER = 'x-nais-thumb-refs'
 /** A thumbnail reference in a card list is this prefix and the thumbnail's hash */
 export const THUMB_REF_PREFIX = 'nais-thumb:'
+/** The card lists that can answer with thumbnail references */
+export const THUMB_CHANNELS: ReadonlySet<string> = new Set([
+  'chars:list',
+  'vibes:list',
+  'crefs:list'
+])
+
+/** A file a save dialog produced, listed in an invoke answer as `downloads` */
+export interface DownloadInfo {
+  token: string
+  name: string
+  size: number
+}

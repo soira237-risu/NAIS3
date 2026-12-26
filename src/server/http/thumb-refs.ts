@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { THUMB_REF_PREFIX, THUMB_REFS_HEADER } from '../../shared/server-protocol'
+import { THUMB_CHANNELS, THUMB_REF_PREFIX, THUMB_REFS_HEADER } from '../../shared/server-protocol'
 
 // Thumbnail references for the card lists.
 //
@@ -18,12 +18,7 @@ import { THUMB_REF_PREFIX, THUMB_REFS_HEADER } from '../../shared/server-protoco
 // The server keeps nothing between the two requests. A thumbnail that changed in between is
 // simply not found, and the client falls back to the plain list.
 
-export { THUMB_REF_PREFIX, THUMB_REFS_HEADER }
-export const THUMB_CHANNELS: ReadonlySet<string> = new Set([
-  'chars:list',
-  'vibes:list',
-  'crefs:list'
-])
+export { THUMB_CHANNELS, THUMB_REF_PREFIX, THUMB_REFS_HEADER }
 /** Thumbnails shorter than a reference plus its lookup are left inline. */
 const MIN_INLINE_LENGTH = 256
 const HASH = /^[0-9a-f]{32}$/

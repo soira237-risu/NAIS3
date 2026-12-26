@@ -14,7 +14,7 @@ import { pipeline } from 'node:stream/promises'
 import { writeZipFile } from '../../main/zip-writer'
 import { createDialogScope, type DialogScope } from '../electron-shim/dialog'
 import { fileExtension, safeFileName } from '../file-names'
-import { DOWNLOAD_HEADER, FILES_HEADER } from '../../shared/server-protocol'
+import { DOWNLOAD_HEADER, FILES_HEADER, type DownloadInfo } from '../../shared/server-protocol'
 import { HttpError, sendJson } from './invoke'
 
 // Uploads and downloads that stand in for the desktop's file dialogs (see ../electron-shim/dialog).
@@ -43,11 +43,7 @@ export const FOLDER_EXPORT_CHANNELS: ReadonlySet<string> = new Set([
   'library:exportStack'
 ])
 
-export interface DownloadInfo {
-  token: string
-  name: string
-  size: number
-}
+export type { DownloadInfo }
 
 interface Upload {
   dir: string

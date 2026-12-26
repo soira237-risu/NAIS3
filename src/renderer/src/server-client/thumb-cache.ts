@@ -1,4 +1,4 @@
-import { THUMB_REF_PREFIX, THUMB_REFS_HEADER } from '@shared/server-protocol'
+import { THUMB_CHANNELS, THUMB_REF_PREFIX, THUMB_REFS_HEADER } from '@shared/server-protocol'
 
 // Card thumbnails kept in the browser, so the card lists (chars:list, vibes:list, crefs:list) do
 // not bring every thumbnail again on each page load. The server answers those lists with
@@ -6,13 +6,7 @@ import { THUMB_REF_PREFIX, THUMB_REFS_HEADER } from '@shared/server-protocol'
 // file puts the base64 back, from IndexedDB or, for the ones not kept yet, from POST /api/thumbs.
 // The renderer receives the same answer as without it.
 
-export { THUMB_REF_PREFIX, THUMB_REFS_HEADER }
-/** Must match src/server/http/thumb-refs.ts */
-export const THUMB_CHANNELS: ReadonlySet<string> = new Set([
-  'chars:list',
-  'vibes:list',
-  'crefs:list'
-])
+export { THUMB_CHANNELS, THUMB_REF_PREFIX, THUMB_REFS_HEADER }
 
 export interface ThumbCache {
   /** Kept thumbnails of `channel` among `hashes`, by hash. */
