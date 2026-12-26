@@ -21,7 +21,7 @@ import {
   libraryRoot,
   storedThumbnailUrl
 } from '../images/storage'
-import { unlinkQuietly } from '../fs-utils'
+import { sanitizeFileName, unlinkQuietly } from '../fs-utils'
 import { t } from '../i18n'
 import { sceneEvents } from './events'
 import { parseSceneImport } from './import-formats'
@@ -657,7 +657,7 @@ function zipEntriesForScenes(sceneIds: number[]): ZipEntry[] {
         : (db
             .prepare('SELECT file_path FROM images WHERE scene_id = ? ORDER BY id DESC LIMIT 1')
             .all(sceneId) as { file_path: string }[])
-    const safe = scene.name.replace(/[/\\:*?"<>|]/g, '_').trim() || `씬-${sceneId}`
+    const safe = sanitizeFileName(scene.name).trim() || `씬-${sceneId}`
     picks.forEach((p, i) => {
       const suffix = picks.length > 1 ? `_${i + 1}` : ''
       entries.push({
@@ -676,7 +676,7 @@ export async function exportZip(presetId: number): Promise<number> {
       .prepare('SELECT id FROM gen_scenes WHERE preset_id = ? ORDER BY sort_order, id')
       .all(presetId) as { id: number }[]
   ).map((r) => r.id)
-  const presetName = (getPresetName(presetId) ?? '씬').replace(/[/\\:*?"<>|]/g, '_')
+  const presetName = sanitizeFileName(getPresetName(presetId) ?? '씬')
   return zipFiles(zipEntriesForScenes(sceneIds), `${presetName}_${Date.now()}.zip`)
 }
 

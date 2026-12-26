@@ -5,6 +5,7 @@ import JSZip from 'jszip'
 import type { CharacterOrderEntry, Fragment, ListFolder } from '../../shared/types'
 import { getDb } from '../db'
 import { maxSortOrder } from '../db/sql'
+import { sanitizeFileName } from '../fs-utils'
 import { t } from '../i18n'
 import type { FragmentSource } from './processor'
 import { normalizeFragmentPath } from '../../shared/fragment-path'
@@ -210,7 +211,7 @@ export async function exportAllFragmentsZip(): Promise<number> {
   const zip = new JSZip()
   const used = new Map<string, number>()
   for (const r of rows) {
-    const safe = r.name.replace(/[/\\:*?"<>|]/g, '_') || 'fragment'
+    const safe = sanitizeFileName(r.name) || 'fragment'
     const n = used.get(safe) ?? 0
     used.set(safe, n + 1)
     zip.file(`${n > 0 ? `${safe}-${n}` : safe}.txt`, r.content)
@@ -226,7 +227,7 @@ export async function exportTxtFragment(id: number): Promise<boolean> {
   const result = await showSaveDialog(focusedOrFirstWindow(), {
     title: t('ui.exportFragment'),
     // Windows 금지 문자 제거 (이름은 사용자 입력)
-    defaultPath: `${row.name.replace(/[/\\:*?"<>|]/g, '_') || 'fragment'}.txt`,
+    defaultPath: `${sanitizeFileName(row.name) || 'fragment'}.txt`,
     filters: [{ name: t('ui.text'), extensions: ['txt'] }]
   })
   if (result.canceled || !result.filePath) return false

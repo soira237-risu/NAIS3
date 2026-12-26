@@ -10,7 +10,7 @@ import type { ImageSearchFilter, LibraryImage, LibraryStack } from '../../shared
 import { getDb } from '../db'
 import { placeholders } from '../db/sql'
 import { t } from '../i18n'
-import { unlinkQuietly } from '../fs-utils'
+import { sanitizeFileName, unlinkQuietly } from '../fs-utils'
 import { libraryRoot, storedThumbnailUrl } from '../images/storage'
 import { indexLibraryImage, isSearchAvailable } from '../search/indexer'
 import { buildSearchWhere, LIBRARY_SCOPE } from '../search/query'
@@ -276,7 +276,8 @@ export async function exportImages(ids: number[], prefix?: string): Promise<numb
     )
     .all(...ids) as { file_path: string }[]
 
-  const head = safeFileName(prefix)
+  // 파일명으로 못 쓰는 문자 제거 — 비면 접두어 없이 내보낸다
+  const head = sanitizeFileName(prefix ?? '').trim()
   const pad = Math.max(3, String(rows.length).length)
   let count = 0
   for (const r of rows) {
@@ -304,11 +305,6 @@ export async function exportStack(stackId: number): Promise<number> {
       .all(stackId) as { id: number }[]
   ).map((r) => r.id)
   return exportImages(ids, stack.name)
-}
-
-/** 파일명으로 못 쓰는 문자 제거 — 비면 접두어 없이 내보낸다 */
-function safeFileName(s: string | undefined): string {
-  return (s ?? '').replace(/[/\\:*?"<>|]/g, '_').trim()
 }
 
 export function setStack(imageIds: number[], stackId: number | null): void {

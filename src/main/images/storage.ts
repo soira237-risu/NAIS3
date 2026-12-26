@@ -13,6 +13,7 @@ import type {
 } from '../../shared/types'
 import { getDb } from '../db'
 import { getSetting } from '../db/settings'
+import { sanitizeFileName } from '../fs-utils'
 import { placeholders } from '../db/sql'
 import { indexImage, isSearchAvailable } from '../search/indexer'
 import { PNG_SIG } from './metadata'
@@ -75,7 +76,7 @@ function historyThumbnail(png: Buffer): Promise<Buffer> {
 
 /** 씬 이미지 폴더 경로 — 씬루트/<프리셋>/<씬 이름>/ (저장·폴더 열기 공용) */
 export function sceneDir(presetName: string | null, sceneName: string, sceneId?: number): string {
-  const safe = (s: string): string => s.replace(/[/\\:*?"<>|]/g, '_').trim()
+  const safe = (s: string): string => sanitizeFileName(s).trim()
   return join(scenesRoot(), safe(presetName ?? '') || '기본', safe(sceneName) || `씬-${sceneId}`)
 }
 
@@ -255,7 +256,7 @@ export async function saveGeneratedImage(input: {
   let filePath: string
   if (input.sceneName) {
     // 씬 이미지는 첫 장은 씬 이름 그대로, 중복부터 씬 이름_2, _3 ...
-    const safeName = input.sceneName.replace(/[/\\:*?"<>|]/g, '_').trim() || `씬-${input.sceneId}`
+    const safeName = sanitizeFileName(input.sceneName).trim() || `씬-${input.sceneId}`
     let max = 0
     const escaped = safeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     const firstRe = new RegExp(`^${escaped}\\.`)

@@ -11,3 +11,8 @@ export function unlinkQuietly(filePath: string): void {
     // 무시
   }
 }
+
+/** Replaces the characters a file name cannot hold (on Windows too) with `_`. It does not trim */
+export function sanitizeFileName(name: string): string {
+  return name.replace(/[/\\:*?"<>|]/g, '_')
+}
