@@ -19,7 +19,7 @@ export interface FragmentSource {
 }
 
 /** content → 치환용 줄 목록. #로 시작하는 줄만 주석(NAIS2·프롬프트와 동일 규칙), 빈 줄 제외 */
-export function contentToLines(content: string): string[] {
+function contentToLines(content: string): string[] {
   return content
     .split('\n')
     .map((l) => l.trim())
