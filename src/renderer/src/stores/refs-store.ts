@@ -2,8 +2,9 @@ import { create } from 'zustand'
 import type { MessageId } from '@shared/i18n'
 import type { BaseReferenceType } from '@shared/precise-reference'
 import type { CharRefItem, ListFolder, VibeItem } from '@shared/types'
-import { canonicalize, moveRow, toOrderEntries } from '../lib/folder-list'
+import { canonicalize } from '../lib/folder-list'
 import { t } from '../lib/i18n'
+import { folderListActions, type FolderListActions } from './folder-actions'
 import { toast } from './toast-store'
 
 /**
@@ -11,7 +12,7 @@ import { toast } from './toast-store'
  * 두 라이브러리가 완전히 같은 폴더 리스트 구조라 하나의 팩토리로 만든다.
  */
 
-interface RefsState<T extends { id: number; folderId: number | null }> {
+interface RefsState<T extends { id: number; folderId: number | null }> extends FolderListActions {
   folders: ListFolder[]
   items: T[]
   overlayOpen: boolean
@@ -23,28 +24,16 @@ interface RefsState<T extends { id: number; folderId: number | null }> {
   update: (id: number, patch: Record<string, unknown>) => void
   remove: (id: number) => void
   duplicate: (id: number) => Promise<void>
-  createFolder: (name: string) => Promise<void>
-  renameFolder: (id: number, name: string) => void
-  toggleCollapse: (id: number) => void
-  setFolderColor: (id: number, color: string | null) => void
-  removeFolder: (id: number) => void
-  move: (activeKey: string, overKey: string) => void
 }
 
-function makeRefsStore<T extends { id: number; folderId: number | null }>(ns: string) {
+function makeRefsStore<T extends { id: number; folderId: number | null }>(ns: 'vibes' | 'crefs') {
   const ch = {
     list: `${ns}:list`,
     add: `${ns}:add`,
     addFrom: `${ns}:addFrom`,
     update: `${ns}:update`,
     delete: `${ns}:delete`,
-    duplicate: `${ns}:duplicate`,
-    reorder: `${ns}:reorder`,
-    folderCreate: `${ns}:folderCreate`,
-    folderRename: `${ns}:folderRename`,
-    folderCollapse: `${ns}:folderCollapse`,
-    folderColor: `${ns}:folderColor`,
-    folderDelete: `${ns}:folderDelete`
+    duplicate: `${ns}:duplicate`
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any
 
@@ -137,39 +126,7 @@ function makeRefsStore<T extends { id: number; folderId: number | null }>(ns: st
       set({ items: get().items.filter((c) => c.id !== id) })
       void window.nais.invoke(ch.delete, { id })
     },
-    createFolder: async (name) => {
-      const { id } = await window.nais.invoke(ch.folderCreate, { name })
-      set({ folders: [...get().folders, { id, name, collapsed: false, color: null }] })
-    },
-    renameFolder: (id, name) => {
-      set({ folders: get().folders.map((f) => (f.id === id ? { ...f, name } : f)) })
-      void window.nais.invoke(ch.folderRename, { id, name })
-    },
-    toggleCollapse: (id) => {
-      const folder = get().folders.find((f) => f.id === id)
-      if (!folder) return
-      set({
-        folders: get().folders.map((f) => (f.id === id ? { ...f, collapsed: !f.collapsed } : f))
-      })
-      void window.nais.invoke(ch.folderCollapse, { id, collapsed: !folder.collapsed })
-    },
-    setFolderColor: (id, color) => {
-      set({ folders: get().folders.map((f) => (f.id === id ? { ...f, color } : f)) })
-      void window.nais.invoke(ch.folderColor, { id, color })
-    },
-    removeFolder: (id) => {
-      const { folders, items } = get()
-      const nextItems = items.map((c) => (c.folderId === id ? { ...c, folderId: null } : c))
-      const nextFolders = folders.filter((f) => f.id !== id)
-      set({ folders: nextFolders, items: canonicalize(nextFolders, nextItems) })
-      void window.nais.invoke(ch.folderDelete, { id })
-    },
-    move: (activeKey, overKey) => {
-      const { folders, items } = get()
-      const next = moveRow(folders, items, activeKey, overKey)
-      set(next)
-      void window.nais.invoke(ch.reorder, { order: toOrderEntries(next.folders, next.items) })
-    }
+    ...folderListActions(ns, set, get)
   }))
 }
 
