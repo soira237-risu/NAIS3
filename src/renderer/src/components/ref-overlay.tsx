@@ -4,10 +4,8 @@ import {
   FolderPlus,
   ImagePlus,
   Pencil,
-  Search,
   SlidersHorizontal,
-  Trash2,
-  X
+  Trash2
 } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { modelCapabilities } from '@shared/nai-models'
@@ -44,6 +42,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Slider } from './ui/slider'
 import { Switch } from './ui/switch'
 import { ThumbHoverPreview } from './thumb-hover-preview'
+import { OverlayCloseButton, OverlaySearch } from './overlay-parts'
 
 /**
  * 바이브/캐릭레퍼 라이브러리 — 캐릭터 프롬프트와 동일한 얇은 카드 + 펼치기 방식.
@@ -306,16 +305,11 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
       onDrop={onDrop}
     >
       <div className="flex items-center gap-2">
-        <Button
-          size="icon"
-          variant="ghost"
+        <OverlayCloseButton
           className="h-7 w-7 shrink-0"
           aria-label={t('ui.close')}
-          title={t('ui.close')}
-          onClick={() => setOverlayOpen(false)}
-        >
-          <X size={15} />
-        </Button>
+          onClose={() => setOverlayOpen(false)}
+        />
         <span className="min-w-0 truncate text-[13px] font-medium">
           {kind === 'vibe' ? t('ui.vibeTransfer') : t('ui.characterReference')}
         </span>
@@ -340,17 +334,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
         )}
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <div className="relative flex-1">
-          <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-faint" />
-          <Input
-            className="pl-7"
-            value={search}
-            placeholder={t('ui.search')}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-      </div>
+      <OverlaySearch value={search} placeholder={t('ui.search')} onChange={setSearch} />
 
       {/* 툴바 — 왼쪽 절반은 아이콘 버튼이 1/n씩, 오른쪽 절반은 추가 버튼 */}
       <div className="grid grid-cols-2 gap-1.5">

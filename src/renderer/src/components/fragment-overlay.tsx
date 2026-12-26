@@ -9,9 +9,7 @@ import {
   Plus,
   Puzzle,
   RotateCcw,
-  Search,
-  Trash2,
-  X
+  Trash2
 } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import type { Fragment } from '@shared/types'
@@ -25,8 +23,8 @@ import { FolderListView } from './folder-list-view'
 import { Button } from './ui/button'
 import { ToolbarIconButton, ToolbarIconGroup } from './ui/toolbar-icon-button'
 import { ContextMenuItem, ContextMenuSeparator } from './ui/context-menu'
-import { Input } from './ui/input'
 import { PromptEditor } from './prompt-editor'
+import { OverlayCloseButton, OverlaySearch } from './overlay-parts'
 
 function lineCount(content: string): number {
   // #로 시작하는 줄만 주석 (main의 contentToLines와 동일 규칙)
@@ -173,15 +171,7 @@ export function FragmentOverlay(): React.JSX.Element {
   return (
     <div className="flex h-full flex-col gap-2">
       <div className="flex items-center gap-2">
-        <Button
-          size="icon"
-          variant="ghost"
-          className="h-7 w-7"
-          title={t('ui.close')}
-          onClick={() => setOverlayOpen(false)}
-        >
-          <X size={15} />
-        </Button>
+        <OverlayCloseButton onClose={() => setOverlayOpen(false)} />
         <span className="text-[13px] font-medium">{t('ui.fragmentPrompts')}</span>
         <span className="font-mono text-[10.5px] text-faint">{items.length}</span>
         <Button
@@ -222,17 +212,7 @@ export function FragmentOverlay(): React.JSX.Element {
 
       <p className="px-1 text-[11px] text-faint">{t('ui.fragmentQuickEditHint')}</p>
 
-      <div className="flex items-center gap-1.5">
-        <div className="relative flex-1">
-          <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-faint" />
-          <Input
-            className="pl-7"
-            value={search}
-            placeholder={t('ui.search')}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-      </div>
+      <OverlaySearch value={search} placeholder={t('ui.search')} onChange={setSearch} />
 
       {/* 툴바 — 왼쪽 절반은 아이콘 버튼이 1/n씩, 오른쪽 절반은 추가 버튼 */}
       <div className="grid grid-cols-2 gap-1.5">

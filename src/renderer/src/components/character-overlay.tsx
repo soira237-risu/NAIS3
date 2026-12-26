@@ -8,11 +8,9 @@ import {
   ImagePlus,
   Pencil,
   Plus,
-  Search,
   TextCursorInput,
   Trash2,
-  UserRound,
-  X
+  UserRound
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CharacterCard } from '@shared/types'
@@ -50,6 +48,7 @@ import { Input } from './ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
 import { Switch } from './ui/switch'
 import { ThumbHoverPreview } from './thumb-hover-preview'
+import { OverlayCloseButton, OverlaySearch } from './overlay-parts'
 
 /** V4/V4.5 웹의 5×5 수동 배치 그리드 (실캡처: 0.1~0.9). V5는 자유 배치 편집기를 쓴다. */
 const GRID = [0.1, 0.3, 0.5, 0.7, 0.9]
@@ -442,15 +441,7 @@ export function CharacterOverlay(): React.JSX.Element {
   return (
     <div className="flex h-full flex-col gap-2">
       <div className="flex items-center gap-2">
-        <Button
-          size="icon"
-          variant="ghost"
-          className="h-7 w-7"
-          title={t('ui.close')}
-          onClick={() => setOverlayOpen(false)}
-        >
-          <X size={15} />
-        </Button>
+        <OverlayCloseButton onClose={() => setOverlayOpen(false)} />
         <span className="text-[13px] font-medium">{t('ui.character')}</span>
         {enabledCount > 0 && (
           <span
@@ -518,17 +509,7 @@ export function CharacterOverlay(): React.JSX.Element {
         />
       )}
 
-      <div className="flex items-center gap-1.5">
-        <div className="relative flex-1">
-          <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-faint" />
-          <Input
-            className="pl-7"
-            value={search}
-            placeholder={t('ui.searchNameOrPrompt')}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-      </div>
+      <OverlaySearch value={search} placeholder={t('ui.searchNameOrPrompt')} onChange={setSearch} />
 
       {/* 툴바 — 왼쪽 절반은 아이콘 버튼이 1/n씩, 오른쪽 절반은 추가 버튼 */}
       <div className="grid grid-cols-2 gap-1.5">
