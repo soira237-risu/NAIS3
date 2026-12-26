@@ -289,7 +289,7 @@ function PageToggles(): React.JSX.Element {
 
 function GenerationSection(): React.JSX.Element {
   const t = useT()
-  const [streaming, setStreaming] = useState(true)
+  const [streaming, setStreaming] = useBoolSetting('gen_streaming', true)
   const [delay, setDelay] = useState(600)
   const [randomizeDelay, setRandomizeDelay] = useState(false)
   const [delayMinus, setDelayMinus] = useState(0)
@@ -306,9 +306,6 @@ function GenerationSection(): React.JSX.Element {
   const setDirectorInstantRun = useDirectorStore((s) => s.setInstantRun)
 
   useEffect(() => {
-    void window.nais.invoke('settings:get', { key: 'gen_streaming' }).then(({ value }) => {
-      setStreaming(value !== '0')
-    })
     void window.nais.invoke('settings:get', { key: 'gen_delay_ms' }).then(({ value }) => {
       if (value != null && value !== '') setDelay(Number(value))
     })
@@ -335,10 +332,7 @@ function GenerationSection(): React.JSX.Element {
         <Switch
           aria-label={t('ui.streamingGeneration')}
           checked={streaming}
-          onCheckedChange={(v) => {
-            setStreaming(v)
-            void window.nais.invoke('settings:set', { key: 'gen_streaming', value: v ? '1' : '0' })
-          }}
+          onCheckedChange={setStreaming}
         />
       </Row>
       <Row label={t('ui.value3PartPromptSplit')} hint={t('ui.splitIntoFixedVariableDetailBoxes')}>
@@ -904,7 +898,7 @@ function AccountSection(): React.JSX.Element {
   const [revealed, setRevealed] = useState<Record<string, string>>({})
   const [usage, setUsage] = useState<{ today: number; week: number } | null>(null)
   // 계정 자동 전환 (기본 켜짐) — 브라우저 버전은 전환하지 않는다
-  const [autoSwitch, setAutoSwitch] = useState(true)
+  const [autoSwitch, setAutoSwitch] = useBoolSetting('nai_auto_switch', true)
   const canAutoSwitch = window.nais.runtime !== 'browser' && accounts.length > 1
   const anlasBalance = useGenerationStore((s) => s.anlasBalance)
   const opusUsage = useGenerationStore((s) => s.opusUsage)
@@ -929,11 +923,6 @@ function AccountSection(): React.JSX.Element {
     refresh()
     return window.nais.on('nai:accountChanged', () => refresh(false))
   }, [refresh])
-  useEffect(() => {
-    void window.nais
-      .invoke('settings:get', { key: 'nai_auto_switch' })
-      .then(({ value }) => setAutoSwitch(value !== '0'))
-  }, [])
 
   async function toggleReveal(id: string): Promise<void> {
     if (revealed[id]) {
@@ -1249,13 +1238,7 @@ function AccountSection(): React.JSX.Element {
           <Switch
             aria-label={t('ui.autoSwitchNaiAccounts')}
             checked={autoSwitch}
-            onCheckedChange={(v) => {
-              setAutoSwitch(v)
-              void window.nais.invoke('settings:set', {
-                key: 'nai_auto_switch',
-                value: v ? '1' : '0'
-              })
-            }}
+            onCheckedChange={setAutoSwitch}
           />
         </Row>
       )}
