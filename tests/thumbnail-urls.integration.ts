@@ -96,7 +96,7 @@ describe('thumbnail URLs', () => {
     expect(fetchThumb('nais-image://local/?thumb=library&id=1')).toBeNull()
   })
 
-  it('points scene cards at the cover thumbnail and drops thumbnails from scene pages', () => {
+  it('points scene cards and scene page images at their stored thumbnails', () => {
     getDb().exec(`
       INSERT INTO gen_scenes (id, preset_id, name, sort_order) VALUES (1, 1, 'a', 0), (2, 1, 'b', 1);
       INSERT INTO images (id, file_path, thumbnail, payload_json, scene_id, favorite, created_at) VALUES
@@ -112,12 +112,18 @@ describe('thumbnail URLs', () => {
     expect(fetchThumb(a.thumbnailUrl)).toBe('01')
     // No stored thumbnail: the card falls back to the original via thumbnailPath.
     expect(b).toMatchObject({ thumbnailUrl: '', thumbnailPath: '/s2/3.png' })
-    expect(sceneImages(1, 10, 0).items[0]).toEqual({
+    // Scene pages carry the thumbnail by URL too, so the detail grid does not load originals
+    const page = sceneImages(1, 10, 0).items[0]
+    expect(page).toEqual({
       id: 2,
       filePath: '/s1/2.png',
       seed: null,
-      favorite: false
+      favorite: false,
+      thumbnailUrl: thumbnailUrl('image', 2, T2, 1)
     })
+    expect(fetchThumb(page.thumbnailUrl!)).toBe('02')
+    // No stored thumbnail: '' and the grid falls back to the original
+    expect(sceneImages(2, 10, 0).items[0]).toMatchObject({ thumbnailUrl: '' })
   })
 
   it('serves library items and stack covers by URL', () => {
