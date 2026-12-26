@@ -40,6 +40,13 @@ export const UC_PRESET_OPTIONS: { value: UcPresetIndex; label: string }[] = [
   { value: 4, label: 'None' }
 ]
 
+/** 라이브러리·씬 카드 비율 — 해상도와 무관하게 고정 (혼합 해상도에서도 레이아웃 균일) */
+export const CARD_ASPECT = {
+  portrait: '832 / 1216',
+  landscape: '1216 / 832',
+  square: '1 / 1'
+} as const
+
 export function imageUrl(filePath: string): string {
   if (filePath.startsWith('data:') || filePath.startsWith('blob:')) return filePath
   // 서버 웹 클라이언트는 같은 출처의 /media가 nais-image 프로토콜을 대신한다 (src/server/http/media.ts)

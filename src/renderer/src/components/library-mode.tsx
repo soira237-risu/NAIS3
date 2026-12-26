@@ -15,31 +15,35 @@ import {
   Library,
   Pencil,
   Plus,
-  RectangleHorizontal,
-  RectangleVertical,
-  Square,
   Trash2,
   Ungroup,
   Upload
 } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { hasActiveSearchFilter } from '@shared/search-query'
 import type { LibraryImage, LibraryStack } from '@shared/types'
-import { imageUrl, thumbnailFallback } from '../lib/constants'
+import { CARD_ASPECT, imageUrl, thumbnailFallback } from '../lib/constants'
 import { useT } from '../lib/i18n'
 import { readFileAsDataUrl } from '../lib/read-file'
 import { cn } from '../lib/utils'
 import { useCompactLayout } from '../lib/compact'
-import { mouseDragListeners, signalTouchDragStart, useDragSensors } from '../lib/dnd-sensors'
+import {
+  mouseDragListeners,
+  signalTouchDragStart,
+  sortableStyle,
+  useDragSensors
+} from '../lib/dnd-sensors'
 import { askConfirm, askText } from '../stores/dialog-store'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLibraryStore } from '../stores/library-store'
+import type { CardOrientation } from '../stores/grid-selection'
 import { toast } from '../stores/toast-store'
 import { isLeavingDropZone, useDragEndCleanup } from '../lib/drop-zone'
 import { DropOverlay } from './drop-overlay'
 import { ImageContextMenu } from './image-context-menu'
 import { ImageSearchCount, ImageSearchPanel, ImageSearchPill } from './image-filter-bar'
 import { Lightbox } from './lightbox'
+import { CardOrientationButton, ColumnCountGroup, IconBtn } from './card-grid-controls'
 import { Button } from './ui/button'
 import {
   ContextMenu,
@@ -51,26 +55,12 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger
 } from './ui/context-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 
 /**
  * 라이브러리 — 사용자가 직접 모아두는 큐레이션 컬렉션 (NAIS2 라이브러리 이식).
  * 씬 모드의 그리드/편집 모드/페이지네이션 패턴을 큐레이션용으로 축약.
  */
 
-// 카드 비율은 해상도와 무관하게 고정 (씬 모드와 동일 — 혼합 해상도에서도 레이아웃 균일)
-const CARD_ASPECT = { portrait: '832 / 1216', landscape: '1216 / 832', square: '1 / 1' } as const
-type CardOrientation = keyof typeof CARD_ASPECT
-
-function dndStyle(sortable: ReturnType<typeof useSortable>): CSSProperties {
-  const t = sortable.transform
-  return {
-    transform: t ? `translate3d(${Math.round(t.x)}px, ${Math.round(t.y)}px, 0)` : undefined,
-    transition: sortable.transition,
-    // 드래그 중 원본은 자리만 차지 (커서는 DragOverlay 클론이 따라감)
-    opacity: sortable.isDragging ? 0.35 : undefined
-  }
-}
 export function LibraryMode(): React.JSX.Element {
   const t = useT()
   const stacks = useLibraryStore((s) => s.stacks)
@@ -325,54 +315,9 @@ export function LibraryMode(): React.JSX.Element {
         />
 
         {/* 카드 비율: 세로/가로/정사각 (씬 모드와 동일 순환) */}
-        <IconBtn
-          icon={
-            cardOrientation === 'portrait' ? (
-              <RectangleVertical size={16} />
-            ) : cardOrientation === 'landscape' ? (
-              <RectangleHorizontal size={16} />
-            ) : (
-              <Square size={16} />
-            )
-          }
-          tip={
-            cardOrientation === 'portrait'
-              ? t('ui.portraitCardsClickLandscape')
-              : cardOrientation === 'landscape'
-                ? t('ui.landscapeCardsClickSquare')
-                : t('ui.squareCardsClickPortrait')
-          }
-          onClick={() =>
-            setCardOrientation(
-              cardOrientation === 'portrait'
-                ? 'landscape'
-                : cardOrientation === 'landscape'
-                  ? 'square'
-                  : 'portrait'
-            )
-          }
-        />
+        <CardOrientationButton orientation={cardOrientation} onChange={setCardOrientation} />
         {/* 열 수 (2~5) */}
-        <div
-          role="group"
-          aria-label={t('ui.cardColumns')}
-          className="flex items-center gap-0.5 rounded-md bg-surface-2 p-0.5 max-md:hidden"
-        >
-          {[2, 3, 4, 5].map((n) => (
-            <button
-              key={n}
-              onClick={() => setColumns(n)}
-              aria-label={t('ui.columnCount', n)}
-              aria-pressed={columns === n}
-              className={cn(
-                'grid size-6 place-items-center rounded text-[11.5px] font-medium transition-colors',
-                columns === n ? 'bg-paper text-ink shadow-sm' : 'text-faint hover:text-ink'
-              )}
-            >
-              {n}
-            </button>
-          ))}
-        </div>
+        <ColumnCountGroup columns={columns} onChange={setColumns} tone="library" />
         {/* 스택 안에서는 스택 전체를 "스택이름_001…"로 내보내기 (파일명 충돌 방지) */}
         {currentStack && (
           <IconBtn
@@ -712,7 +657,7 @@ function ImageCard({
           'group relative cursor-pointer touch-manipulation overflow-hidden rounded-lg border bg-surface-2 transition',
           editMode && checked ? 'border-accent ring-2 ring-accent/40' : 'border-line'
         )}
-        style={{ aspectRatio: CARD_ASPECT[orientation], ...dndStyle(sortable) }}
+        style={{ aspectRatio: CARD_ASPECT[orientation], ...sortableStyle(sortable, 0.35) }}
         title={img.name}
         onClick={onClick}
         onKeyDown={(e) => {
@@ -842,33 +787,3 @@ function StackCard({
 }
 
 /* eslint-enable react-hooks/refs */
-function IconBtn({
-  icon,
-  tip,
-  active,
-  onClick
-}: {
-  icon: React.ReactNode
-  tip: string
-  active?: boolean
-  onClick: () => void
-}): React.JSX.Element {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          onClick={onClick}
-          aria-label={tip}
-          aria-pressed={active === undefined ? undefined : active}
-          className={cn(
-            'grid size-8 place-items-center rounded-md transition-colors max-md:size-10',
-            active ? 'bg-accent text-on-accent' : 'text-muted hover:bg-surface-2 hover:text-ink'
-          )}
-        >
-          {icon}
-        </button>
-      </TooltipTrigger>
-      <TooltipContent>{tip}</TooltipContent>
-    </Tooltip>
-  )
-}

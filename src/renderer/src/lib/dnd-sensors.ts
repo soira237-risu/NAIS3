@@ -9,7 +9,8 @@ import {
   type SensorDescriptor,
   type SensorOptions
 } from '@dnd-kit/core'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { useSortable } from '@dnd-kit/sortable'
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 
 /** 터치로 끌려면 이만큼 누르고 있어야 한다 — 그 전에 손가락이 움직이면 스크롤로 본다 */
 export const TOUCH_DRAG_DELAY_MS = 250
@@ -101,4 +102,20 @@ export function touchDragListeners(
 export function signalTouchDragStart(event: Pick<DragStartEvent, 'activatorEvent'>): void {
   if (typeof TouchEvent === 'undefined' || !(event.activatorEvent instanceof TouchEvent)) return
   if (typeof navigator.vibrate === 'function') navigator.vibrate(10)
+}
+
+/**
+ * 정렬 카드의 이동 스타일. draggingOpacity는 끌리는 원본의 불투명도 — 라이브러리는 0.35로 자리만
+ * 남기고(커서는 DragOverlay 클론이 따라감), 씬 모드는 0으로 숨긴다(이동은 클론 담당, 프레임 저하 방지)
+ */
+export function sortableStyle(
+  sortable: ReturnType<typeof useSortable>,
+  draggingOpacity: number
+): CSSProperties {
+  const t = sortable.transform
+  return {
+    transform: t ? `translate3d(${Math.round(t.x)}px, ${Math.round(t.y)}px, 0)` : undefined,
+    transition: sortable.transition,
+    opacity: sortable.isDragging ? draggingOpacity : undefined
+  }
 }
