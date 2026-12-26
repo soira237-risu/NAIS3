@@ -4,25 +4,15 @@ import { act, createElement as h, useRef, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Dialog, DialogContent, DialogTitle } from '../src/renderer/src/components/ui/dialog'
-import { COMPACT_QUERY } from '../src/renderer/src/lib/compact'
 import { t } from '../src/renderer/src/lib/i18n'
 import {
   keepFocusedFieldVisible,
   useCompactSheetFocus
 } from '../src/renderer/src/lib/compact-sheet'
+import { stubWidth } from './support/media-query'
 
 let root: Root
 let container: HTMLDivElement
-
-/** 폰 폭(compact) 여부를 정해 matchMedia를 흉내 낸다 */
-function stubWidth(compact: boolean): void {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query === COMPACT_QUERY ? compact : false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  }))
-}
 
 function stubVisualViewport(height: number): EventTarget & { height: number; scale: number } {
   const vv = Object.assign(new EventTarget(), { height, scale: 1, offsetLeft: 0, offsetTop: 0 })
