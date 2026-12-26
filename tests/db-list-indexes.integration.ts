@@ -84,7 +84,7 @@ describe('listScenes cover lookup', () => {
     expect(detail).toContain('INTEGER PRIMARY KEY')
   })
 
-  it('returns the same cover, path, count and favorite flag as the previous subqueries', () => {
+  it("returns each scene's cover, path, count and favorite flag", () => {
     const db = getDb()
     db.exec(`
       INSERT INTO scene_presets (id, name) VALUES (2, 'other');
@@ -102,53 +102,17 @@ describe('listScenes cover lookup', () => {
         (8, '/s4/8.png', NULL, '{}', 4, 0),
         (9, '/s5/9.png', X'09', '{}', 5, 1),
         (10, '/none.png', X'0A', '{}', NULL, 1);
+      UPDATE images SET created_at = '2026-01-01 00:00:00';
     `)
-    const previous = db
-      .prepare(
-        `SELECT s.id,
-                (SELECT COUNT(*) FROM images WHERE scene_id = s.id) AS image_count,
-                (SELECT thumbnail FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1) AS thumb,
-                (SELECT id FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1) AS thumb_id,
-                (SELECT created_at FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1) AS thumb_created_at,
-                (SELECT file_path FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1) AS thumb_path,
-                EXISTS(SELECT 1 FROM images WHERE scene_id = s.id AND favorite = 1) AS has_favorite
-         FROM gen_scenes s WHERE s.preset_id = ? ORDER BY s.sort_order, s.id`
-      )
-      .all(1) as {
-      id: number
-      image_count: number
-      thumb: Buffer | null
-      thumb_id: number | null
-      thumb_created_at: string | null
-      thumb_path: string | null
-      has_favorite: number
-    }[]
-
-    const scenes = listScenes(1)
-    expect(scenes.map((s) => s.id)).toEqual([1, 2, 3, 4])
+    const at = '2026-01-01 00:00:00'
     expect(
-      scenes.map((s) => ({
-        id: s.id,
-        imageCount: s.imageCount,
-        thumbnailUrl: s.thumbnailUrl,
-        thumbnailPath: s.thumbnailPath,
-        hasFavorite: s.hasFavorite
-      }))
-    ).toEqual(
-      previous.map((r) => ({
-        id: r.id,
-        imageCount: r.image_count,
-        thumbnailUrl: r.thumb?.length
-          ? thumbnailUrl('image', r.thumb_id!, r.thumb_created_at!, r.thumb.length)
-          : '',
-        thumbnailPath: r.thumb_path ?? '',
-        hasFavorite: r.has_favorite === 1
-      }))
-    )
-    // Spot-check the expectations themselves, not only parity with the old query.
-    expect(scenes[1]).toMatchObject({ thumbnailPath: '/s2/3.png', hasFavorite: false })
-    expect(scenes[2]).toMatchObject({ thumbnailPath: '/s3/6.png', hasFavorite: true })
-    expect(scenes[3]).toMatchObject({ thumbnailUrl: '', thumbnailPath: '/s4/8.png', imageCount: 1 })
+      listScenes(1).map((s) => [s.id, s.imageCount, s.thumbnailUrl, s.thumbnailPath, s.hasFavorite])
+    ).toEqual([
+      [1, 0, '', '', false],
+      [2, 3, thumbnailUrl('image', 3, at, 1), '/s2/3.png', false],
+      [3, 4, thumbnailUrl('image', 6, at, 1), '/s3/6.png', true],
+      [4, 1, '', '/s4/8.png', false]
+    ])
   })
 
   it('keeps scene and library paging order unchanged', () => {
