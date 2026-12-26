@@ -97,6 +97,17 @@ export function LibraryMode(): React.JSX.Element {
   const exportStack = useLibraryStore((s) => s.exportStack)
   const moveToStack = useLibraryStore((s) => s.moveToStack)
   const createStackWith = useLibraryStore((s) => s.createStackWith)
+  const promptRenameStack = async (stack: LibraryStack): Promise<void> => {
+    const name = await askText(t('ui.stackName'), stack.name)
+    if (name) void renameStack(stack.id, name)
+  }
+  // 스택 풀기 — 이미지는 지우지 않고 미분류로 돌아간다 (확인 버튼 문구는 부르는 곳마다 다르다)
+  const confirmUnstack = async (stack: LibraryStack, confirmLabel: string): Promise<void> => {
+    const message = t('ui.unstackValueTheImagesAreNotDeletedAndReturnToUncategorized', stack.name)
+    if (await askConfirm(t('ui.unstack'), { message, confirmLabel })) void deleteStack(stack.id)
+  }
+  const askNewStackName = (): Promise<string | null> =>
+    askText(t('ui.stackName'), '', t('ui.eGCoverCandidates'))
   const unfilteredTotal = useLibraryStore((s) => s.unfilteredTotal)
   const filter = useLibraryStore((s) => s.filter)
   const setFilter = useLibraryStore((s) => s.setFilter)
@@ -287,10 +298,7 @@ export function LibraryMode(): React.JSX.Element {
               className="grid size-6 place-items-center rounded text-faint transition-colors hover:text-ink max-md:size-10"
               title={t('ui.renameStack')}
               aria-label={t('ui.renameStack')}
-              onClick={async () => {
-                const name = await askText(t('ui.stackName'), currentStack.name)
-                if (name) void renameStack(currentStack.id, name)
-              }}
+              onClick={() => void promptRenameStack(currentStack)}
             >
               <Pencil size={12} />
             </button>
@@ -374,18 +382,7 @@ export function LibraryMode(): React.JSX.Element {
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={async () => {
-                  if (
-                    await askConfirm(t('ui.unstack'), {
-                      message: t(
-                        'ui.unstackValueTheImagesAreNotDeletedAndReturnToUncategorized',
-                        currentStack.name
-                      ),
-                      confirmLabel: t('ui.unstack')
-                    })
-                  )
-                    void deleteStack(currentStack.id)
-                }}
+                onClick={() => void confirmUnstack(currentStack, t('ui.unstack'))}
               >
                 <Ungroup size={13} /> {t('ui.unstack')}
               </Button>
@@ -423,23 +420,9 @@ export function LibraryMode(): React.JSX.Element {
                         stack={stack}
                         orientation={cardOrientation}
                         onOpen={() => openStack(stack)}
-                        onRename={async () => {
-                          const name = await askText(t('ui.stackName'), stack.name)
-                          if (name) void renameStack(stack.id, name)
-                        }}
+                        onRename={() => void promptRenameStack(stack)}
                         onExport={() => void exportStack(stack)}
-                        onUnstack={async () => {
-                          if (
-                            await askConfirm(t('ui.unstack'), {
-                              message: t(
-                                'ui.unstackValueTheImagesAreNotDeletedAndReturnToUncategorized',
-                                stack.name
-                              ),
-                              confirmLabel: t('ui.clear')
-                            })
-                          )
-                            void deleteStack(stack.id)
-                        }}
+                        onUnstack={() => void confirmUnstack(stack, t('ui.clear'))}
                       />
                     ))}
                   {images.map((img) => {
@@ -494,11 +477,7 @@ export function LibraryMode(): React.JSX.Element {
                                   {stacks.length > 0 && <ContextMenuSeparator />}
                                   <ContextMenuItem
                                     onSelect={async () => {
-                                      const name = await askText(
-                                        t('ui.stackName'),
-                                        '',
-                                        t('ui.eGCoverCandidates')
-                                      )
+                                      const name = await askNewStackName()
                                       if (name) void createStackWith(name, targetIds)
                                     }}
                                   >
@@ -569,7 +548,7 @@ export function LibraryMode(): React.JSX.Element {
               className="gap-1"
               disabled={selection.size < 2}
               onClick={async () => {
-                const name = await askText(t('ui.stackName'), '', t('ui.eGCoverCandidates'))
+                const name = await askNewStackName()
                 if (name) void stackSelected(name)
               }}
             >
