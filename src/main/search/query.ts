@@ -184,15 +184,19 @@ function facetsFor(db: Database.Database, scope: SearchScope): SearchFacets {
     if (group) kindCounts.set(group, (kindCounts.get(group) ?? 0) + row.count)
   }
 
-  // 작가 수는 행마다 다르다 — artist_text를 나눠 센다 (meta 행은 작아 전체를 훑어도 가볍다)
-  const artistCounts = new Map<string, number>()
-  const artistRows = db
+  // 작가 수는 행마다 다르다 — artist_text를 나눠 센다. 같은 프롬프트로 여러 장을 뽑아 같은 조합이
+  // 여러 행에 되풀이되므로, 문자열마다 행 수를 먼저 세고 서로 다른 조합만 나눈다.
+  // all()은 iterate()보다 행마다 드는 비용이 작다 (20만 행에 짧은 문자열 몇 MB).
+  const rowsByText = new Map<string, number>()
+  const artistTexts = db
     .prepare(`SELECT artist_text FROM ${scope.meta} WHERE artist_text != ''`)
     .pluck()
-    .iterate() as IterableIterator<string>
-  for (const text of artistRows) {
+    .all() as string[]
+  for (const text of artistTexts) rowsByText.set(text, (rowsByText.get(text) ?? 0) + 1)
+  const artistCounts = new Map<string, number>()
+  for (const [text, rows] of rowsByText) {
     for (const name of new Set(text.split(' '))) {
-      if (name) artistCounts.set(name, (artistCounts.get(name) ?? 0) + 1)
+      if (name) artistCounts.set(name, (artistCounts.get(name) ?? 0) + rows)
     }
   }
   const topArtists = [...artistCounts.entries()]

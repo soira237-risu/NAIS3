@@ -214,3 +214,39 @@ describe('search facets cache', () => {
     expect(reopened).toEqual(first)
   })
 })
+
+describe('search facets artist counts', () => {
+  it('counts each image once per artist across repeated and mixed combinations', () => {
+    const insert = db.prepare(
+      `INSERT INTO image_search_meta (image_id, kind, model_id, seed, artist_text)
+       VALUES (?, 't2i', 'nai-diffusion-4-full', 1, ?)`
+    )
+    const texts = ['wlop mika_pikazo', 'wlop mika_pikazo', 'wlop wlop', 'mika_pikazo', '', 'ask']
+    texts.forEach((text, index) => insert.run(index + 1, text))
+    expect(searchFacets(db, 'history').topArtists).toEqual([
+      { value: 'mika_pikazo', count: 3 },
+      { value: 'wlop', count: 3 },
+      { value: 'ask', count: 1 }
+    ])
+  })
+
+  it('keeps the top 30 artists by count, ties by name', () => {
+    const insert = db.prepare(
+      `INSERT INTO image_search_meta (image_id, kind, model_id, seed, artist_text)
+       VALUES (?, 't2i', 'nai-diffusion-4-full', 1, ?)`
+    )
+    let id = 0
+    for (let artist = 0; artist < 40; artist++) {
+      for (let copy = 0; copy <= artist % 5; copy++) insert.run(++id, `artist_${artist} common`)
+    }
+    const top = searchFacets(db, 'history').topArtists
+    expect(top).toHaveLength(30)
+    expect(top[0]).toEqual({ value: 'common', count: id })
+    for (let i = 2; i < top.length; i++) {
+      const [a, b] = [top[i - 1], top[i]]
+      expect(a.count > b.count || (a.count === b.count && a.value.localeCompare(b.value) < 0)).toBe(
+        true
+      )
+    }
+  })
+})
