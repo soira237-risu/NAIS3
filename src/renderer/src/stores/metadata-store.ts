@@ -3,7 +3,7 @@ import type { GenerationRequest, ImageMetadata, UcPresetIndex } from '@shared/ty
 import { QUALITY_TAGS_SUFFIX, UC_PRESETS_V45_FULL, UC_PRESETS_V5 } from '@shared/nai-presets'
 import { modelCapabilities } from '@shared/nai-models'
 import { stripAutoText } from '@shared/nai-auto-text'
-import { imageUrl } from '../lib/constants'
+import { imageSrcFrom } from '../lib/constants'
 import { t } from '../lib/i18n'
 import { useCharactersStore } from './characters-store'
 import { mergePromptParts, useGenerationStore } from './generation-store'
@@ -172,13 +172,7 @@ export const useMetadataStore = create<MetadataState>((set, get) => ({
 
   show: async (src) => {
     const seq = ++metadataShowSeq
-    const imageSrc = src.base64
-      ? src.base64.startsWith('data:')
-        ? src.base64
-        : `data:image/png;base64,${src.base64}`
-      : src.filePath
-        ? imageUrl(src.filePath)
-        : null
+    const imageSrc = imageSrcFrom(src)
     set({ open: true, loading: true, meta: null, imageSrc, source: src })
     try {
       const res = await window.nais.invoke('images:readMetadata', src)
