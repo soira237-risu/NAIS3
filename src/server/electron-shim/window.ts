@@ -41,8 +41,6 @@ class ServerWebContents extends EventEmitter {
   loadFile(): Promise<void> {
     return Promise.resolve()
   }
-
-  openDevTools(): void {}
 }
 
 export class BrowserWindow extends EventEmitter {
@@ -75,14 +73,12 @@ export class BrowserWindow extends EventEmitter {
   show(): void {}
   hide(): void {}
   focus(): void {}
-  blur(): void {}
   restore(): void {}
   minimize(): void {}
   maximize(): void {}
   unmaximize(): void {}
   setClosable(): void {}
   setBackgroundColor(): void {}
-  setTitle(): void {}
 
   // The clients window has no "unfocused" state the server could observe
   isFocused(): boolean {
@@ -95,10 +91,6 @@ export class BrowserWindow extends EventEmitter {
 
   isMaximized(): boolean {
     return false
-  }
-
-  isVisible(): boolean {
-    return true
   }
 
   close(): void {

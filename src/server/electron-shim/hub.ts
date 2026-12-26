@@ -44,10 +44,6 @@ export function registerHandler(channel: string, handler: InvokeHandler): void {
   }
 }
 
-export function removeHandler(channel: string): void {
-  handlers.delete(channel)
-}
-
 export function getHandler(channel: string): InvokeHandler | undefined {
   return handlers.get(channel)
 }
@@ -117,10 +113,6 @@ export function registerProtocolHandler(scheme: string, handler: ProtocolHandler
     throw new Error(`The scheme '${scheme}' is already handled`)
   }
   protocolHandlers.set(scheme, handler)
-}
-
-export function removeProtocolHandler(scheme: string): void {
-  protocolHandlers.delete(scheme)
 }
 
 export function getProtocolHandler(scheme: string): ProtocolHandler | undefined {
