@@ -1,4 +1,4 @@
-import type Database from 'better-sqlite3'
+import Database from 'better-sqlite3'
 
 /**
  * 히스토리·라이브러리 검색 색인. 원본 테이블(images, library_images)과 백업 형식은 건드리지 않고,
@@ -127,28 +127,61 @@ export function ensureSearchSchema(db: Database.Database): void {
     .get() as string | undefined
   if (revision === String(SEARCH_INDEX_REVISION)) {
     db.exec(SEARCH_TRIGGERS)
-    return
+  } else {
+    db.transaction(() => {
+      db.exec(DROP_SEARCH_TRIGGERS)
+      db.exec(SEARCH_TRIGGERS)
+      resetSearchIndex(db)
+      db.prepare(
+        `INSERT INTO search_index_state (key, value) VALUES ('revision', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+      ).run(String(SEARCH_INDEX_REVISION))
+    })()
   }
-  db.transaction(() => {
-    db.exec(DROP_SEARCH_TRIGGERS)
-    db.exec(SEARCH_TRIGGERS)
-    resetSearchIndex(db)
-    db.prepare(
-      `INSERT INTO search_index_state (key, value) VALUES ('revision', ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value`
-    ).run(String(SEARCH_INDEX_REVISION))
-  })()
+  // 빈 meta(새 설치·색인 초기화 직후)에는 바로 만든다 — 백필이 인덱스와 함께 채운다. 이미 채워진 meta는
+  // 만들 때 테이블을 한 번 훑으므로(20만 장 0.2초, 디스크 캐시가 비었으면 ~1.4초) 여기서 만들지 않고,
+  // 백필이 끝난 뒤 워커가 만든다 (buildFacetIndex)
+  if (
+    !hasFacetIndex(db) &&
+    db.prepare('SELECT 1 FROM image_search_meta LIMIT 1').get() === undefined
+  )
+    db.exec(FACET_INDEX_SQL)
 }
 
 /**
  * 필터 팝오버의 작가 집계가 (긴 prompt_text 뒤에 있는) artist_text만 읽게 하는 인덱스 — 테이블 전체(20만
- * 장에 ~100 MB) 대신 ~7 MB를 순서대로 읽는다. 기존 DB는 처음 만들 때 meta를 한 번 훑으므로(20만 장 0.2초,
- * 디스크 캐시가 비었으면 ~1.2초) 시작 때가 아니라 처음 집계할 때 만든다. 없어도 집계는 맞다 (느릴 뿐).
+ * 장에 ~100 MB) 대신 ~7 MB를 순서대로 읽는다. 다른 검색 색인처럼 파생 객체라 스키마 버전을 올리지 않는다.
+ * 없어도 집계는 맞다 (느릴 뿐).
  */
-export function ensureFacetIndex(db: Database.Database): void {
-  db.exec(
-    'CREATE INDEX IF NOT EXISTS idx_image_search_meta_artist ON image_search_meta(artist_text)'
+export const FACET_INDEX = 'idx_image_search_meta_artist'
+const FACET_INDEX_SQL = `CREATE INDEX IF NOT EXISTS ${FACET_INDEX} ON image_search_meta(artist_text)`
+
+export function hasFacetIndex(db: Database.Database): boolean {
+  return (
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(FACET_INDEX) !==
+    undefined
   )
+}
+
+/** 워커가 인덱스를 기다릴 최대 시간 — 메인 연결의 쓰기는 짧다 (이미지 한 장, 백필 한 묶음) */
+const FACET_INDEX_BUSY_TIMEOUT_MS = 30_000
+
+/**
+ * 채워진 meta에 작가 인덱스를 만든다 — 메인 스레드가 아니라 자기 연결을 연 워커에서 부른다
+ * (facet-index.worker.ts). WAL이라 그동안 메인 연결의 읽기는 막히지 않는다. 쓰기 잠금을 잡기 전에
+ * artist_text를 한 번 읽어 디스크 캐시에 올려 두므로, 메인 연결의 쓰기가 기다릴 수 있는 시간은
+ * CREATE INDEX의 정렬·쓰기뿐이다. 만들었으면 true, 이미 있었으면 false.
+ */
+export function buildFacetIndex(path: string): boolean {
+  const db = new Database(path, { fileMustExist: true, timeout: FACET_INDEX_BUSY_TIMEOUT_MS })
+  try {
+    if (hasFacetIndex(db)) return false
+    db.prepare('SELECT SUM(LENGTH(artist_text)) FROM image_search_meta NOT INDEXED').get()
+    db.exec(FACET_INDEX_SQL)
+    return true
+  } finally {
+    db.close()
+  }
 }
 
 /** 색인을 비운다 — 다음 백필이 처음부터 다시 만든다 (테스트·복구용) */

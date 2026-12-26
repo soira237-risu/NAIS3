@@ -1,8 +1,10 @@
 import Database from 'better-sqlite3'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdtempSync, rmSync, statSync } from 'fs'
+import { createRequire } from 'module'
 import { tmpdir } from 'os'
-import { join } from 'path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { join, resolve } from 'path'
+import { build } from 'vite'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   getDb: vi.fn(),
@@ -27,9 +29,16 @@ vi.mock('../src/main/images/storage', async (importOriginal) => ({
 import { restoreBackupDatabase } from '../src/main/backup/repo'
 import { migrations } from '../src/main/db/migrations'
 import { deleteImage, setImageFavorite } from '../src/main/scenes/repo'
-import { indexImage, initSearchIndex } from '../src/main/search/indexer'
+import {
+  indexImage,
+  initSearchIndex,
+  setFacetIndexWorker,
+  startFacetIndexBuild,
+  startSearchBackfill,
+  stopFacetIndexBuild
+} from '../src/main/search/indexer'
 import { searchFacets } from '../src/main/search/query'
-import { ensureSearchSchema, resetSearchIndex } from '../src/main/search/schema'
+import { buildFacetIndex, ensureSearchSchema, resetSearchIndex } from '../src/main/search/schema'
 import type { SearchFacets } from '../src/shared/types'
 
 let dir: string
@@ -256,42 +265,179 @@ describe('search facets artist index', () => {
     connection
       .prepare("SELECT 1 FROM sqlite_master WHERE name = 'idx_image_search_meta_artist'")
       .get() !== undefined
-
-  it('is created on the first history facets, not when the search index opens', () => {
-    expect(hasIndex(db)).toBe(false)
-    searchFacets(db, 'library')
-    expect(hasIndex(db)).toBe(false)
-    searchFacets(db, 'history')
-    expect(hasIndex(db)).toBe(true)
-  })
-
-  it('lets the artists be read from the index, without a sort', () => {
-    searchFacets(db, 'history')
-    const plan = db
+  /** 인덱스가 생기기 전 버전에서 색인을 채운 DB */
+  const olderDatabase = (): void => {
+    db.exec('DROP INDEX idx_image_search_meta_artist')
+    addImage('wlop')
+    addImage('wlop, artist:mika_pikazo')
+    addImage('mika_pikazo')
+  }
+  const plan = (): string[] =>
+    db
       .prepare(
         `EXPLAIN QUERY PLAN SELECT artist_text AS text, COUNT(*) AS rows FROM image_search_meta
          WHERE artist_text != '' GROUP BY artist_text`
       )
       .all()
       .map((row) => (row as { detail: string }).detail)
-    expect(plan).toEqual([
+
+  it('is created with the search schema while the meta table is empty, and kept by a reset', () => {
+    expect(hasIndex(db)).toBe(true)
+    addImage('wlop')
+    resetSearchIndex(db)
+    expect(hasIndex(db)).toBe(true)
+  })
+
+  it('lets the artists be read from the index, without a sort', () => {
+    expect(plan()).toEqual([
       'SCAN image_search_meta USING COVERING INDEX idx_image_search_meta_artist'
     ])
   })
 
-  it('counts the same when the index cannot be created', () => {
+  it('is not built on the main thread for a filled meta, by the schema or by the facets', () => {
+    olderDatabase()
+    ensureSearchSchema(db)
+    expect(hasIndex(db)).toBe(false)
+    const facets = searchFacets(db, 'history')
+    expect(hasIndex(db)).toBe(false)
+    expect(artists(facets)).toEqual({ wlop: 2, mika_pikazo: 2 })
+  })
+
+  it('is created when a search index revision change empties the meta', () => {
+    olderDatabase()
+    db.prepare("UPDATE search_index_state SET value = '0' WHERE key = 'revision'").run()
+    ensureSearchSchema(db)
+    expect(db.prepare('SELECT COUNT(*) FROM image_search_meta').pluck().get()).toBe(0)
+    expect(hasIndex(db)).toBe(true)
+  })
+
+  it('counts the same without the index', () => {
     addImage('wlop')
-    addImage('mika_pikazo')
+    addImage('wlop, artist:mika_pikazo')
+    const withIndex = searchFacets(db, 'history')
+    db.exec('DROP INDEX idx_image_search_meta_artist')
     const readonly = new Database(path, { readonly: true })
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
-      const facets = searchFacets(readonly, 'history')
-      expect(hasIndex(readonly)).toBe(false)
-      expect(warn).toHaveBeenCalled()
-      expect(facets).toEqual(searchFacets(db, 'history'))
+      expect(searchFacets(readonly, 'history')).toEqual(withIndex)
     } finally {
-      warn.mockRestore()
       readonly.close()
     }
+  })
+
+  it('is built by another connection while the main one keeps its cached facets correct', () => {
+    olderDatabase()
+    const before = searchFacets(db, 'history')
+    expect(buildFacetIndex(path)).toBe(true)
+    expect(buildFacetIndex(path)).toBe(false)
+    expect(hasIndex(db)).toBe(true)
+    expect(plan()).toEqual([
+      'SCAN image_search_meta USING COVERING INDEX idx_image_search_meta_artist'
+    ])
+    // 다른 연결의 커밋이라 한 번 다시 센다 — 값은 같다
+    const after = searchFacets(db, 'history')
+    expect(after).not.toBe(before)
+    expect(after).toEqual(before)
+  })
+
+  describe('worker', () => {
+    let bundle: string
+
+    // The app loads the worker from the electron-vite build; bundle the same entry for Node here.
+    beforeAll(async () => {
+      bundle = mkdtempSync(join(tmpdir(), 'nais3-facet-index-worker-'))
+      await build({
+        configFile: false,
+        logLevel: 'silent',
+        build: {
+          ssr: resolve('src/main/search/facet-index.worker.ts'),
+          outDir: bundle,
+          rollupOptions: {
+            output: {
+              format: 'cjs',
+              entryFileNames: 'facet-index.worker.cjs',
+              paths: {
+                'better-sqlite3': createRequire(import.meta.url).resolve('better-sqlite3')
+              }
+            }
+          }
+        }
+      })
+      setFacetIndexWorker(join(bundle, 'facet-index.worker.cjs'))
+    }, 60_000)
+
+    afterEach(() => stopFacetIndexBuild())
+
+    afterAll(() => {
+      setFacetIndexWorker(null)
+      rmSync(bundle, { recursive: true, force: true })
+    })
+
+    const waitFor = async (done: () => boolean): Promise<void> => {
+      for (let i = 0; i < 200 && !done(); i++) await new Promise((r) => setTimeout(r, 25))
+    }
+
+    it('builds it after the backfill on an older database', async () => {
+      olderDatabase()
+      const before = searchFacets(db, 'history')
+      startSearchBackfill()
+      await waitFor(() => hasIndex(db))
+      expect(hasIndex(db)).toBe(true)
+      expect(searchFacets(db, 'history')).toEqual(before)
+    })
+
+    it('starts no worker when the index exists or one is running', () => {
+      expect(startFacetIndexBuild()).toBe(false)
+      db.exec('DROP INDEX idx_image_search_meta_artist')
+      expect(startFacetIndexBuild()).toBe(true)
+      expect(startFacetIndexBuild()).toBe(false)
+    })
+
+    it('lets the database file be checkpointed once stopped (backup restore)', async () => {
+      olderDatabase()
+      expect(startFacetIndexBuild()).toBe(true)
+      await stopFacetIndexBuild()
+      const [checkpoint] = db.pragma('wal_checkpoint(TRUNCATE)') as { busy: number }[]
+      expect(checkpoint.busy).toBe(0)
+      expect(statSync(`${path}-wal`).size).toBe(0)
+      // 끊겼으면 다음 백필 뒤에 다시 만든다
+      startFacetIndexBuild()
+      await waitFor(() => hasIndex(db))
+      expect(hasIndex(db)).toBe(true)
+    })
+
+    it('waits while the generation queue runs', async () => {
+      olderDatabase()
+      let busy = true
+      setFacetIndexWorker(join(bundle, 'facet-index.worker.cjs'), { busy: () => busy })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        expect(startFacetIndexBuild()).toBe(false)
+        vi.advanceTimersByTime(30_000)
+        expect(hasIndex(db)).toBe(false)
+        busy = false
+        vi.advanceTimersByTime(30_000)
+      } finally {
+        vi.useRealTimers()
+        setFacetIndexWorker(join(bundle, 'facet-index.worker.cjs'))
+      }
+      await waitFor(() => hasIndex(db))
+      expect(hasIndex(db)).toBe(true)
+    })
+
+    it('leaves the facets counted without it when it cannot be built', async () => {
+      olderDatabase()
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      setFacetIndexWorker(join(bundle, 'missing.cjs'))
+      try {
+        startFacetIndexBuild()
+        await waitFor(() => warn.mock.calls.length > 0)
+        expect(warn).toHaveBeenCalled()
+        expect(hasIndex(db)).toBe(false)
+        expect(artists(searchFacets(db, 'history'))).toEqual({ wlop: 2, mika_pikazo: 2 })
+      } finally {
+        setFacetIndexWorker(join(bundle, 'facet-index.worker.cjs'))
+        warn.mockRestore()
+      }
+    })
   })
 })

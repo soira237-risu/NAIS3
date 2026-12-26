@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3'
 import { readFile } from 'fs/promises'
+import { Worker } from 'worker_threads'
 import {
   canMatchSearchHistory,
   isDefiniteSearchModel,
@@ -13,7 +14,8 @@ import type { ImageMetadata } from '../../shared/types'
 import type { SearchIndexStatus } from '../../shared/types'
 import { getDb } from '../db'
 import { metadataFromPngText } from '../images/metadata'
-import { ensureSearchSchema } from './schema'
+import type { FacetIndexWorkerData, FacetIndexWorkerMessage } from './facet-index.worker'
+import { ensureSearchSchema, hasFacetIndex } from './schema'
 
 /**
  * 검색 색인 쓰기. 새 이미지는 저장 직후 바로 색인하고, 색인 테이블이 생기기 전의 기록·백업 복원으로
@@ -45,6 +47,12 @@ let available = false
 let running = false
 let rerun = false
 let progressListener: ((status: SearchIndexStatus) => void) | null = null
+let facetIndexWorkerFile: string | null = null
+let facetIndexBuild: Worker | null = null
+let facetIndexBusy: (() => boolean) | null = null
+let facetIndexRetry: ReturnType<typeof setTimeout> | null = null
+/** 생성 중이라 미룬 작가 인덱스를 다시 해 볼 때까지 */
+const FACET_INDEX_RETRY_MS = 30_000
 
 /**
  * 열린 DB에 검색 색인 스키마를 보장한다 (initDb 직후). 실패해도(FTS5 없는 빌드 등) 앱은 그대로
@@ -63,6 +71,18 @@ export function initSearchIndex(): boolean {
 
 export function isSearchAvailable(): boolean {
   return available
+}
+
+/**
+ * 작가 인덱스 워커의 빌드 경로 (index.ts의 ?modulePath) — 없으면(테스트) 만들지 않는다. busy가 true면
+ * (생성 중) 메인 연결의 쓰기가 인덱스 쓰기 잠금을 기다리지 않게 쉴 때까지 미룬다
+ */
+export function setFacetIndexWorker(
+  file: string | null,
+  options: { busy?: () => boolean } = {}
+): void {
+  facetIndexWorkerFile = file
+  facetIndexBusy = options.busy ?? null
 }
 
 /** 백필 진행 알림 받을 곳 (ipc의 broadcast) — 순환 import를 피하려고 주입받는다 */
@@ -389,5 +409,68 @@ export function startSearchBackfill(): void {
       running = false
       notify()
     }
+    // 백필이 쓰기를 끝낸 조용한 때 — 워커가 그 사이 쓰기와 잠금을 다투지 않는다
+    startFacetIndexBuild()
   })()
+}
+
+/**
+ * 채워진 기존 meta에 작가 인덱스를 워커 스레드에서 만든다 (schema.ts의 buildFacetIndex). 메인 스레드의
+ * 집계는 그동안 인덱스 없이 세고, 다 만들어지면 다음 집계부터 쓴다 (다른 연결의 커밋이라 #20의 캐시도
+ * data_version으로 한 번 다시 센다). 워커를 못 띄우거나 실패하면 다음 실행 때 다시 해 본다.
+ */
+export function startFacetIndexBuild(): boolean {
+  if (!available || !facetIndexWorkerFile || facetIndexBuild) return false
+  let path: string
+  try {
+    const db = getDb()
+    if (hasFacetIndex(db)) return false
+    path = db.name
+  } catch {
+    return false // DB가 닫히는 중
+  }
+  if (facetIndexBusy?.()) {
+    if (!facetIndexRetry) {
+      facetIndexRetry = setTimeout(() => {
+        facetIndexRetry = null
+        startFacetIndexBuild()
+      }, FACET_INDEX_RETRY_MS)
+      facetIndexRetry.unref?.()
+    }
+    return false
+  }
+  let worker: Worker
+  try {
+    worker = new Worker(facetIndexWorkerFile, {
+      workerData: { path } satisfies FacetIndexWorkerData
+    })
+  } catch (error) {
+    console.warn('Could not start the search facet index worker:', error)
+    return false
+  }
+  facetIndexBuild = worker
+  worker.on('message', (message: FacetIndexWorkerMessage) => {
+    if (message.type === 'error')
+      console.warn('Could not create the search facet index:', message.message)
+  })
+  worker.once('error', (error) => {
+    console.warn('Search facet index worker failed:', error)
+  })
+  worker.once('exit', () => {
+    if (facetIndexBuild === worker) facetIndexBuild = null
+  })
+  return true
+}
+
+/**
+ * 도는 작가 인덱스 워커를 끝내고 그 연결이 닫힐 때까지 기다린다 — DB 파일을 바꿔 달기 전에 (백업 복원).
+ * 커밋 전에 끊긴 빌드는 WAL에 남지 않는다. 다음 백필이 끝나면 다시 만든다.
+ */
+export async function stopFacetIndexBuild(): Promise<void> {
+  if (facetIndexRetry) clearTimeout(facetIndexRetry)
+  facetIndexRetry = null
+  const worker = facetIndexBuild
+  if (!worker) return
+  facetIndexBuild = null
+  await worker.terminate()
 }
