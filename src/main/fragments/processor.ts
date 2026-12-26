@@ -40,10 +40,7 @@ function processFileWildcards(
 
     // 인라인 와일드카드: <a|b|c>
     if (trimmed.includes('|')) {
-      const options = trimmed
-        .split('|')
-        .map((o) => o.trim())
-        .filter((o) => o.length > 0)
+      const options = splitOptions(trimmed, '|')
       if (options.length === 0) return match
       return options[Math.floor(rng() * options.length)]
     }
@@ -71,14 +68,19 @@ function processFileWildcards(
   })
 }
 
+/** 와일드카드 옵션 — 구분자로 나눠 trim, 빈 항목은 버린다 */
+function splitOptions(text: string, separator: string): string[] {
+  return text
+    .split(separator)
+    .map((o) => o.trim())
+    .filter((o) => o.length > 0)
+}
+
 /** (a, b/c, d) — 괄호 안에 슬래시가 있으면 옵션 세트 중 하나 선택 */
 function processParenthesisWildcards(prompt: string, rng: () => number): string {
   const parenPattern = /\(([^()]+\/[^()]+)\)/g
   return prompt.replace(parenPattern, (_match, content: string) => {
-    const options = content
-      .split('/')
-      .map((o) => o.trim())
-      .filter((o) => o.length > 0)
+    const options = splitOptions(content, '/')
     if (options.length <= 1) return content
     return options[Math.floor(rng() * options.length)]
   })
@@ -101,10 +103,7 @@ function processSimpleWildcards(prompt: string, rng: () => number): string {
             !trimmed.includes('://') &&
             !trimmed.includes(' ')
           ) {
-            const options = trimmed
-              .split('/')
-              .map((o) => o.trim())
-              .filter((o) => o.length > 0)
+            const options = splitOptions(trimmed, '/')
             if (options.length > 1) return options[Math.floor(rng() * options.length)]
           }
           return trimmed
