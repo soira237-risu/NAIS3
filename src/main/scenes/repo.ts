@@ -395,20 +395,24 @@ export function reservedTotal(): number {
   return row.t
 }
 
-/** 프리셋 내 전체 씬 예약 수를 delta만큼 증감 (최소 0) */
-export function adjustReserveAll(presetId: number, castId: string, delta: number): void {
+/** `where`에 맞는 씬들의 해당 출연 예약을 delta만큼 증감 (최소 0) */
+function adjustReserves(where: string, params: number[], castId: string, delta: number): void {
   const db = getDb()
   const rows = db
-    .prepare('SELECT id, reserve_json FROM gen_scenes WHERE preset_id = ?')
-    .all(presetId) as { id: number; reserve_json: string | null }[]
-  const tx = db.transaction(() => {
+    .prepare(`SELECT id, reserve_json FROM gen_scenes WHERE ${where}`)
+    .all(...params) as { id: number; reserve_json: string | null }[]
+  db.transaction(() => {
     for (const row of rows) {
       const reserves = parseReserves(row.reserve_json)
       reserves[castId] = Math.max(0, (reserves[castId] ?? 0) + delta)
       setSceneReserves(row.id, reserves)
     }
-  })
-  tx()
+  })()
+}
+
+/** 프리셋 내 전체 씬 예약 수를 delta만큼 증감 (최소 0) */
+export function adjustReserveAll(presetId: number, castId: string, delta: number): void {
+  adjustReserves('preset_id = ?', [presetId], castId, delta)
 }
 
 export function bulkMove(ids: number[], presetId: number): void {
@@ -438,17 +442,7 @@ export function bulkSetResolution(ids: number[], width: number, height: number):
 /** 선택 씬들의 해당 출연 예약을 delta만큼 증감 (최소 0) */
 export function bulkAdjustReserve(ids: number[], castId: string, delta: number): void {
   if (ids.length === 0) return
-  const db = getDb()
-  const rows = db
-    .prepare(`SELECT id, reserve_json FROM gen_scenes WHERE id IN (${placeholders(ids.length)})`)
-    .all(...ids) as { id: number; reserve_json: string | null }[]
-  db.transaction(() => {
-    for (const row of rows) {
-      const reserves = parseReserves(row.reserve_json)
-      reserves[castId] = Math.max(0, (reserves[castId] ?? 0) + delta)
-      setSceneReserves(row.id, reserves)
-    }
-  })()
+  adjustReserves(`id IN (${placeholders(ids.length)})`, ids, castId, delta)
 }
 
 export function bulkClearFavorites(ids: number[]): void {
