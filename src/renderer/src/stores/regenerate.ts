@@ -1,7 +1,8 @@
 import type { MessageId } from '@shared/i18n'
-import type { GenerationRequest, ImageMetadata, IpcInvokeMap, QueueStatus } from '@shared/types'
+import type { GenerationRequest, ImageMetadata, IpcInvokeMap } from '@shared/types'
 import { generationModelFor, isV5Model } from '@shared/nai-models'
 import { t } from '../lib/i18n'
+import { isGenerationActive } from '../lib/queue-view'
 import { randomSeed, useGenerationStore } from './generation-store'
 import { isSplitMeta, metadataRequestPatch, sentPromptWithoutAddons } from './metadata-store'
 import { toast } from './toast-store'
@@ -32,10 +33,7 @@ const REGENERATE_SELECTION: Record<string, boolean> = {
   variety: true
 }
 
-/** 생성 버튼과 같은 판정 — 대기/생성 중인 항목이 있으면 생성 중 */
-export function isGenerationActive(queue: QueueStatus | null): boolean {
-  return queue?.items.some((i) => i.state === 'pending' || i.state === 'generating') ?? false
-}
+export { isGenerationActive }
 
 function storedModelId(meta: ImageMetadata): string | undefined {
   return meta.modelId ?? (meta.model?.startsWith('nai-diffusion-') ? meta.model : undefined)

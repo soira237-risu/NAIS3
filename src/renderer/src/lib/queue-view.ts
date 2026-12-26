@@ -1,4 +1,22 @@
-import type { QueueItemState, QueueItemSummary } from '@shared/types'
+import type { QueueItemState, QueueItemSummary, QueueStatus } from '@shared/types'
+
+const isActiveState = (state: QueueItemState): boolean =>
+  state === 'pending' || state === 'generating'
+
+/** 생성 버튼과 같은 판정 — 대기/생성 중인 항목이 있으면 생성 중 */
+export function isGenerationActive(queue: QueueStatus | null): boolean {
+  return queue?.items.some((i) => isActiveState(i.state)) ?? false
+}
+
+/** 대기/생성 중인 항목 수 (생성 버튼 옆에 보이는 수) */
+export function activeQueueCount(queue: QueueStatus | null): number {
+  return queue?.items.filter((i) => isActiveState(i.state)).length ?? 0
+}
+
+/** 지금 생성 중인 씬 — 씬 생성이 아니면 null */
+export function sceneInGeneration(queue: QueueStatus | null): number | null {
+  return queue?.items.find((i) => i.state === 'generating')?.request.sceneId ?? null
+}
 
 interface QueueCounts {
   generating: number

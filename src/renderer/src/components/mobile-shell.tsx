@@ -27,6 +27,7 @@ import {
   tabletTab,
   type MobileTab
 } from '../lib/mobile-tabs'
+import { isGenerationActive } from '../lib/queue-view'
 import { useSoftKeyboard } from '../lib/soft-keyboard'
 import { cn } from '../lib/utils'
 import { useGenerationStore } from '../stores/generation-store'
@@ -63,7 +64,7 @@ const THEMES: { mode: Theme; icon: LucideIcon; label: MessageId }[] = [
 ]
 
 const isGenerating = (s: ReturnType<typeof useGenerationStore.getState>): boolean =>
-  s.queue?.items.some((i) => i.state === 'pending' || i.state === 'generating') ?? false
+  isGenerationActive(s.queue)
 
 /**
  * 폰 폭(compact) 상단 바 — 넓은 화면의 타이틀 바 대신. 창 컨트롤·드래그 영역 없이 지금 화면 이름과

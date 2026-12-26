@@ -34,6 +34,7 @@ import { sentReferenceCount } from '@shared/precise-reference'
 import { useCompactLayout } from '../lib/compact'
 import { useCompactSheetFocus } from '../lib/compact-sheet'
 import { useT } from '../lib/i18n'
+import { activeQueueCount } from '../lib/queue-view'
 import { useCharactersStore } from '../stores/characters-store'
 import { useFragmentsStore } from '../stores/fragments-store'
 import { useGenerationStore } from '../stores/generation-store'
@@ -65,10 +66,7 @@ export function PromptPanel(): React.JSX.Element {
   const patch = useGenerationStore((s) => s.patchRequest)
   const patchPromptParts = useGenerationStore((s) => s.patchPromptParts)
   const promptSplitEnabled = useGenerationStore((s) => s.promptSplitEnabled)
-  const queueCount = useGenerationStore(
-    (s) =>
-      s.queue?.items.filter((i) => i.state === 'pending' || i.state === 'generating').length ?? 0
-  )
+  const queueCount = useGenerationStore((s) => activeQueueCount(s.queue))
   const batchCount = useGenerationStore((s) => s.batchCount)
   const setBatchCount = useGenerationStore((s) => s.setBatchCount)
   const generate = useGenerationStore((s) => s.generate)

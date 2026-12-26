@@ -35,6 +35,7 @@ import type { Scene, SceneCast } from '@shared/types'
 import { RESOLUTIONS, imageUrl, thumbnailFallback } from '../lib/constants'
 import { isWebRuntime, useCompactLayout } from '../lib/compact'
 import { useT } from '../lib/i18n'
+import { sceneInGeneration } from '../lib/queue-view'
 import { useGenerationStore } from '../stores/generation-store'
 import { loadCasts, useScenesStore } from '../stores/scenes-store'
 import { useResolutionsStore } from '../stores/resolutions-store'
@@ -391,9 +392,7 @@ function SceneGrid(): React.JSX.Element {
 
   // Streaming: only the scene being generated. The card subscribes to the preview frame itself,
   // so per-step frames re-render that one card instead of the whole sortable grid
-  const generatingSceneId = useGenerationStore(
-    (s) => s.queue?.items.find((i) => i.state === 'generating')?.request.sceneId ?? null
-  )
+  const generatingSceneId = useGenerationStore((s) => sceneInGeneration(s.queue))
 
   const [exporting, setExporting] = useState(false)
   async function exportJson(): Promise<void> {

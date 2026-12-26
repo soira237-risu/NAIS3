@@ -18,6 +18,7 @@ import {
 import { queueDoneAlert } from '../lib/completion-alert'
 import { t } from '../lib/i18n'
 import { joinHistoryHead, keepUnchanged } from '../lib/list-merge'
+import { isGenerationActive } from '../lib/queue-view'
 import { enabledCharacters, randomCharacterCandidates } from './characters-store'
 import { useVibesStore } from './refs-store'
 import { toast } from './toast-store'
@@ -369,8 +370,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
 
   // 생성 중에 유저가 다른 이미지를 클릭하면 "고정 보기" — 스트리밍이 화면을 덮지 않는다 (B11)
   view: (viewingFilePath) => {
-    const active =
-      get().queue?.items.some((i) => i.state === 'pending' || i.state === 'generating') ?? false
+    const active = isGenerationActive(get().queue)
     set({ viewingFilePath, viewPinned: viewingFilePath != null && active })
   },
   source: null,
@@ -619,14 +619,13 @@ export function bindGenerationEvents(): () => void {
       void useGenerationStore.getState().refreshHistoryHead()
     }
     // 큐가 다 끝나면 고정 해제
-    const stillActive = queue.items.some((i) => i.state === 'pending' || i.state === 'generating')
+    const stillActive = isGenerationActive(queue)
     if (!stillActive && useGenerationStore.getState().viewPinned) {
       useGenerationStore.setState({ viewPinned: false })
     }
     // Per-batch (active → drained) completion alert. Old finished items are pruned from the
     // main queue, so sum per-event state transitions over the batch instead of cumulative counts
-    const prevActive =
-      prev?.items.some((i) => i.state === 'pending' || i.state === 'generating') ?? false
+    const prevActive = isGenerationActive(prev)
     if (!prevActive && stillActive) {
       batchDone = 0
       batchFailed = 0
