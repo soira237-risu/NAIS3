@@ -6,7 +6,7 @@ import { keepUnchanged } from '../lib/list-merge'
 import { recordNav } from '../lib/nav-history'
 import type { GenerationRequest, Scene, SceneCast, SceneImage, ScenePreset } from '@shared/types'
 import { enabledCharacters, useCharactersStore } from './characters-store'
-import { randomSeed, useGenerationStore } from './generation-store'
+import { randomSeed, toCharacterPrompts, useGenerationStore } from './generation-store'
 import { gridSelectionActions, type GridSelectionActions } from './grid-selection'
 
 const PAGE = 80 // 씬 상세 이미지 페이지 크기 (수만 장 대비: 한 번에 전부 로드 금지)
@@ -113,12 +113,7 @@ function buildCastRequest(cast: SceneCast | null): GenerationRequest {
   const src = useGenerationStore.getState().source
   // 3분할 꺼진 상태면 promptParts를 요청/메타데이터에 싣지 않는다
   const splitEnabled = useGenerationStore.getState().promptSplitEnabled
-  const characterPrompts = resolveCharacters(cast).map((c) => ({
-    prompt: c.prompt,
-    negativePrompt: c.negativePrompt,
-    center: c.center,
-    enabled: true as const
-  }))
+  const characterPrompts = toCharacterPrompts(resolveCharacters(cast))
   return {
     ...base,
     promptParts: splitEnabled ? base.promptParts : undefined,

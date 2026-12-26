@@ -3,7 +3,7 @@ import type { GenerationRequest, ImageMetadata, IpcInvokeMap } from '@shared/typ
 import { generationModelFor, isV5Model } from '@shared/nai-models'
 import { t } from '../lib/i18n'
 import { isGenerationActive } from '../lib/queue-view'
-import { randomSeed, useGenerationStore } from './generation-store'
+import { randomSeed, toCharacterPrompts, useGenerationStore } from './generation-store'
 import { isSplitMeta, metadataRequestPatch, sentPromptWithoutAddons } from './metadata-store'
 import { toast } from './toast-store'
 
@@ -71,12 +71,7 @@ export function regenerateRequestFromMetadata(
     ...metadataRequestPatch(meta, REGENERATE_SELECTION, isSplitMeta(meta)),
     model: regenerateModel(meta, base.model),
     seed,
-    characterPrompts: (meta.characterPrompts ?? []).map((c) => ({
-      prompt: c.prompt,
-      negativePrompt: c.negativePrompt,
-      center: c.center,
-      enabled: true
-    }))
+    characterPrompts: toCharacterPrompts(meta.characterPrompts ?? [])
   }
   // 에디터 쪽 일시 상태(i2i 소스·3분할·씬)는 원본 이미지와 무관하다
   delete request.source

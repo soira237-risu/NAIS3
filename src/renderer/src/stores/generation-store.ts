@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type {
+  CharacterPromptInput,
   GenerationRequest,
   HistoryItem,
   ImageSearchFilter,
@@ -281,18 +282,8 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
     // 3분할 꺼진 상태로 뽑은 이미지에 promptParts 메타데이터가 담기면 안 됨
     if (!promptSplitEnabled) delete baseRequest.promptParts
     // 캐릭터는 라이브러리의 enabled 카드에서 구성 (리스트 순서 = v4 use_order 순서)
-    const characterPrompts = enabledCharacters().map((c) => ({
-      prompt: c.prompt,
-      negativePrompt: c.negativePrompt,
-      center: c.center,
-      enabled: true as const
-    }))
-    const randomCharacterPrompts = randomCharacterCandidates().map((c) => ({
-      prompt: c.prompt,
-      negativePrompt: c.negativePrompt,
-      center: c.center,
-      enabled: true as const
-    }))
+    const characterPrompts = toCharacterPrompts(enabledCharacters())
+    const randomCharacterPrompts = toCharacterPrompts(randomCharacterCandidates())
     const src = get().source
     const finalRequest = {
       ...baseRequest,
@@ -431,6 +422,18 @@ export async function setI2iSource(filePath: string): Promise<void> {
     width: res.width,
     height: res.height
   })
+}
+
+/** 캐릭터 카드·메타데이터 캐릭터 → 요청의 characterPrompts (모두 켠 채로) */
+export function toCharacterPrompts(
+  chars: readonly { prompt: string; negativePrompt: string; center?: { x: number; y: number } }[]
+): CharacterPromptInput[] {
+  return chars.map((c) => ({
+    prompt: c.prompt,
+    negativePrompt: c.negativePrompt,
+    center: c.center,
+    enabled: true
+  }))
 }
 
 export function randomSeed(): number {
