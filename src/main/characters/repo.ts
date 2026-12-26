@@ -1,11 +1,7 @@
 import { focusedOrFirstWindow, showOpenDialog } from '../dialogs'
 import { readFileSync } from 'fs'
 import sharp from '../sharp'
-import type {
-  CharacterCard,
-  CharacterCardPatch,
-  ListFolder
-} from '../../shared/types'
+import type { CharacterCard, CharacterCardPatch, ListFolder } from '../../shared/types'
 import { getDb } from '../db'
 import { folderListRepo } from '../db/folders'
 import { maxSortOrder } from '../db/sql'
