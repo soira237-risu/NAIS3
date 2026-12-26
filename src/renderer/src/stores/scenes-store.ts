@@ -133,6 +133,19 @@ function buildCastRequest(cast: SceneCast | null): GenerationRequest {
   }
 }
 
+/** castId 출연의 예약 수를 바꾼 사본(0 이하면 해제)과 모든 출연의 예약 합 */
+function updateCastReserve(
+  current: Scene['reserves'],
+  castId: string,
+  update: (count: number) => number
+): { reserves: Scene['reserves']; reserveCount: number } {
+  const reserves = { ...current }
+  const next = update(reserves[castId] ?? 0)
+  if (next > 0) reserves[castId] = next
+  else delete reserves[castId]
+  return { reserves, reserveCount: Object.values(reserves).reduce((a, b) => a + b, 0) }
+}
+
 export const useScenesStore = create<ScenesState>((set, get) => ({
   presets: [],
   activePresetId: 1,
@@ -255,11 +268,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     // 현재 선택된 출연의 예약을 증감 — 예약이 "누구로 뽑을지"를 기억한다
     const castId = get().activeCastId
     const step = delta * (useGenerationStore.getState().batchCount || 1)
-    const reserves = { ...scene.reserves }
-    const next = Math.max(0, (reserves[castId] ?? 0) + step)
-    if (next > 0) reserves[castId] = next
-    else delete reserves[castId]
-    const reserveCount = Object.values(reserves).reduce((a, b) => a + b, 0)
+    const { reserves, reserveCount } = updateCastReserve(scene.reserves, castId, (n) => n + step)
     set({
       scenes: get().scenes.map((s) => (s.id === id ? { ...s, reserves, reserveCount } : s))
     })
@@ -271,11 +280,9 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     if (!scene) return
     // 숫자를 직접 입력한 경우 — 배치 단위 증감이 아니라 입력값 그대로 (0이면 예약 해제)
     const castId = get().activeCastId
-    const reserves = { ...scene.reserves }
-    const next = Math.max(0, Math.min(9999, Math.floor(count)))
-    if (next > 0) reserves[castId] = next
-    else delete reserves[castId]
-    const reserveCount = Object.values(reserves).reduce((a, b) => a + b, 0)
+    const { reserves, reserveCount } = updateCastReserve(scene.reserves, castId, () =>
+      Math.min(9999, Math.floor(count))
+    )
     set({
       scenes: get().scenes.map((s) => (s.id === id ? { ...s, reserves, reserveCount } : s))
     })
@@ -287,11 +294,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     const step = delta * (useGenerationStore.getState().batchCount || 1)
     set({
       scenes: get().scenes.map((s) => {
-        const reserves = { ...s.reserves }
-        const next = Math.max(0, (reserves[castId] ?? 0) + step)
-        if (next > 0) reserves[castId] = next
-        else delete reserves[castId]
-        return { ...s, reserves, reserveCount: Object.values(reserves).reduce((a, b) => a + b, 0) }
+        return { ...s, ...updateCastReserve(s.reserves, castId, (n) => n + step) }
       })
     })
     await window.nais.invoke('scenes:adjustReserveAll', {
@@ -333,11 +336,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     set({
       scenes: get().scenes.map((s) => {
         if (!ids.has(s.id)) return s
-        const reserves = { ...s.reserves }
-        const next = Math.max(0, (reserves[castId] ?? 0) + step)
-        if (next > 0) reserves[castId] = next
-        else delete reserves[castId]
-        return { ...s, reserves, reserveCount: Object.values(reserves).reduce((a, b) => a + b, 0) }
+        return { ...s, ...updateCastReserve(s.reserves, castId, (n) => n + step) }
       })
     })
     await window.nais.invoke('scenes:bulkAdjustReserve', { ids: [...ids], castId, delta: step })
