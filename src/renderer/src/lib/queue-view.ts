@@ -1,4 +1,5 @@
 import type { QueueItemState, QueueItemSummary, QueueStatus } from '@shared/types'
+import type { t as translate } from './i18n'
 
 const isActiveState = (state: QueueItemState): boolean =>
   state === 'pending' || state === 'generating'
@@ -37,6 +38,20 @@ export function countQueue(items: readonly QueueItemSummary[]): QueueCounts {
     if (retryable) counts.retryable++
   }
   return counts
+}
+
+/** "생성 중 N · 대기 N · 보류 N · 실패 N" 조각 (0인 것은 뺀다). failed는 보여 줄 실패 수 */
+export function queueCountParts(
+  t: typeof translate,
+  { generating, waiting, held }: Pick<QueueCounts, 'generating' | 'waiting' | 'held'>,
+  failed: number
+): string[] {
+  return [
+    ...(generating > 0 ? [t('ui.queueGeneratingCountValue', generating)] : []),
+    ...(waiting > 0 ? [t('ui.queueWaitingCountValue', waiting)] : []),
+    ...(held > 0 ? [t('ui.queueHeldCountValue', held)] : []),
+    ...(failed > 0 ? [t('ui.queueFailedCountValue', failed)] : [])
+  ]
 }
 
 /** 대기열 화면에 보이는 상태와 그 순서 — 위에서부터 보내는 차례다. 완료·취소는 히스토리의 몫 */
