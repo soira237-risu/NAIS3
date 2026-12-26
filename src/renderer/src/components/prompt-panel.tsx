@@ -34,6 +34,7 @@ import { sentReferenceCount } from '@shared/precise-reference'
 import { useCompactLayout } from '../lib/compact'
 import { useCompactSheetFocus } from '../lib/compact-sheet'
 import { useT } from '../lib/i18n'
+import { useTokenTotals } from '../lib/token-totals'
 import { activeQueueCount } from '../lib/queue-view'
 import { useCharactersStore } from '../stores/characters-store'
 import { useFragmentsStore } from '../stores/fragments-store'
@@ -179,40 +180,9 @@ export function PromptPanel(): React.JSX.Element {
 
   // 토큰 표시: 포지티브는 기본+캐릭터 합산(공홈과 동일), 네거티브는 메인 것만 —
   // 공홈이 메인 네거와 캐릭터 네거를 별개로 세므로 합산하지 않는다 (캐릭 네거는 카드에서 자체 표시)
-  const [tokenTotals, setTokenTotals] = useState<{ pos: number | null; neg: number | null }>({
-    pos: null,
-    neg: null
-  })
-  useEffect(() => {
-    const posTexts = [prompt, ...enabledCharPrompts].filter((t) => t.trim())
-    const negTexts = [negativePrompt].filter((t) => t.trim())
-    if (posTexts.length === 0 && negTexts.length === 0) {
-      const timer = setTimeout(() => setTokenTotals({ pos: null, neg: null }))
-      return () => clearTimeout(timer)
-    }
-    let cancelled = false
-    const timer = setTimeout(() => {
-      void window.nais
-        .invoke('tokens:count', { texts: [...posTexts, ...negTexts], model })
-        .then(({ counts }) => {
-          if (cancelled) return
-          // 캡션별로 센 결과를 그대로 합산한다 (T5만 각 캡션에 EOS 포함).
-          const sum = (arr: number[]): number | null =>
-            arr.length === 0 ? null : arr.reduce((a, b) => a + b, 0)
-          setTokenTotals({
-            pos: sum(counts.slice(0, posTexts.length)),
-            neg: sum(counts.slice(posTexts.length))
-          })
-        })
-        .catch(() => {
-          if (!cancelled) setTokenTotals({ pos: null, neg: null })
-        })
-    }, 250)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [model, prompt, negativePrompt, enabledCharPrompts])
+  const tokenPosTexts = useMemo(() => [prompt, ...enabledCharPrompts], [prompt, enabledCharPrompts])
+  const tokenNegTexts = useMemo(() => [negativePrompt], [negativePrompt])
+  const tokenTotals = useTokenTotals(model, tokenPosTexts, tokenNegTexts)
 
   const estimateInput = useMemo(
     (): AnlasEstimateInput => ({
