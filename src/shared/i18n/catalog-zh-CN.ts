@@ -428,7 +428,6 @@ export const ZH_CN = {
   'ui.pageLoadFailed': '页面加载失败',
   'ui.stopLoading': '停止加载',
   'ui.retry': '重试',
-  'ui.browserWebSearchUnavailable': '应用内网页搜索仅在桌面应用中可用',
   'ui.outfitReferenceUnsupported': '此模型不支持服装参考，生成时将跳过此参考。',
   'ui.encodesOnGenerate2AnlasCachedAfterward': '生成时编码（2 Anlas，之后缓存）',
   'ui.metadataVibeValue': '元数据氛围传递 {0}',

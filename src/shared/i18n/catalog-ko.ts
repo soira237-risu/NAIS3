@@ -431,7 +431,6 @@ export const KO = {
   'ui.pageLoadFailed': '페이지를 불러오지 못했습니다',
   'ui.stopLoading': '불러오기 중지',
   'ui.retry': '다시 시도',
-  'ui.browserWebSearchUnavailable': '인앱 웹 검색은 데스크톱 앱에서만 사용할 수 있습니다',
   'ui.outfitReferenceUnsupported': '이 모델은 의상 레퍼런스를 지원하지 않아 생성 시 빠집니다.',
   'ui.encodesOnGenerate2AnlasCachedAfterward': '생성 시 인코딩 (2 Anlas, 이후 캐시)',
   'ui.metadataVibeValue': '메타데이터 바이브 {0}',
