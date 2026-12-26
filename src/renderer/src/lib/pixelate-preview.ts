@@ -7,7 +7,7 @@ import type {
   PixelateWorkerResponse
 } from './pixelate.worker'
 
-export interface PixelatePreview {
+interface PixelatePreview {
   /** 도트 1개 = 1픽셀인 축소·팔레트 결과 */
   small: PixelBuffer
   /** 이 결과를 만든 옵션 — 옵션을 바꾼 직후엔 이전 결과를 계속 보여 주므로 도트 크기는 여기서 읽는다 */

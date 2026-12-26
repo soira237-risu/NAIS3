@@ -1,6 +1,6 @@
 import type { MessageId } from '@shared/i18n'
 
-export type DayPart = 'dawn' | 'morning' | 'afternoon' | 'evening' | 'night'
+type DayPart = 'dawn' | 'morning' | 'afternoon' | 'evening' | 'night'
 
 /** 로컬 시각(시) → 시간대. 새벽 0–5 · 아침 5–12 · 오후 12–17 · 저녁 17–21 · 밤 21–24 */
 export function dayPartOf(hour: number): DayPart {

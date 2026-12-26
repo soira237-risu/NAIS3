@@ -69,17 +69,11 @@ export function useTabletLayout(): boolean {
  * Electron이 아닌 실행 환경(브라우저 개발 모드, 앞으로의 서버 모드)인지.
  * preload가 주는 Electron API에는 `runtime`이 없고, 그 밖의 구현은 'browser'·'server' 같은 값을 단다.
  * 아직 타입에 없는 값이 와도 깨지지 않게 '값이 있는지'만 본다.
+ * 파일 탐색기 열기·저장 폴더 선택·웹 탭(<webview>)·자동 업데이트처럼 Electron 창에서만 되는 기능은
+ * 이 값이 true일 때 숨긴다 — 브라우저·서버 실행에서는 메인 프로세스가 열 창이 없어 눌러도 아무 일이 없다.
  */
 export function isWebRuntime(): boolean {
   return typeof window !== 'undefined' && window.nais?.runtime !== undefined
-}
-
-/**
- * 파일 탐색기 열기·저장 폴더 선택·웹 탭(<webview>)·자동 업데이트처럼 Electron 창에서만 되는 기능을
- * 보여 줄지. 브라우저·서버 실행에서는 메인 프로세스가 열 창이 없어 눌러도 아무 일이 없으므로 숨긴다.
- */
-export function hasDesktopShell(): boolean {
-  return !isWebRuntime()
 }
 
 /** NAIS3 서버에 붙은 웹 클라이언트인지 — 토큰 저장 방식처럼 서버에서만 사실이 다른 안내에 쓴다 */

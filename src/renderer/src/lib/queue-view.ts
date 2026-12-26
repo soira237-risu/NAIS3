@@ -1,6 +1,6 @@
 import type { QueueItemState, QueueItemSummary } from '@shared/types'
 
-export interface QueueCounts {
+interface QueueCounts {
   generating: number
   waiting: number
   held: number

@@ -8,7 +8,7 @@
  *   음수도 가능. 내부의 중괄호는 곱으로 누적된다.
  */
 
-export interface WeightSegment {
+interface WeightSegment {
   start: number
   end: number
   weight: number
@@ -84,7 +84,7 @@ export function parseWeights(text: string): WeightSegment[] {
  * 가중치 → 하이라이트 배경. 1.0은 투명(null).
  * 강조(>1) = 붉은색, 약화(<1)·음수 = 파란색. 강도는 1.05 스텝 수 비례.
  */
-export function weightBackground(weight: number): string | null {
+function weightBackground(weight: number): string | null {
   if (weight === 1) return null
   if (weight <= 0) return tint('--weight-down', MARK_ALPHA.weightNegative)
   const steps = Math.abs(Math.log(weight) / Math.log(STEP))
@@ -127,7 +127,7 @@ function commentSpans(text: string): { start: number; end: number }[] {
   return spans
 }
 
-export interface HighlightRange {
+interface HighlightRange {
   start: number
   end: number
   bg: string | null

@@ -3,9 +3,10 @@ import {
   applyTone,
   customToneRamp,
   downsample,
-  pixelate,
+  pixelateSmall,
   PIXELATE_TONE_PRESETS,
   quantize,
+  upscaleNearest,
   type PixelBuffer
 } from '../src/renderer/src/lib/pixelate'
 
@@ -64,11 +65,11 @@ describe('pixelate', () => {
 
   it('upscales back to the exact original size when keeping size', () => {
     const src = buffer(7, 5, (x, y) => [x * 30, y * 40, 0, 255])
-    const kept = pixelate(src, { dot: 3, colors: 0, dither: false, keepSize: true })
+    const small = pixelateSmall(src, { dot: 3, colors: 0, dither: false })
+    const kept = upscaleNearest(small, 3, src.width, src.height)
     expect([kept.width, kept.height]).toEqual([7, 5])
     expect(at(kept, 0, 0)).toEqual(at(kept, 2, 2))
     expect(at(kept, 6, 4)).toEqual(at(downsample(src, 3), 2, 1))
-    const small = pixelate(src, { dot: 3, colors: 0, dither: false, keepSize: false })
     expect([small.width, small.height]).toEqual([3, 2])
   })
 
@@ -146,11 +147,10 @@ describe('pixelate', () => {
 
   it('draws the reduced palette from the tone family', () => {
     const src = buffer(16, 16, (x, y) => [x * 16, y * 16, (x + y) * 8, 255])
-    const out = pixelate(src, {
+    const out = pixelateSmall(src, {
       dot: 1,
       colors: 8,
       dither: false,
-      keepSize: false,
       tone: { ramp: PIXELATE_TONE_PRESETS.mono, strength: 1 }
     })
     for (let i = 0; i < out.data.length; i += 4) {

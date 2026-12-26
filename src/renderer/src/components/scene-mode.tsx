@@ -33,7 +33,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Scene, SceneCast } from '@shared/types'
 import { RESOLUTIONS, imageUrl, thumbnailFallback } from '../lib/constants'
-import { hasDesktopShell } from '../lib/compact'
+import { isWebRuntime } from '../lib/compact'
 import { useT } from '../lib/i18n'
 import { useGenerationStore } from '../stores/generation-store'
 import { loadCasts, useScenesStore } from '../stores/scenes-store'
@@ -1055,7 +1055,7 @@ const SceneCard = memo(function SceneCard({
                     void duplicate(scene.id)
                   }}
                 />
-                {hasDesktopShell() && (
+                {!isWebRuntime() && (
                   <MenuItem
                     icon={<FolderOpen size={13} />}
                     label={t('ui.openFolder')}
@@ -1147,7 +1147,7 @@ const SceneCard = memo(function SceneCard({
           <Copy size={13} /> {t('ui.duplicate')}
         </ContextMenuItem>
         {/* 폴더 열기는 Electron 창에서만 된다 */}
-        {hasDesktopShell() && (
+        {!isWebRuntime() && (
           <ContextMenuItem onSelect={() => void openFolder()}>
             <FolderOpen size={13} className="text-hue-amber" /> {t('ui.openFolder')}
           </ContextMenuItem>

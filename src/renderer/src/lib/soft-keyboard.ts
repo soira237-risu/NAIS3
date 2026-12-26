@@ -13,7 +13,7 @@ export const SOFT_KEYBOARD_MIN_HEIGHT = 120
  */
 export const TABLET_SHORT_HEIGHT = 600
 
-export interface ViewportSample {
+interface ViewportSample {
   width: number
   /** 보이는 영역의 높이 */
   height: number

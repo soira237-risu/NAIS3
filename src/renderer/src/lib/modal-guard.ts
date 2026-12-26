@@ -3,7 +3,7 @@
  * Popovers also render role="dialog", so keyboard guards look for this marker instead
  * of the role. The value names the modal so a guard can let its own dialog through.
  */
-export const MODAL_ATTR = 'data-app-modal'
+const MODAL_ATTR = 'data-app-modal'
 
 /** Value of MODAL_ATTR on the generation parameters dialog. */
 export const PARAMS_MODAL = 'params'

@@ -35,7 +35,7 @@ import nais3Logo from '../assets/nais3-logo.svg'
 import { importBackup } from '../lib/backup-import'
 import { useBoolSetting, useSaveDir, useSetting } from '../lib/setting-hooks'
 import { playChime } from '../lib/completion-alert'
-import { hasDesktopShell, isServerRuntime } from '../lib/compact'
+import { isServerRuntime, isWebRuntime } from '../lib/compact'
 import { useLanguageStore, useT } from '../lib/i18n'
 import { useCompactLayout } from '../lib/compact'
 import { cn } from '../lib/utils'
@@ -265,7 +265,7 @@ function PageToggles(): React.JSX.Element {
   const setPageHidden = useLayoutStore((s) => s.setPageHidden)
   return (
     <div className="flex flex-wrap gap-1">
-      {TOGGLABLE_PAGES.filter((p) => p.id !== 'websearch' || hasDesktopShell()).map((p) => {
+      {TOGGLABLE_PAGES.filter((p) => p.id !== 'websearch' || !isWebRuntime()).map((p) => {
         const on = !hiddenPages.includes(p.id)
         return (
           <button
@@ -611,7 +611,7 @@ function SaveDirRow({
           {dir}
         </div>
         {/* 폴더 선택 창은 Electron에만 있다. 서버의 저장 위치는 데이터 볼륨이 정한다 */}
-        {hasDesktopShell() && (
+        {!isWebRuntime() && (
           <Button
             variant="default"
             className="gap-1"
@@ -623,7 +623,7 @@ function SaveDirRow({
             <FolderOpen size={14} /> {t('ui.change')}
           </Button>
         )}
-        {hasDesktopShell() && !isDefault && (
+        {!isWebRuntime() && !isDefault && (
           <Button
             variant="ghost"
             title={t('ui.resetToDefaultFolder')}
@@ -1367,7 +1367,7 @@ function AboutSection(): React.JSX.Element {
       <p className="font-mono text-[11.5px] text-faint">{t('ui.versionValue', version || '…')}</p>
 
       {/* 업데이트 상태 — 자동 업데이트는 Electron에만 있다 */}
-      <div className={hasDesktopShell() ? 'mt-1' : 'hidden'}>
+      <div className={isWebRuntime() ? 'hidden' : 'mt-1'}>
         {updateStatus === 'available' ? (
           <Button variant="accent" className="gap-1.5" onClick={startUpdate}>
             <Download size={14} /> {t('ui.updateToVersionValue', updateVersion ?? '')}
