@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDb, getDb, initDb } from '../src/main/db'
 import { listImages, thumbnailForUrl } from '../src/main/images/storage'
 import { listLibrary } from '../src/main/library/repo'
-import { listScenes, sceneImages } from '../src/main/scenes/repo'
+import { getSceneCard, listScenes, sceneImages } from '../src/main/scenes/repo'
 import { thumbnailUrl } from '../src/shared/thumbnail-url'
 
 const environment = vi.hoisted(() => ({ directory: '' }))
@@ -124,6 +124,34 @@ describe('thumbnail URLs', () => {
     expect(fetchThumb(page.thumbnailUrl!)).toBe('02')
     // No stored thumbnail: '' and the grid falls back to the original
     expect(sceneImages(2, 10, 0).items[0]).toMatchObject({ thumbnailUrl: '' })
+  })
+
+  it('reads one scene card exactly as the scene list shows it', () => {
+    getDb().exec(`
+      INSERT INTO scene_presets (id, name, sort_order) VALUES (2, 'other', 1);
+      INSERT INTO gen_scenes (id, preset_id, name, sort_order, reserve_count, reserve_json) VALUES
+        (1, 1, 'favorite cover', 0, 2, '{"":2}'), (2, 1, 'newest cover', 1, 0, NULL),
+        (3, 1, 'no thumbnail', 2, 0, NULL), (4, 1, 'empty', 3, 0, NULL), (5, 2, 'other preset', 0, 0, NULL);
+      INSERT INTO images (id, file_path, thumbnail, payload_json, scene_id, favorite, created_at) VALUES
+        (1, '/s1/1.png', X'01', '{}', 1, 1, '${T1}'),
+        (2, '/s1/2.png', X'02', '{}', 1, 0, '${T2}'),
+        (3, '/s2/3.png', X'03', '{}', 2, 0, '${T1}'),
+        (4, '/s2/4.png', X'0404', '{}', 2, 0, '${T2}'),
+        (5, '/s3/5.png', NULL, '{}', 3, 0, '${T2}'),
+        (6, '/s5/6.png', X'06', '{}', 5, 1, '${T2}');
+    `)
+    for (const presetId of [1, 2]) {
+      for (const card of listScenes(presetId)) expect(getSceneCard(card.id)).toEqual(card)
+    }
+    expect(getSceneCard(1)).toMatchObject({ hasFavorite: true, imageCount: 2, reserveCount: 2 })
+    expect(getSceneCard(2)).toMatchObject({
+      thumbnailUrl: thumbnailUrl('image', 4, T2, 2),
+      thumbnailPath: '/s2/4.png',
+      hasFavorite: false
+    })
+    expect(getSceneCard(4)).toMatchObject({ thumbnailUrl: '', thumbnailPath: '', imageCount: 0 })
+    expect(getSceneCard(5)).toMatchObject({ presetId: 2, hasFavorite: true })
+    expect(getSceneCard(99)).toBeNull()
   })
 
   it('serves library items and stack covers by URL', () => {
