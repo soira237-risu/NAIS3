@@ -8,31 +8,18 @@ import {
 
 const desktop: ViewportBox = { left: 0, top: 0, width: 1440, height: 900 }
 
-/** prompt-editor.tsx가 예전에 쓰던 계산 그대로 */
-function legacy(
-  caret: { left: number; top: number; height: number },
-  estimatedHeight: number,
-  innerWidth: number,
-  innerHeight: number
-): { left: number; top: number } {
-  let left = caret.left
-  let top = caret.top + caret.height + 4
-  left = Math.max(8, Math.min(left, innerWidth - 288))
-  if (top + estimatedHeight > innerHeight - 8) top = caret.top - estimatedHeight - 4
-  return { left, top }
-}
-
 describe('suggestion popup placement', () => {
   it('matches the previous desktop placement', () => {
+    // Expected positions from the placement prompt-editor.tsx used before popup-position.ts.
     const cases = [
-      { left: 100, top: 200, height: 20 },
-      { left: 1400, top: 200, height: 20 },
-      { left: 2, top: 860, height: 20 },
-      { left: 700, top: 700, height: 20 }
+      { caret: { left: 100, top: 200, height: 20 }, expected: { left: 100, top: 224 } },
+      { caret: { left: 1400, top: 200, height: 20 }, expected: { left: 1152, top: 224 } },
+      { caret: { left: 2, top: 860, height: 20 }, expected: { left: 8, top: 630 } },
+      { caret: { left: 700, top: 700, height: 20 }, expected: { left: 700, top: 470 } }
     ]
-    for (const caret of cases) {
+    for (const { caret, expected } of cases) {
       const placed = placeSuggestionPopup(caret, 226, desktop)
-      expect({ left: placed.left, top: placed.top }).toEqual(legacy(caret, 226, 1440, 900))
+      expect({ left: placed.left, top: placed.top }).toEqual(expected)
       expect(placed.maxWidth).toBe(SUGGESTION_POPUP_WIDTH)
     }
   })
