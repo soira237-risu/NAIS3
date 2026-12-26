@@ -1,6 +1,6 @@
 import type { DirectorMethod, OpusUsageStatus } from './types'
 import type { Translate } from './i18n'
-import { effectiveSteps, isMediumEffortModel } from './nai-models'
+import { effectiveSteps, isMediumEffortModel, isV5Model } from './nai-models'
 
 export function displayOpusUsagePercent(usage: OpusUsageStatus): number {
   return usage.isNegative ? 0 : Math.max(0, usage.percent)
@@ -210,7 +210,7 @@ export type OpusFreeMiss = 'notOpus' | 'opusUsage' | 'resolution' | 'steps'
 export function opusFreeMisses(input: AnlasEstimateInput): OpusFreeMiss[] {
   const px = Math.max(input.width * input.height, 65536)
   const steps = effectiveSteps(input.model ?? '', input.steps)
-  const isV5 = input.model?.startsWith('nai-diffusion-5-') ?? false
+  const isV5 = isV5Model(input.model ?? '')
   const misses: OpusFreeMiss[] = []
   if (!input.isOpus) misses.push('notOpus')
   // V5는 게이지가 남았다고 확인된 경우만 무료 (조회 실패·소진은 Anlas)
@@ -231,7 +231,7 @@ export function estimateAnlas(input: AnlasEstimateInput): AnlasEstimate {
     ? (2.951823174884865e-6 * px + 5.753298233447344e-7 * px * MEDIUM_EFFORT_STEP_TERMS) /
       MEDIUM_EFFORT_DIVISOR
     : Math.ceil(2.951823174884865e-6 * px + 5.753298233447344e-7 * px * steps)
-  const isV5 = input.model?.startsWith('nai-diffusion-5-') ?? false
+  const isV5 = isV5Model(input.model ?? '')
   if (isV5) base *= 1.5
   const perImage = Math.max(Math.ceil(base * strength), 2)
 

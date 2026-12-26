@@ -1,3 +1,4 @@
+import { isV5Model } from './nai-models'
 import type { UcPresetIndex } from './types'
 
 /**
@@ -58,9 +59,7 @@ export function mergeUcPresetForModel(
   model: string,
   positivePrompt = ''
 ): string {
-  const preset = model.startsWith('nai-diffusion-5-')
-    ? UC_PRESETS_V5[ucPreset]
-    : UC_PRESETS_V45_FULL[ucPreset]
+  const preset = isV5Model(model) ? UC_PRESETS_V5[ucPreset] : UC_PRESETS_V45_FULL[ucPreset]
   if (!preset) return negativePrompt
   let merged = negativePrompt ? preset + ', ' + negativePrompt : preset
   const fullNeedsNsfw =
