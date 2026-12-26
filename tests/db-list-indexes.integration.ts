@@ -9,14 +9,9 @@ import { listLibrary } from '../src/main/library/repo'
 import { listScenes, sceneImages } from '../src/main/scenes/repo'
 import { thumbnailUrl } from '../src/shared/thumbnail-url'
 import { environment } from './support/electron-mock'
+import { plan } from './support/db-fixtures'
 
 vi.mock('electron', () => import('./support/electron-mock').then((m) => m.electronMock('en-US')))
-
-function plan(db: Database.Database, sql: string, ...params: unknown[]): string {
-  return (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[])
-    .map((row) => row.detail)
-    .join('\n')
-}
 
 describe('v20 list indexes', () => {
   let db: Database.Database

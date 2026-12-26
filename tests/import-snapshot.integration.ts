@@ -7,6 +7,7 @@ import { importNais2 } from '../src/main/backup/nais2'
 import { captureBackupDatabase, restoreBackupDatabase } from '../src/main/backup/repo'
 import { closeDb, getDb, initDb, snapshotBeforeImport } from '../src/main/db'
 import { migrations } from '../src/main/db/migrations'
+import { characterNames } from './support/db-fixtures'
 
 const environment = vi.hoisted(() => ({ directory: '' }))
 vi.mock('electron', () => ({
@@ -17,13 +18,6 @@ vi.mock('electron', () => ({
 
 const snapshotDir = (): string => join(environment.directory, 'backups', 'pre-import')
 const snapshotFiles = (): string[] => readdirSync(snapshotDir()).sort()
-
-function characterNames(database: Database.Database = getDb()): string[] {
-  return database
-    .prepare('SELECT name FROM character_prompts ORDER BY id')
-    .pluck()
-    .all() as string[]
-}
 
 function fragmentContent(name: string): string {
   return getDb().prepare('SELECT content FROM fragments WHERE name = ?').pluck().get(name) as string
@@ -51,12 +45,12 @@ afterEach(() => {
 
 describe('snapshot before a backup import', () => {
   it('keeps the characters a NAIS2 import replaces', () => {
-    const before = characterNames()
+    const before = characterNames(getDb())
     expect(before).toContain('existing')
 
     importNais2(nais2Characters, { beforeReplace: snapshotBeforeImport })
 
-    expect(characterNames()).toEqual(['imported'])
+    expect(characterNames(getDb())).toEqual(['imported'])
     const [file, ...rest] = snapshotFiles()
     expect(rest).toEqual([])
     const snapshot = new Database(join(snapshotDir(), file), { readonly: true })
@@ -69,13 +63,13 @@ describe('snapshot before a backup import', () => {
   })
 
   it('leaves the workspace unchanged when the snapshot fails', () => {
-    const before = characterNames()
+    const before = characterNames(getDb())
     const fail = (): void => {
       throw new Error('disk full')
     }
 
     expect(() => importNais2(nais2Characters, { beforeReplace: fail })).toThrow('disk full')
-    expect(characterNames()).toEqual(before)
+    expect(characterNames(getDb())).toEqual(before)
 
     const { database } = captureBackupDatabase()
     getDb().prepare('UPDATE fragments SET content = ? WHERE name = ?').run('after', 'kept')
