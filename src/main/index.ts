@@ -10,6 +10,7 @@ import { getSetting, markOnboardingPending } from './db/settings'
 import { preprocessRequest } from './fragments/request'
 import { effectiveSteps, inpaintingModelFor, modelCapabilities } from '../shared/nai-models'
 import { snapNaiResolution } from '../shared/nai-resolution'
+import { stripDataUrl } from '../shared/data-url'
 import { fragmentSource } from './fragments/repo'
 import {
   getMemoryImage,
@@ -460,8 +461,4 @@ async function normalizeInpaintMask(
     .png({ compressionLevel: 0 })
     .toBuffer()
   return png.toString('base64')
-}
-
-function stripDataUrl(base64: string): string {
-  return base64.replace(/^data:[^,]+,/, '')
 }

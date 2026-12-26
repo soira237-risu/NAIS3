@@ -43,6 +43,7 @@ import {
 import { metadataFromPng } from './images/metadata'
 import { metadataFromPayloadJson } from '../shared/image-metadata'
 import { withPayloadVibes } from '../shared/metadata-vibes'
+import { stripDataUrl } from '../shared/data-url'
 import {
   createFragment,
   createFragmentFolder,
@@ -291,7 +292,7 @@ async function metadataSourceThumbnail(source: {
   try {
     let buf: Buffer | null = null
     if (source.base64) {
-      buf = Buffer.from(source.base64.replace(/^data:[^,]+,/, ''), 'base64')
+      buf = Buffer.from(stripDataUrl(source.base64), 'base64')
     } else if (source.filePath) {
       if (isMemoryPath(source.filePath)) buf = getMemoryImage(source.filePath)
       else if (isUnderImagesRoot(source.filePath)) buf = readFileSync(source.filePath)
@@ -790,7 +791,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
       filters: [{ name: 'PNG', extensions: ['png'] }]
     })
     if (result.canceled || !result.filePath) return { saved: false }
-    writeFileSync(result.filePath, Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64'))
+    writeFileSync(result.filePath, Buffer.from(stripDataUrl(base64), 'base64'))
     return { saved: true }
   })
 
@@ -869,7 +870,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   handle('images:readMetadata', async ({ filePath, base64 }) => {
     try {
       if (base64) {
-        const buf = Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64')
+        const buf = Buffer.from(stripDataUrl(base64), 'base64')
         const meta = await metadataFromPng(buf)
         return meta ? { meta } : { error: t('ui.noNaiMetadataFoundInThisImage') }
       }
@@ -924,7 +925,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     try {
       let buf: Buffer | null = null
       if (base64) {
-        buf = Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64')
+        buf = Buffer.from(stripDataUrl(base64), 'base64')
       } else if (filePath) {
         if (!isMemoryPath(filePath) && !isUnderImagesRoot(filePath))
           return { error: t('ui.pathNotAllowed') }
@@ -943,7 +944,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   // 무료 배경 제거 — HF Space 호출과 결과 내려받기는 메인에서. Anlas·토큰 불필요
   handle('images:removeBackgroundFree', async ({ imageBase64 }, event) => {
     try {
-      const input = Buffer.from(imageBase64.replace(/^data:[^,]+,/, ''), 'base64')
+      const input = Buffer.from(stripDataUrl(imageBase64), 'base64')
       if (input.length === 0) return { error: t('ui.noInputProvided') }
       // 업로드 전 메타데이터 제거·결과 PNG 변환은 개발 게이트웨이와 같은 코덱으로
       const { image: png, spaceId } = await removeBackgroundFree(input, {
@@ -975,7 +976,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
       // 업스케일은 항상 1 Anlas — 무료 범위 지킴이가 켜져 있으면 보내기 전에 확인
       const blocked = await anlasGuardBlockForDirect(account, () => UPSCALE_CHARGE)
       if (blocked) return { error: blocked }
-      const input = Buffer.from(imageBase64.replace(/^data:[^,]+,/, ''), 'base64')
+      const input = Buffer.from(stripDataUrl(imageBase64), 'base64')
       const png = await upscaleImage(account.token, input.toString('base64'))
       const saved = await saveGeneratedImage({
         png,
@@ -992,7 +993,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
 
   handle('images:saveLocal', async ({ base64, kind }) => {
     try {
-      const png = Buffer.from(base64.replace(/^data:[^,]+,/, ''), 'base64')
+      const png = Buffer.from(stripDataUrl(base64), 'base64')
       const saved = await saveGeneratedImage({
         png,
         sentPayload: JSON.stringify({ local: kind }),
@@ -1009,7 +1010,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     const account = getActiveNaiAccount()
     if (!account?.token) return { error: t('ui.naiTokenIsNotConfigured') }
     try {
-      const input = Buffer.from(imageBase64.replace(/^data:[^,]+,/, ''), 'base64')
+      const input = Buffer.from(stripDataUrl(imageBase64), 'base64')
       const meta = await sharp(input).metadata()
       const blocked = await anlasGuardBlockForDirect(account, (balance) =>
         directorCharge(

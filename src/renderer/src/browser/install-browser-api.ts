@@ -13,6 +13,7 @@ import {
   randomizedGenerationDelayMs
 } from '@shared/generation-delay'
 import { freeBgRemovalFailureMessage } from '@shared/free-bg-removal'
+import { stripDataUrl } from '@shared/data-url'
 import { FinishedQueueLog, queueItemDetails, queueItemSummary } from '@shared/queue-status'
 import { emptyWorkspaceCounts } from '@shared/workspace-counts'
 import { isLang, translate, type Lang } from '@shared/i18n'
@@ -1169,7 +1170,7 @@ async function refsDispatch(channel: string, request: Record<string, unknown>): 
         count++
       }
       for (const image of images) {
-        const base64 = String(image.base64 ?? '').replace(/^data:[^,]+,/, '')
+        const base64 = stripDataUrl(String(image.base64 ?? ''))
         // Like the app, accept only PNG/JPEG/WebP, judged by content rather than the name
         if (!isRefImageBase64(base64)) continue
         pushRef(String(image.name ?? '').replace(/\.[^.]+$/, ''), base64)

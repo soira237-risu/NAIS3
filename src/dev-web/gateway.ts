@@ -5,6 +5,7 @@ import JSZip from 'jszip'
 import sharp from 'sharp'
 import type { Plugin } from 'vite'
 import type { GenerationRequest } from '../shared/types'
+import { stripDataUrl } from '../shared/data-url'
 import { analyzeArtists } from '../main/images/artists'
 import {
   FreeBgRemovalError,
@@ -230,7 +231,7 @@ async function route(
 
   if (path === 'director') {
     const token = String(body.token ?? '')
-    const input = Buffer.from(String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, ''), 'base64')
+    const input = Buffer.from(stripDataUrl(String(body.imageBase64 ?? '')), 'base64')
     const metadata = await sharp(input).metadata()
     const requestBody: Record<string, unknown> = {
       req_type: String(body.method ?? ''),
@@ -255,7 +256,7 @@ async function route(
 
   if (path === 'upscale') {
     const token = String(body.token ?? '')
-    const input = Buffer.from(String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, ''), 'base64')
+    const input = Buffer.from(stripDataUrl(String(body.imageBase64 ?? '')), 'base64')
     const response = await fetch(ENDPOINTS.upscale, {
       ...upscaleRequest(token, input.toString('base64')),
       signal
@@ -271,13 +272,13 @@ async function route(
   }
 
   if (path === 'analyze-artists') {
-    const image = Buffer.from(String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, ''), 'base64')
+    const image = Buffer.from(stripDataUrl(String(body.imageBase64 ?? '')), 'base64')
     const artistTags = await analyzeArtists(image)
     return artistTags.length > 0 ? { tags: artistTags } : { error: 'No artist tags found' }
   }
 
   if (path === 'remove-background-free') {
-    const image = Buffer.from(String(body.imageBase64 ?? '').replace(/^data:[^,]+,/, ''), 'base64')
+    const image = Buffer.from(stripDataUrl(String(body.imageBase64 ?? '')), 'base64')
     try {
       const result = await removeBackgroundFree(image, freeBgImageCodec(sharp))
       return { base64: result.image.toString('base64'), space: result.spaceId }

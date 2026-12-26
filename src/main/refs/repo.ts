@@ -19,6 +19,7 @@ import type {
   MetadataVibe,
   VibeItem
 } from '../../shared/types'
+import { stripDataUrl } from '../../shared/data-url'
 import { putVibeEncoding, vibeEncodingEntries, vibeEncodingModels } from './vibe-encoding-cache'
 import { getDb } from '../db'
 import { maxSortOrder, placeholders } from '../db/sql'
@@ -242,7 +243,7 @@ export async function addRefImagesFrom(
         name: basename(name, extname(name)),
         load: () =>
           typeof image?.base64 === 'string' && image.base64.length > 0
-            ? Buffer.from(image.base64.replace(/^data:[^,]+,/, ''), 'base64')
+            ? Buffer.from(stripDataUrl(image.base64), 'base64')
             : null
       }
     })

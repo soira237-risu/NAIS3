@@ -5,6 +5,7 @@ import { basename, extname, join } from 'path'
 import { focusedOrFirstWindow, showOpenDialog } from '../dialogs'
 import sharp from '../sharp'
 import { compileSearchFilter } from '../../shared/search-query'
+import { stripDataUrl } from '../../shared/data-url'
 import type { ImageSearchFilter, LibraryImage, LibraryStack } from '../../shared/types'
 import { getDb } from '../db'
 import { placeholders } from '../db/sql'
@@ -213,7 +214,7 @@ export async function importBase64(
   stackId: number | null
 ): Promise<number> {
   for (const img of images) {
-    const buf = Buffer.from(img.base64.replace(/^data:[^,]+,/, ''), 'base64')
+    const buf = Buffer.from(stripDataUrl(img.base64), 'base64')
     const ext = extname(img.name)
     await insertImage(buf, basename(img.name, ext), ext, stackId)
   }
