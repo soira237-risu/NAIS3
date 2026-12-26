@@ -461,10 +461,10 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
           onMove={move}
           itemClassName={(row) =>
             cn(
-              'transition-colors hover:border-muted/60', // F2
+              'transition-colors hover:border-muted/60',
               editMode
                 ? selected.has(row.id) && 'border-accent ring-1 ring-accent/40'
-                : byId.get(row.id)?.enabled && 'border-accent/60 bg-accent-soft' // F3
+                : byId.get(row.id)?.enabled && 'border-accent/60 bg-accent-soft'
             )
           }
           renderHeader={renderHeader}

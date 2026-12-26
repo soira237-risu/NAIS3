@@ -17,7 +17,6 @@ export async function importBackup(): Promise<boolean> {
     return false
   }
   toast(r.summary, 'success')
-  // 관련 스토어 새로고침
   void useCharactersStore.getState().load()
   void useFragmentsStore.getState().load()
   void useVibesStore.getState().load()

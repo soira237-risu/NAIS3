@@ -557,7 +557,7 @@ function SceneGrid(): React.JSX.Element {
         )}
       </AnimatePresence>
 
-      {/* 카드 그리드 (열 수만큼 폭에 꽉 차게). scrollbar-gutter로 스크롤바 등장 시 밀림 방지 */}
+      {/* 카드 그리드 (열 수만큼 폭에 꽉 차게) */}
       <div
         ref={scrollRef}
         onScroll={(e) => {
@@ -838,10 +838,6 @@ function dndStyle(sortable: ReturnType<typeof useSortable>): CSSProperties {
   }
 }
 
-/**
- * 예약 배지 목록 — 사이드바('') 예약은 빨강(color: null → bg-danger), 출연 예약은 출연 고유색.
- * 삭제된 출연의 잔여 예약은 회색으로 표시해 정리할 수 있게 한다.
- */
 function reserveBadgeLabel(
   b: { key: string; name: string; deleted?: boolean },
   t: ReturnType<typeof useT>
@@ -851,17 +847,15 @@ function reserveBadgeLabel(
   return b.name || t('ui.unnamed')
 }
 
+/**
+ * 예약 배지 목록 — 사이드바('') 예약은 빨강(color: null → bg-danger), 출연 예약은 출연 고유색.
+ * 삭제된 출연의 잔여 예약은 회색으로 표시해 정리할 수 있게 한다.
+ */
 function reserveBadges(
   scene: Scene,
   casts: SceneCast[]
 ): { key: string; name: string; count: number; color: string | null; deleted?: boolean }[] {
-  const out: {
-    key: string
-    name: string
-    count: number
-    color: string | null
-    deleted?: boolean
-  }[] = []
+  const out: ReturnType<typeof reserveBadges> = []
   const sidebar = scene.reserves[''] ?? 0
   if (sidebar > 0) out.push({ key: '', name: '', count: sidebar, color: null })
   for (const c of casts) {

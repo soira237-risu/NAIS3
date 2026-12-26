@@ -268,7 +268,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
         </p>
       )}
 
-      {/* 스크롤 영역: 프롬프트 + 생성 이미지. scrollbar-gutter로 스크롤바 등장/소멸 시 밀림 방지 */}
+      {/* 스크롤 영역: 프롬프트 + 생성 이미지 */}
       <div className="min-h-0 flex-1 overflow-y-auto p-3 no-scrollbar">
         <div className="grid gap-2">
           {/* resize-y: 우하단 핸들로 세로 크기 조절 (F10) */}

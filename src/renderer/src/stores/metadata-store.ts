@@ -154,8 +154,10 @@ interface MetadataState {
   /** 파일 경로 또는 base64(외부 드롭)로 메타데이터 팝업 열기 */
   show: (src: { filePath?: string; base64?: string }) => Promise<void>
   close: () => void
-  /** 선택된 요소만 메인 생성 설정으로 불러오기 */
-  /** vibeModel: 메타데이터에 모델이 없을 때 사용자가 고른 바이브 인코딩 모델 */
+  /**
+   * 선택된 요소만 메인 생성 설정으로 불러오기.
+   * vibeModel: 메타데이터에 모델이 없을 때 사용자가 고른 바이브 인코딩 모델
+   */
   applyToMain: (sel: Record<string, boolean>, options?: { vibeModel?: string }) => void
 }
 

@@ -379,7 +379,6 @@ export function DirectorMode(): React.JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 gap-3">
-      {/* 캔버스 */}
       <div
         className={cn(
           'relative flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl border bg-surface',
@@ -450,7 +449,7 @@ export function DirectorMode(): React.JSX.Element {
         ) : (
           <button
             type="button"
-            // 점선 박스를 실제 드롭 가능 영역(캔버스 전체)과 일치시킴 — 여백만큼 작아 보이던 문제 (B10)
+            // 점선 박스를 실제 드롭 가능 영역(캔버스 전체)과 일치시킴 — 여백만큼 작아 보이던 문제
             className={cn(
               'absolute inset-2 flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8 text-faint outline-none transition-colors focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40',
               dragOver ? 'border-accent text-accent-ink' : 'border-line'

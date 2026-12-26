@@ -300,10 +300,10 @@ export interface HistoryItem {
   createdAt: string
 }
 
-/** 디렉터 툴 (augment-image req_type) */
 /** 디렉터 로컬 툴(API 없음) 결과의 히스토리 kind */
 export type LocalEditKind = 'mosaic' | 'pixelate'
 
+/** 디렉터 툴 (augment-image req_type) */
 export type DirectorMethod =
   | 'bg-removal'
   | 'lineart'
@@ -443,7 +443,6 @@ export interface PromptPreset {
   promptParts: PromptParts | null
 }
 
-/** 씬 (미리 저장한 프롬프트+해상도. 예약 수만큼 생성) */
 /**
  * 출연(Cast) — 씬 예약에 붙는 캐릭터/레퍼런스 구성.
  * 예약이 "누구로 뽑을지"를 기억하므로 예약 수 = 생성 수가 항상 성립한다.
@@ -459,6 +458,7 @@ export interface SceneCast {
   vibeIds: number[]
 }
 
+/** 씬 (미리 저장한 프롬프트+해상도. 예약 수만큼 생성) */
 export interface Scene {
   id: number
   presetId: number
@@ -935,7 +935,6 @@ export interface IpcInvokeMap {
     /** unrecognized = 알 수 없는 JSON 형식, canceled = 파일을 고르지 않음 */
     res: { count: number; unrecognized?: boolean; canceled?: boolean }
   }
-  /** 즐겨찾기 이미지 또는 각 씬 최상단 이미지를 ZIP으로 (파일 다이얼로그) */
   /** 활성 프리셋 ZIP 내보내기 (NAIS2 방식 — 씬별 즐겨찾기 전부, 없으면 최상단 1장) */
   'scenes:exportZip': { req: { presetId: number }; res: { count: number } }
   'vibes:list': { req: void; res: { folders: ListFolder[]; items: VibeItem[] } }

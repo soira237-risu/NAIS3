@@ -75,8 +75,6 @@ export function startUpdateDownload(): void {
   })
 }
 
-// ─── macOS 커스텀 업데이터 ───────────────────────────────────────────
-
 interface GhAsset {
   name: string
   browser_download_url: string

@@ -94,7 +94,6 @@ function toScene(
   }
 }
 
-// ── 프리셋 ──────────────────────────────────────────────
 export function listPresets(): ScenePreset[] {
   const rows = getDb()
     .prepare(
@@ -159,7 +158,6 @@ export function deletePreset(id: number): void {
   )
 }
 
-// ── 씬 ──────────────────────────────────────────────────
 /** 프리셋별 목록 (썸네일은 씬당 1장만 조인 — 수만 장이어도 가벼움) */
 export function listScenes(presetId: number): Scene[] {
   // 카드 썸네일: 즐겨찾기가 있으면 최상단(최신) 즐겨찾기, 없으면 최신 이미지 (NAIS2 방식)
@@ -418,7 +416,6 @@ export function adjustReserveAll(presetId: number, castId: string, delta: number
   tx()
 }
 
-// ── 편집 모드 일괄 작업 ──────────────────────────────────
 function placeholders(n: number): string {
   return Array(n).fill('?').join(',')
 }
@@ -488,7 +485,6 @@ export function bulkClearImages(ids: number[]): number {
   return rows.length
 }
 
-// ── 씬 상세 이미지 (페이지네이션) ────────────────────────
 export function sceneImages(
   sceneId: number,
   limit: number,
@@ -547,7 +543,6 @@ export function setImageFavorite(id: number, favorite: boolean): void {
     .run(favorite ? 1 : 0, id)
 }
 
-/** 히스토리 전체 비우기 — 모든 이미지 레코드+원본 파일 삭제 (씬 이미지 포함) */
 /** 앱 내부 라이브러리(자동 저장 OFF 보관소) 파일만 실제 삭제 — 유저 저장 폴더 파일은 보존 */
 function unlinkIfInternal(filePath: string): void {
   const rel = relative(libraryRoot(), filePath)
@@ -595,7 +590,6 @@ export function deleteImage(id: number, deleteFile: boolean): void {
   }
 }
 
-// ── JSON / ZIP ──────────────────────────────────────────
 export async function exportScenesJson(presetId: number): Promise<boolean> {
   const scenes = getDb()
     .prepare(

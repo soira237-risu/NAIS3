@@ -41,7 +41,7 @@ function mergePrompt(base: unknown, add: unknown, detail: unknown): string {
     .join(', ')
 }
 
-/** NAIS2 프리셋의 생성 파라미터 → NAIS3 PresetParams (해당 필드가 있을 때만) (F5) */
+/** NAIS2 프리셋의 생성 파라미터 → NAIS3 PresetParams (해당 필드가 있을 때만) */
 function nais2PresetParams(p: Obj): PresetParams | undefined {
   const num = (v: unknown): number | undefined =>
     typeof v === 'number' && Number.isFinite(v) ? v : undefined
@@ -127,7 +127,7 @@ export function importNais2(data: Obj, options: ImportOptions = {}): Nais2Import
     }
 
     // 2. 프롬프트 프리셋 — '기본'(default) 포함(내용 있는 경우 많음). 빈 것만 제외.
-    //    NAIS2 프리셋의 생성 파라미터(모델·해상도·스텝·CFG 등)도 함께 가져온다 (F5).
+    //    NAIS2 프리셋의 생성 파라미터(모델·해상도·스텝·CFG 등)도 함께 가져온다.
     const ps = state(data, 'nais2-presets')
     const presets = (Array.isArray(ps.presets) ? (ps.presets as Obj[]) : [])
       .map((p) => ({
@@ -166,7 +166,7 @@ export function importNais2(data: Obj, options: ImportOptions = {}): Nais2Import
       .filter((f) => f.name)
     if (frags.length) {
       db.prepare('DELETE FROM fragments').run()
-      // 이름 UNIQUE — 충돌 시 스킵하지 말고 -2, -3 접미사로 전부 보존 (일부 누락 버그 수정)
+      // 이름 UNIQUE — 충돌 시 스킵하지 말고 -2, -3 접미사로 전부 보존
       const used = new Set<string>()
       const unique = (name: string): string => {
         if (!used.has(name)) {

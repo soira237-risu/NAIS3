@@ -154,7 +154,7 @@ export function FragmentOverlay(): React.JSX.Element {
           <Trash2 size={14} />
         </Button>
       </div>
-      {/* 조각 내용도 프롬프트 — 하이라이트/자동완성 공용 컴포넌트 사용, 세로 크기 조절 (F10) */}
+      {/* 조각 내용도 프롬프트 — 하이라이트/자동완성 공용 컴포넌트 사용, 세로 크기 조절 */}
       <PromptEditor
         className="h-36 max-h-[520px] min-h-20 resize-y bg-surface-2"
         value={fragment.content}

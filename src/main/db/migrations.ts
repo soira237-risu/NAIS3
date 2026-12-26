@@ -6,8 +6,8 @@ import { seedDefaultDanbooruFragments } from '../fragments/defaults'
  *
  * 규칙 (NAIS2 2.0.7 세이브 유실 사고의 재발 방지 장치):
  * - 이미 배포된 마이그레이션은 절대 수정하지 않는다. 스키마 변경은 항상 새 항목 추가.
- * - 각 마이그레이션은 트랜잭션 안에서 실행된다 (db/index.ts).
- * - 실행 전 DB 파일 백업이 자동 생성된다 (db/index.ts).
+ * - 각 마이그레이션은 트랜잭션 안에서 실행된다 (db/migrate.ts).
+ * - 실행 전 DB 파일 백업이 자동 생성된다 (db/migrate.ts).
  */
 export const migrations: ((db: Database.Database) => void)[] = [
   // v1: 초기 스키마

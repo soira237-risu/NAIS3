@@ -419,7 +419,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
   cancelInpaint: () => set({ inpaintTarget: null })
 }))
 
-/** 히스토리/파일에서 i2i 소스 설정 (마스크 없이). filePath 또는 base64+크기 */
+/** 히스토리/파일에서 i2i 소스 설정 (마스크 없이) */
 export async function setI2iSource(filePath: string): Promise<void> {
   const res = await window.nais.invoke('images:readForSource', { filePath })
   if ('error' in res) {
@@ -458,7 +458,6 @@ function flushParams(): void {
 // 다음 시작 때 직전 프리셋 값이 새 활성 프리셋에 자동 저장된다
 if (typeof window !== 'undefined') window.addEventListener('beforeunload', flushParams)
 
-/** 메인 프로세스 이벤트 구독 — 앱 시작 시 1회 */
 async function loadHistoryPage(limit: number, reset: boolean): Promise<void> {
   const store = useGenerationStore
   const seq = reset ? ++historySeq : historySeq
@@ -517,6 +516,7 @@ async function loadHistoryHead(): Promise<void> {
   }
 }
 
+/** 메인 프로세스 이벤트 구독 — 앱 시작 시 1회 */
 export function bindGenerationEvents(): () => void {
   // 생성 소요 시간 추적 (id별 시작 시각 → 완료 시 평균 갱신)
   const startTimes = new Map<string, number>()

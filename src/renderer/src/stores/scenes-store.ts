@@ -36,7 +36,6 @@ interface ScenesState {
   createPreset: (name: string) => Promise<void>
   renamePreset: (id: number, name: string) => Promise<void>
   deletePreset: (id: number) => Promise<void>
-  /** 프리셋 순서 이동 (dir: -1 위 / +1 아래) */
   /** 프리셋 드래그 정렬 — 새 id 순서 반영 */
   reorderPresets: (ids: number[]) => Promise<void>
 
@@ -99,7 +98,6 @@ interface ScenesState {
 
   /** 모든 프리셋의 예약을 프리셋 순서대로 전부 큐에 넣는다 (프리셋별 캐릭터 바인드 적용) */
   generateReserved: () => Promise<void>
-  /** 프리셋 캐릭터 바인드 (null = 해제) */
   /** 이 씬 1장 바로 생성 (예약 없이 — NAIS2식 즉석 생성) */
   generateOne: (sceneId: number) => Promise<void>
 }

@@ -398,7 +398,7 @@ export function CharacterOverlay(): React.JSX.Element {
           placeholder={t('ui.name')}
           onChange={(e) => updateCard(char.id, { name: e.target.value })}
         />
-        {/* F12: 썸네일이 있으면 "이미지 제거"로 (옆의 캐릭터 삭제와 구분되게 이미지 아이콘 명시) */}
+        {/* 썸네일이 있으면 "이미지 제거"로 (옆의 캐릭터 삭제와 구분되게 이미지 아이콘 명시) */}
         {char.thumbnail ? (
           <Button
             size="sm"
@@ -429,7 +429,7 @@ export function CharacterOverlay(): React.JSX.Element {
           <Trash2 size={14} />
         </Button>
       </div>
-      {/* resize-y: 우하단 핸들로 세로 크기 조절. 초기 크기 상향 (F11) */}
+      {/* resize-y: 우하단 핸들로 세로 크기 조절. 초기 크기 상향 */}
       <PromptEditor
         className="h-40 max-h-[520px] min-h-20 resize-y bg-surface-2"
         value={char.prompt}
@@ -672,10 +672,10 @@ export function CharacterOverlay(): React.JSX.Element {
           onMove={move}
           itemClassName={(char) =>
             cn(
-              'transition-colors hover:border-muted/60', // F2: 호버 강조
+              'transition-colors hover:border-muted/60',
               selectionMode
                 ? selected.has(char.id) && 'border-accent ring-1 ring-accent/40'
-                : char.enabled && 'border-accent/60 bg-accent-soft' // F3: 활성 강조
+                : char.enabled && 'border-accent/60 bg-accent-soft'
             )
           }
           renderHeader={selectionMode ? renderHeaderSelection : renderHeader}

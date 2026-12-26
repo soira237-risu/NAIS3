@@ -72,16 +72,16 @@ export function sceneDir(presetName: string | null, sceneName: string, sceneId?:
   return join(scenesRoot(), safe(presetName ?? '') || '기본', safe(sceneName) || `씬-${sceneId}`)
 }
 
-/**
- * 프로토콜/파일 접근 허용 판정. 저장 폴더를 바꿔도 예전 이미지가 계속 보이도록
- * 현재/기본 저장 폴더와 내부 라이브러리 폴더를 모두 허용한다.
- */
 /** parent 디렉터리 안의 경로인지 — path.relative 기반 (Windows 대소문자·구분자·접두 충돌 안전) */
 function isInside(parent: string, child: string): boolean {
   const rel = relative(parent, child)
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
+/**
+ * 프로토콜/파일 접근 허용 판정. 저장 폴더를 바꿔도 예전 이미지가 계속 보이도록
+ * 현재/기본 저장 폴더와 내부 라이브러리 폴더를 모두 허용한다.
+ */
 export function isUnderImagesRoot(filePath: string): boolean {
   return (
     isInside(imagesRoot(), filePath) ||
