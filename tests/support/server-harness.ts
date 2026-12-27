@@ -165,9 +165,10 @@ export class EventLog {
   private waiters: Array<() => void> = []
   private reading: Promise<void> = Promise.resolve()
 
-  static async open(base: string, clientId = 'harness'): Promise<EventLog> {
+  /** `query` is added to the stream's address as it is (e.g. `previews=pull`) */
+  static async open(base: string, clientId = 'harness', query = ''): Promise<EventLog> {
     const log = new EventLog()
-    const response = await fetch(`${base}/api/events?client=${clientId}`, {
+    const response = await fetch(`${base}/api/events?client=${clientId}${query && `&${query}`}`, {
       signal: log.controller.signal
     })
     if (!response.ok || !response.body) throw new Error(`events: HTTP ${response.status}`)

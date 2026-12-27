@@ -351,6 +351,55 @@ describe('server http: events', () => {
     expect(text).toContain(': keep-alive')
     await reader.cancel()
   })
+
+  it('sends previews inline to streams that do not ask to pull them, as before', async () => {
+    const { hub, base, port, server } = await start()
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])
+    const step = (stepIx: number, previewPng?: string): Record<string, unknown> => ({
+      id: 'item-1',
+      stepIx,
+      totalSteps: 3,
+      ...(previewPng === undefined ? {} : { previewPng })
+    })
+    // An old page (no parameter), one that asks for something else, and a new page
+    const old = await openEvents(base, 'old')
+    const other = await openEvents(base, 'other&previews=push')
+    const puller = await openEvents(base, 'new&previews=pull')
+    await vi.waitFor(() => expect(server.events.size).toBe(3))
+
+    hub.emitBroadcast('generation:progress', [step(1, png.toString('base64'))])
+    hub.emitBroadcast('generation:progress', [step(2)])
+    hub.emitBroadcast('generation:progress', [step(3, Buffer.from('second').toString('base64'))])
+    for (const stream of [old, other, puller]) await stream.waitFor(4)
+
+    // Exactly the frames the server sent before previews could be pulled
+    const inline = [
+      step(1, png.toString('base64')),
+      step(2),
+      step(3, Buffer.from('second').toString('base64'))
+    ].map((payload) => ({ event: 'generation:progress', data: JSON.stringify(payload) }))
+    expect(old.frames.slice(1)).toEqual(inline)
+    expect(other.frames.slice(1)).toEqual(inline)
+    expect(puller.frames.slice(1).map((frame) => JSON.parse(frame.data))).toEqual([
+      { id: 'item-1', stepIx: 1, totalSteps: 3, previewSeq: 1 },
+      step(2),
+      { id: 'item-1', stepIx: 3, totalSteps: 3, previewSeq: 2 }
+    ])
+
+    // The newest preview is there to pull, for as long as something generates
+    const preview = await fetch(`${base}/api/preview`)
+    expect(preview.status).toBe(200)
+    expect(preview.headers.get('content-type')).toBe('image/png')
+    expect(preview.headers.get('x-nais-preview-seq')).toBe('2')
+    expect(preview.headers.get('x-nais-preview-id')).toBe('item-1')
+    expect(Buffer.from(await preview.arrayBuffer()).toString()).toBe('second')
+    hub.emitBroadcast('queue:changed', [{ items: [{ id: 'item-1', state: 'done' }] }])
+    expect((await fetch(`${base}/api/preview`)).status).toBe(404)
+    expect((await raw(port, 'GET', '/api/preview', { origin: 'http://evil.example' })).status).toBe(
+      403
+    )
+    for (const stream of [old, other, puller]) stream.close()
+  })
 })
 
 describe('server http: media', () => {

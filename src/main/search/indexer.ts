@@ -70,13 +70,35 @@ export function setSearchProgressListener(listener: (status: SearchIndexStatus) 
   progressListener = listener
 }
 
+/**
+ * 연결마다 한 번만 준비한다 — 백필은 행마다 upsert하므로 매번 prepare하면 10만 장에서 몇 초가 된다.
+ * 백업 복원은 연결을 바꾸므로 연결을 키로 둔다
+ */
+function cachedStatement(
+  cache: WeakMap<Database.Database, Database.Statement>,
+  db: Database.Database,
+  sql: string
+): Database.Statement {
+  let statement = cache.get(db)
+  if (!statement) {
+    statement = db.prepare(sql)
+    cache.set(db, statement)
+  }
+  return statement
+}
+
+const imageUpserts = new WeakMap<Database.Database, Database.Statement>()
+const libraryUpserts = new WeakMap<Database.Database, Database.Statement>()
+
 function upsertImageDoc(
   db: Database.Database,
   id: number,
   doc: SearchDocument,
   createdAt: string
 ): void {
-  db.prepare(
+  cachedStatement(
+    imageUpserts,
+    db,
     `INSERT INTO image_search_meta
        (image_id, kind, model_id, seed, created_at, prompt_text, artist_text, character_text)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -102,7 +124,9 @@ function upsertLibraryDoc(
   doc: SearchDocument,
   createdAt: string
 ): void {
-  db.prepare(
+  cachedStatement(
+    libraryUpserts,
+    db,
     `INSERT INTO library_search_meta
        (library_image_id, kind, model_id, seed, created_at, name_text, prompt_text, artist_text,
         character_text)
@@ -288,31 +312,73 @@ function notify(): void {
 
 const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
 
-/** 색인이 없는 히스토리 행을 위에서부터(최신 먼저) 한 번 훑는다. 행 순회는 rowid 커서 */
+/**
+ * 색인이 없는 행의 id (최신 먼저). 두 쪽의 작은 커버링 인덱스만 EXCEPT로 맞대어 본다 — 원본 테이블을
+ * rowid로 훑으면 thumbnail BLOB 때문에 행마다 페이지를 읽게 되어, 빠진 행이 하나도 없어도 10만 장에서
+ * 수 초 동안 메인 스레드를 막았다 (디스크 캐시가 빈 첫 실행). 인덱스가 없으면(이름이 바뀐 미래 스키마 등)
+ * 예전처럼 원본을 훑는다.
+ */
+function missingIds(db: Database.Database, fast: string, fallback: string): number[] {
+  try {
+    return db.prepare(fast).pluck().all() as number[]
+  } catch (error) {
+    console.error('Search backfill: covering-index lookup failed, scanning the table:', error)
+    return db.prepare(fallback).pluck().all() as number[]
+  }
+}
+
+function missingImageIds(db: Database.Database): number[] {
+  return missingIds(
+    db,
+    `SELECT id FROM images INDEXED BY idx_images_favorite
+     EXCEPT SELECT image_id FROM image_search_meta INDEXED BY idx_image_search_seed
+     ORDER BY 1 DESC`,
+    `SELECT i.id FROM images i
+     WHERE NOT EXISTS (SELECT 1 FROM image_search_meta m WHERE m.image_id = i.id)
+     ORDER BY i.id DESC`
+  )
+}
+
+function missingLibraryIds(db: Database.Database): number[] {
+  return missingIds(
+    db,
+    `SELECT id FROM library_images INDEXED BY idx_library_images_stack
+     EXCEPT SELECT library_image_id FROM library_search_meta INDEXED BY idx_library_search_seed
+     ORDER BY 1 DESC`,
+    `SELECT l.id FROM library_images l
+     WHERE NOT EXISTS (SELECT 1 FROM library_search_meta m WHERE m.library_image_id = l.id)
+     ORDER BY l.id DESC`
+  )
+}
+
+/** 색인이 없는 히스토리 행을 위에서부터(최신 먼저) 한 번 훑는다. 빠진 id를 먼저 고르고 그 행만 읽는다 */
 async function backfillImages(): Promise<void> {
   const db = getDb()
+  const ids = missingImageIds(db)
+  if (ids.length === 0) return
+  // 그 사이 저장 직후 색인(indexImage)으로 채워진 행은 건너뛴다
   const select = db.prepare(
     `SELECT i.id, i.kind, i.seed, i.created_at,
        COALESCE(LENGTH(i.payload_json), 0) AS payload_bytes,
        ${EXTRACTED_PAYLOAD_SQL} AS extracted_json
      FROM images i
-     WHERE i.id < ? AND NOT EXISTS (SELECT 1 FROM image_search_meta m WHERE m.image_id = i.id)
-     ORDER BY i.id DESC LIMIT ?`
+     WHERE i.id = ? AND NOT EXISTS (SELECT 1 FROM image_search_meta m WHERE m.image_id = i.id)`
   )
-  let cursor = Number.MAX_SAFE_INTEGER
-  for (;;) {
+  let next = 0
+  while (next < ids.length) {
     const rows: ImageSourceRow[] = []
     let bytes = 0
-    for (const row of select.iterate(cursor, IMAGE_CHUNK) as IterableIterator<ImageSourceRow>) {
+    while (next < ids.length && rows.length < IMAGE_CHUNK && bytes < IMAGE_CHUNK_BYTES) {
+      const row = select.get(ids[next++]) as ImageSourceRow | undefined
+      if (!row) continue
       rows.push(row)
       bytes += row.payload_bytes ?? 0
-      if (bytes >= IMAGE_CHUNK_BYTES) break
     }
-    if (rows.length === 0) return
-    db.transaction(() => {
-      for (const row of rows) upsertImageDoc(db, row.id, imageDoc(row), row.created_at)
-    })()
-    cursor = rows[rows.length - 1].id
+    if (rows.length > 0) {
+      db.transaction(() => {
+        for (const row of rows) upsertImageDoc(db, row.id, imageDoc(row), row.created_at)
+      })()
+    }
     notify()
     await yieldToEventLoop()
   }
@@ -321,21 +387,21 @@ async function backfillImages(): Promise<void> {
 /** 라이브러리 행은 파일을 읽어야 한다 — 읽기는 비동기, 쓰기는 묶음 트랜잭션 */
 async function backfillLibrary(): Promise<void> {
   const db = getDb()
+  const ids = missingLibraryIds(db)
+  if (ids.length === 0) return
   const select = db.prepare(
     `SELECT l.id, l.name, l.file_path, l.created_at FROM library_images l
-     WHERE l.id < ? AND NOT EXISTS
-       (SELECT 1 FROM library_search_meta m WHERE m.library_image_id = l.id)
-     ORDER BY l.id DESC LIMIT ?`
+     WHERE l.id = ? AND NOT EXISTS
+       (SELECT 1 FROM library_search_meta m WHERE m.library_image_id = l.id)`
   )
-  let cursor = Number.MAX_SAFE_INTEGER
-  for (;;) {
-    const rows = select.all(cursor, LIBRARY_CHUNK) as {
-      id: number
-      name: string
-      file_path: string
-      created_at: string
-    }[]
-    if (rows.length === 0) return
+  for (let next = 0; next < ids.length;) {
+    const rows: { id: number; name: string; file_path: string; created_at: string }[] = []
+    while (next < ids.length && rows.length < LIBRARY_CHUNK) {
+      const row = select.get(ids[next++]) as (typeof rows)[number] | undefined
+      if (row) rows.push(row)
+    }
+    // 그 사이 모두 색인된 묶음이면 다음 묶음으로
+    if (rows.length === 0) continue
     const docs: { row: (typeof rows)[number]; meta: ImageMetadata | null }[] = []
     for (const row of rows) {
       // 파일이 없거나 읽지 못하면 이름만으로 색인한다 — 매번 다시 시도하지 않게
@@ -358,7 +424,6 @@ async function backfillLibrary(): Promise<void> {
         )
       }
     })()
-    cursor = rows[rows.length - 1].id
     notify()
     await yieldToEventLoop()
   }

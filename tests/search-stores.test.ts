@@ -190,4 +190,25 @@ describe('store search sequence guards', () => {
 
     expect(useLibraryStore.getState().stacks.map((s) => s.name)).toEqual(['Created', 'Current'])
   })
+
+  it('keeps unchanged image objects when the library reloads', async () => {
+    const kept = libraryItem(1)
+    const moved = libraryItem(2)
+    useLibraryStore.setState({ images: [kept, moved, libraryItem(3)], loaded: true })
+    invoke.mockResolvedValueOnce({
+      items: [libraryItem(1), libraryItem(2, 7)],
+      stacks: [],
+      total: 2,
+      unfilteredTotal: 2
+    })
+
+    await useLibraryStore.getState().load(true)
+
+    const images = useLibraryStore.getState().images
+    expect(images.map((i) => i.id)).toEqual([1, 2])
+    // memoized grid cards skip rows whose object did not change
+    expect(images[0]).toBe(kept)
+    expect(images[1]).not.toBe(moved)
+    expect(images[1].stackId).toBe(7)
+  })
 })

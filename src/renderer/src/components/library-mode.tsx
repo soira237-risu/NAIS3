@@ -22,11 +22,11 @@ import {
   Ungroup,
   Upload
 } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { memo, useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { hasActiveSearchFilter } from '@shared/search-query'
 import type { LibraryImage, LibraryStack } from '@shared/types'
 import { imageUrl, thumbnailFallback } from '../lib/constants'
-import { useT } from '../lib/i18n'
+import { t, useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
 import { useCompactLayout } from '../lib/compact'
 import { mouseDragListeners, signalTouchDragStart, useDragSensors } from '../lib/dnd-sensors'
@@ -38,6 +38,7 @@ import { isLeavingDropZone, useDragEndCleanup } from '../lib/drop-zone'
 import { DropOverlay } from './drop-overlay'
 import { ImageContextMenu } from './image-context-menu'
 import { ImageSearchCount, ImageSearchPanel, ImageSearchPill } from './image-filter-bar'
+import { LazyRow, LazyRows } from './lazy-row'
 import { Lightbox } from './lightbox'
 import { Button } from './ui/button'
 import {
@@ -89,14 +90,11 @@ export function LibraryMode(): React.JSX.Element {
   // 폰 폭은 열 수 설정(저장값)을 건드리지 않고 2열로 본다
   const compact = useCompactLayout()
   const setEditMode = useLibraryStore((s) => s.setEditMode)
-  const toggleSelected = useLibraryStore((s) => s.toggleSelected)
-  const rangeSelect = useLibraryStore((s) => s.rangeSelect)
   const selectAll = useLibraryStore((s) => s.selectAll)
   const clearSelection = useLibraryStore((s) => s.clearSelection)
   const importDialog = useLibraryStore((s) => s.importDialog)
   const importPaths = useLibraryStore((s) => s.importPaths)
   const importBase64 = useLibraryStore((s) => s.importBase64)
-  const remove = useLibraryStore((s) => s.remove)
   const reorder = useLibraryStore((s) => s.reorder)
   const stackSelected = useLibraryStore((s) => s.stackSelected)
   const unstackSelected = useLibraryStore((s) => s.unstackSelected)
@@ -105,7 +103,6 @@ export function LibraryMode(): React.JSX.Element {
   const exportSelected = useLibraryStore((s) => s.exportSelected)
   const exportStack = useLibraryStore((s) => s.exportStack)
   const moveToStack = useLibraryStore((s) => s.moveToStack)
-  const createStackWith = useLibraryStore((s) => s.createStackWith)
   const unfilteredTotal = useLibraryStore((s) => s.unfilteredTotal)
   const filter = useLibraryStore((s) => s.filter)
   const setFilter = useLibraryStore((s) => s.setFilter)
@@ -206,17 +203,6 @@ export function LibraryMode(): React.JSX.Element {
     }
     wasIndexing.current = indexing
   }, [indexing, load])
-
-  async function confirmDelete(ids: number[]): Promise<void> {
-    if (
-      await askConfirm(t('ui.deleteImages'), {
-        message: t('ui.deletesValueImagesFromTheLibraryTheCopiedFilesWillBeRemovedToo', ids.length),
-        confirmLabel: t('ui.delete'),
-        danger: true
-      })
-    )
-      void remove(ids)
-  }
 
   async function onDrop(e: React.DragEvent): Promise<void> {
     e.preventDefault()
@@ -468,7 +454,7 @@ export function LibraryMode(): React.JSX.Element {
                 items={images.map((i) => `img-${i.id}`)}
                 strategy={rectSortingStrategy}
               >
-                <div
+                <LazyRows
                   className="grid gap-3"
                   style={{
                     gridTemplateColumns: `repeat(${compact ? 2 : columns}, minmax(0, 1fr))`
@@ -501,77 +487,29 @@ export function LibraryMode(): React.JSX.Element {
                         }}
                       />
                     ))}
-                  {images.map((img) => {
-                    const targetIds = idsWith(img.id)
-                    const targetImages =
-                      editMode && selection.has(img.id)
-                        ? images.filter((item) => selection.has(item.id))
-                        : [img]
-                    const anyInStack = targetImages.some((item) => item.stackId != null)
-                    const anyUnstacked = targetImages.some((item) => item.stackId == null)
-                    return (
-                      <ImageCard
-                        key={img.id}
-                        img={img}
-                        orientation={cardOrientation}
-                        checked={selection.has(img.id)}
-                        editMode={editMode}
-                        sortDisabled={filtered}
-                        stackBadge={showStackBadge ? img.stackName : undefined}
-                        onClick={(e) =>
-                          editMode
-                            ? e.shiftKey
-                              ? rangeSelect(img.id)
-                              : toggleSelected(img.id)
-                            : setLightboxPath(img.filePath)
-                        }
-                        onDelete={() => void confirmDelete(targetIds)}
-                        menuExtra={
-                          <>
-                            <ContextMenuSeparator />
-                            {anyInStack && (
-                              <ContextMenuItem onSelect={() => void moveToStack(targetIds, null)}>
-                                <Ungroup size={13} className="text-hue-orange" />{' '}
-                                {t('ui.removeFromStack')}
-                              </ContextMenuItem>
-                            )}
-                            {anyUnstacked && (
-                              <ContextMenuSub>
-                                <ContextMenuSubTrigger>
-                                  <Layers size={13} className="text-hue-cyan" />{' '}
-                                  {t('ui.addToStack')}
-                                </ContextMenuSubTrigger>
-                                <ContextMenuSubContent>
-                                  {stacks.map((s) => (
-                                    <ContextMenuItem
-                                      key={s.id}
-                                      onSelect={() => void moveToStack(targetIds, s.id)}
-                                    >
-                                      <Layers size={13} className="text-faint" /> {s.name}
-                                    </ContextMenuItem>
-                                  ))}
-                                  {stacks.length > 0 && <ContextMenuSeparator />}
-                                  <ContextMenuItem
-                                    onSelect={async () => {
-                                      const name = await askText(
-                                        t('ui.stackName'),
-                                        '',
-                                        t('ui.eGCoverCandidates')
-                                      )
-                                      if (name) void createStackWith(name, targetIds)
-                                    }}
-                                  >
-                                    <Plus size={13} /> {t('ui.newStack')}
-                                  </ContextMenuItem>
-                                </ContextMenuSubContent>
-                              </ContextMenuSub>
-                            )}
-                          </>
-                        }
-                      />
-                    )
-                  })}
-                </div>
+                  {images.map((img) => (
+                    // Cards far from the viewport stay empty boxes, and a card re-renders only when its
+                    // own props change — a new page, a reload or a selection click no longer re-renders
+                    // every card already loaded. The dragged card stays mounted (keep) for dnd-kit
+                    <LazyRow
+                      key={img.id}
+                      keep={img.id === dragImg?.id}
+                      placeholder={{ aspectRatio: CARD_ASPECT[cardOrientation] }}
+                    >
+                      {() => (
+                        <ImageCard
+                          img={img}
+                          orientation={cardOrientation}
+                          checked={selection.has(img.id)}
+                          editMode={editMode}
+                          sortDisabled={filtered}
+                          stackBadge={showStackBadge ? img.stackName : undefined}
+                          onOpen={setLightboxPath}
+                        />
+                      )}
+                    </LazyRow>
+                  ))}
+                </LazyRows>
               </SortableContext>
               {/* 드래그 중 커서를 따라가는 가벼운 클론 */}
               <DragOverlay dropAnimation={null}>
@@ -650,7 +588,7 @@ export function LibraryMode(): React.JSX.Element {
             variant="ghost"
             className="gap-1 text-danger-ink hover:text-danger-ink"
             disabled={selection.size === 0}
-            onClick={() => void confirmDelete([...selection])}
+            onClick={() => void confirmDeleteImages([...selection])}
           >
             <Trash2 size={13} /> {t('ui.delete')}
           </Button>
@@ -679,16 +617,90 @@ export function LibraryMode(): React.JSX.Element {
   )
 }
 
+/** 편집 모드에서 선택된 이미지를 고르면 선택 전체가 대상이다 (스택 드롭/우클릭/삭제 공용) */
+function targetIdsFor(id: number): number[] {
+  const { editMode, selection } = useLibraryStore.getState()
+  return editMode && selection.has(id) ? [...selection] : [id]
+}
+
+/** Card handlers live at module level and read the store when called, so memoized cards get stable props */
+async function confirmDeleteImages(ids: number[]): Promise<void> {
+  if (
+    await askConfirm(t('ui.deleteImages'), {
+      message: t('ui.deletesValueImagesFromTheLibraryTheCopiedFilesWillBeRemovedToo', ids.length),
+      confirmLabel: t('ui.delete'),
+      danger: true
+    })
+  )
+    void useLibraryStore.getState().remove(ids)
+}
+function selectCard(id: number, range: boolean): void {
+  const state = useLibraryStore.getState()
+  if (range) state.rangeSelect(id)
+  else state.toggleSelected(id)
+}
+
+/**
+ * 카드 우클릭 메뉴의 스택 항목. 메뉴가 열려 있을 때만 그려지므로 여기서 스토어를 구독한다 — 선택·스택
+ * 목록이 바뀌어도 카드 전체를 다시 그리지 않는다
+ */
+function ImageMenuExtra({ img }: { img: LibraryImage }): React.JSX.Element {
+  const t = useT()
+  const stacks = useLibraryStore((s) => s.stacks)
+  const images = useLibraryStore((s) => s.images)
+  const editMode = useLibraryStore((s) => s.editMode)
+  const selection = useLibraryStore((s) => s.selection)
+  const moveToStack = useLibraryStore((s) => s.moveToStack)
+  const createStackWith = useLibraryStore((s) => s.createStackWith)
+  const selected = editMode && selection.has(img.id)
+  const targetIds = selected ? [...selection] : [img.id]
+  const targetImages = selected ? images.filter((item) => selection.has(item.id)) : [img]
+  const anyInStack = targetImages.some((item) => item.stackId != null)
+  const anyUnstacked = targetImages.some((item) => item.stackId == null)
+  return (
+    <>
+      <ContextMenuSeparator />
+      {anyInStack && (
+        <ContextMenuItem onSelect={() => void moveToStack(targetIds, null)}>
+          <Ungroup size={13} className="text-hue-orange" /> {t('ui.removeFromStack')}
+        </ContextMenuItem>
+      )}
+      {anyUnstacked && (
+        <ContextMenuSub>
+          <ContextMenuSubTrigger>
+            <Layers size={13} className="text-hue-cyan" /> {t('ui.addToStack')}
+          </ContextMenuSubTrigger>
+          <ContextMenuSubContent>
+            {stacks.map((s) => (
+              <ContextMenuItem key={s.id} onSelect={() => void moveToStack(targetIds, s.id)}>
+                <Layers size={13} className="text-faint" /> {s.name}
+              </ContextMenuItem>
+            ))}
+            {stacks.length > 0 && <ContextMenuSeparator />}
+            <ContextMenuItem
+              onSelect={async () => {
+                const name = await askText(t('ui.stackName'), '', t('ui.eGCoverCandidates'))
+                if (name) void createStackWith(name, targetIds)
+              }}
+            >
+              <Plus size={13} /> {t('ui.newStack')}
+            </ContextMenuItem>
+          </ContextMenuSubContent>
+        </ContextMenuSub>
+      )}
+    </>
+  )
+}
+
 // dnd-kit useSortable은 렌더 중 ref/listener props를 JSX에 전달하는 것이 공식 사용 패턴이다.
 /* eslint-disable react-hooks/refs */
-function ImageCard({
+/** 라이브러리 이미지 한 장. Memoized: 자기 props(행·선택·편집 모드·비율)가 바뀔 때만 다시 그린다 */
+const ImageCard = memo(function ImageCard({
   img,
   orientation,
   checked,
   editMode,
-  onClick,
-  onDelete,
-  menuExtra,
+  onOpen,
   sortDisabled = false,
   stackBadge
 }: {
@@ -696,17 +708,25 @@ function ImageCard({
   orientation: CardOrientation
   checked: boolean
   editMode: boolean
-  onClick: (e: React.MouseEvent) => void
-  onDelete: () => void
-  menuExtra?: React.ReactNode
+  /** 편집 모드가 아닐 때 누르면 라이트박스로 연다 */
+  onOpen: (filePath: string) => void
   /** 필터 중 — 끌어서 정렬·스택 이동을 막는다 */
   sortDisabled?: boolean
   /** 전체 스택 검색 결과에서 이 이미지가 든 스택 이름 */
   stackBadge?: string | null
 }): React.JSX.Element {
   const sortable = useSortable({ id: `img-${img.id}`, disabled: sortDisabled })
+  const onClick = (e: { shiftKey: boolean }): void => {
+    if (editMode) selectCard(img.id, e.shiftKey)
+    else onOpen(img.filePath)
+  }
   return (
-    <ImageContextMenu filePath={img.filePath} onDelete={onDelete} hideLibraryAdd extra={menuExtra}>
+    <ImageContextMenu
+      filePath={img.filePath}
+      onDelete={() => void confirmDeleteImages(targetIdsFor(img.id))}
+      hideLibraryAdd
+      extra={<ImageMenuExtra img={img} />}
+    >
       <div
         ref={sortable.setNodeRef}
         {...sortable.attributes}
@@ -722,7 +742,7 @@ function ImageCard({
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault()
-            onClick(e as unknown as React.MouseEvent)
+            onClick(e)
           }
         }}
       >
@@ -753,7 +773,7 @@ function ImageCard({
       </div>
     </ImageContextMenu>
   )
-}
+})
 
 function StackCard({
   stack,
