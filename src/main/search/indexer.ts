@@ -49,6 +49,7 @@ let rerun = false
 let progressListener: ((status: SearchIndexStatus) => void) | null = null
 let facetIndexWorkerFile: string | null = null
 let facetIndexBuild: Worker | null = null
+let facetIndexStopping = false
 let facetIndexBusy: (() => boolean) | null = null
 let facetIndexRetry: ReturnType<typeof setTimeout> | null = null
 /** 생성 중이라 미룬 작가 인덱스를 다시 해 볼 때까지 */
@@ -420,7 +421,7 @@ export function startSearchBackfill(): void {
  * data_version으로 한 번 다시 센다). 워커를 못 띄우거나 실패하면 다음 실행 때 다시 해 본다.
  */
 export function startFacetIndexBuild(): boolean {
-  if (!available || !facetIndexWorkerFile || facetIndexBuild) return false
+  if (!available || !facetIndexWorkerFile || facetIndexBuild || facetIndexStopping) return false
   let path: string
   try {
     const db = getDb()
@@ -471,6 +472,11 @@ export async function stopFacetIndexBuild(): Promise<void> {
   facetIndexRetry = null
   const worker = facetIndexBuild
   if (!worker) return
-  facetIndexBuild = null
-  await worker.terminate()
+  facetIndexStopping = true
+  try {
+    await worker.terminate()
+  } finally {
+    if (facetIndexBuild === worker) facetIndexBuild = null
+    facetIndexStopping = false
+  }
 }

@@ -94,6 +94,7 @@ import {
   getSearchIndexStatus,
   isSearchAvailable,
   setSearchProgressListener,
+  startFacetIndexBuild,
   startSearchBackfill,
   stopFacetIndexBuild
 } from './search/indexer'
@@ -572,13 +573,14 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
     dismissRecoveryNotice(id)
   })
   handle('backup:restore', async ({ id }) => {
-    // 작가 인덱스 워커의 연결이 열려 있으면 바꿔 달기 전 체크포인트가 WAL을 비우지 못한다
-    await stopFacetIndexBuild()
     // 생성 결과를 쓰는 도중에 DB를 닫지 않는다
     if (ctx.queue.status().running) return { error: t('ui.recoveryQueueRunning') }
+    // 작가 인덱스 워커의 연결이 열려 있으면 바꿔 달기 전 체크포인트가 WAL을 비우지 못한다
+    await stopFacetIndexBuild()
     try {
       restoreRecoverableBackup(id)
     } catch (e) {
+      startFacetIndexBuild()
       return { error: e instanceof Error ? e.message : String(e) }
     }
     // Held items belong to the workspace that was just replaced
