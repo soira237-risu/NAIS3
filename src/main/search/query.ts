@@ -10,6 +10,7 @@ import {
   type SearchTerm
 } from '../../shared/search-query'
 import type { SearchFacetCount, SearchFacets } from '../../shared/types'
+import { hasFacetIndex } from './schema'
 
 /**
  * 검색 필터 → SQL. 조건은 모두 *_search_meta(m)와 FTS5에만 건다 — payload_json을 LIKE로 훑지
@@ -326,16 +327,9 @@ function facetsFor(db: Database.Database, scope: SearchScope): SearchFacets {
   }
 
   // 작가 수는 행마다 다르다 — artist_text를 나눠 센다. 같은 프롬프트로 여러 장을 뽑아 같은 조합이
-  // 여러 행에 되풀이되므로, 문자열마다 행 수를 먼저 세고 서로 다른 조합만 나눈다.
-  // all()은 iterate()보다 행마다 드는 비용이 작다 (20만 행에 짧은 문자열 몇 MB).
-  const rowsByText = new Map<string, number>()
-  const artistTexts = db
-    .prepare(`SELECT artist_text FROM ${scope.meta} WHERE artist_text != ''`)
-    .pluck()
-    .all() as string[]
-  for (const text of artistTexts) rowsByText.set(text, (rowsByText.get(text) ?? 0) + 1)
+  // 여러 행에 되풀이되므로, 조합마다 행 수를 먼저 세고 서로 다른 조합만 나눈다.
   const artistCounts = new Map<string, number>()
-  for (const [text, rows] of rowsByText) {
+  for (const [text, rows] of artistCombinations(db, scope)) {
     for (const name of new Set(text.split(' '))) {
       if (name) artistCounts.set(name, (artistCounts.get(name) ?? 0) + rows)
     }
@@ -350,6 +344,31 @@ function facetsFor(db: Database.Database, scope: SearchScope): SearchFacets {
     kinds: [...kindCounts.entries()].map(([value, count]) => ({ value, count })),
     topArtists
   }
+}
+
+/**
+ * artist_text 조합 → 행 수. 히스토리에 작가 인덱스(schema.ts, 기존 DB는 백필 뒤 워커가 만든다)가 있으면
+ * 그것을 순서대로 읽어 SQL이 센다 — 정렬도 테이블 읽기도 없다. 없으면 GROUP BY가 임시 B-트리로 정렬해
+ * 더 느리므로(20만 장 165 대 115 ms) 열만 읽어 JS로 센다. all()은 iterate()보다 행마다 드는 비용이 작다.
+ */
+function artistCombinations(db: Database.Database, scope: SearchScope): Iterable<[string, number]> {
+  if (scope.meta === 'image_search_meta' && hasFacetIndex(db)) {
+    const rows = db
+      .prepare(
+        `SELECT artist_text, COUNT(*) FROM image_search_meta
+         WHERE artist_text != '' GROUP BY artist_text`
+      )
+      .raw()
+      .all() as [string, number][]
+    return rows
+  }
+  const rowsByText = new Map<string, number>()
+  const artistTexts = db
+    .prepare(`SELECT artist_text FROM ${scope.meta} WHERE artist_text != ''`)
+    .pluck()
+    .all() as string[]
+  for (const text of artistTexts) rowsByText.set(text, (rowsByText.get(text) ?? 0) + 1)
+  return rowsByText
 }
 
 // ── 집계 캐시 ──────────────────────────────────────────
