@@ -2,7 +2,9 @@ import { History, Trash2 } from 'lucide-react'
 import { memo, useEffect, useId, useRef, useState } from 'react'
 import { hasActiveSearchFilter } from '@shared/search-query'
 import type { HistoryItem } from '@shared/types'
+import { thumbnailSources } from '@shared/thumbnail-url'
 import { thumbnailFallback } from '../lib/constants'
+import { useGridThumbnailSizes } from '../lib/thumbnail-sizes'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
 import { KindBadge } from '../lib/kind-icon'
@@ -33,6 +35,8 @@ export function HistoryPanel(): React.JSX.Element {
   const searchPillRef = useRef<HTMLButtonElement>(null)
   const searchPanelId = useId()
   const [searchOpen, setSearchOpen] = useState(false)
+  // Tiles are square: their width is the thumbnail's short side
+  const [gridRef, thumbSizes] = useGridThumbnailSizes()
 
   // 무한 스크롤 — 바닥 가까이 오면 다음 60장
   useEffect(() => {
@@ -133,10 +137,16 @@ export function HistoryPanel(): React.JSX.Element {
             <p className="mt-8 text-center text-[12px] text-faint">{t('ui.nothingYet')}</p>
           ) : (
             // 폰 폭에서는 전체 폭 탭이라 세 칸 격자
-            <LazyRows className="grid grid-cols-1 gap-1.5 max-md:grid-cols-3">
+            <LazyRows className="grid grid-cols-1 gap-1.5 max-md:grid-cols-3" boxRef={gridRef}>
               {history.map((item) => (
                 <LazyRow key={item.id} placeholder={{ aspectRatio: '1 / 1' }}>
-                  {() => <HistoryThumb item={item} viewing={viewingFilePath === item.filePath} />}
+                  {() => (
+                    <HistoryThumb
+                      item={item}
+                      viewing={viewingFilePath === item.filePath}
+                      sizes={thumbSizes}
+                    />
+                  )}
                 </LazyRow>
               ))}
               {hasMore && <div ref={sentinelRef} className="h-px" aria-hidden />}
@@ -158,10 +168,13 @@ async function deleteOne(id: number, filePath: string): Promise<void> {
 /** 히스토리 한 칸. 목록이 갱신되거나 다른 이미지를 골라도 바뀐 칸만 다시 그린다 */
 const HistoryThumb = memo(function HistoryThumb({
   item,
-  viewing
+  viewing,
+  sizes
 }: {
   item: HistoryItem
   viewing: boolean
+  /** Thumbnail `sizes` for the tile width (useGridThumbnailSizes) */
+  sizes: string | undefined
 }): React.JSX.Element {
   const t = useT()
   return (
@@ -184,6 +197,7 @@ const HistoryThumb = memo(function HistoryThumb({
       >
         {item.thumbnailUrl && (
           <img
+            {...thumbnailSources(item.thumbnailUrl, sizes)}
             src={item.thumbnailUrl}
             className="size-full object-cover"
             loading="lazy"

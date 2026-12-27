@@ -17,7 +17,7 @@ import {
   isUnderImagesRoot,
   saveEphemeralImage,
   thumbnailByPath,
-  thumbnailForUrl
+  thumbnailForRequest
 } from './images/storage'
 import { haltingOnStorageError, saveOrRescueImage } from './images/rescue'
 import { broadcast, registerIpcHandlers } from './ipc'
@@ -139,16 +139,17 @@ const startup = app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return
   electronApp.setAppUserModelId('com.sunanakgo.nais3')
 
-  protocol.handle('nais-image', (request) => {
+  protocol.handle('nais-image', async (request) => {
     const url = new URL(request.url)
-    // Stored webp thumbnails by row id — list IPC responses carry these URLs instead of base64
+    // Stored webp thumbnails by row id — list IPC responses carry these URLs instead of base64.
+    // `&w=` asks for a smaller copy for grid tiles (thumbnail-variants.ts)
     if (url.searchParams.has('thumb')) {
-      const thumb = thumbnailForUrl(url)
+      const thumb = await thumbnailForRequest(url)
       if (!thumb) return new Response('not found', { status: 404 })
       // URL carries a content version (created_at + size), so the bytes behind it never change
-      return new Response(new Uint8Array(thumb), {
+      return new Response(new Uint8Array(thumb.data), {
         headers: {
-          'content-type': 'image/webp',
+          'content-type': thumb.contentType,
           'cache-control': 'max-age=31536000, immutable'
         }
       })

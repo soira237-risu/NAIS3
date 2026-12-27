@@ -22,10 +22,12 @@ import {
   Ungroup,
   Upload
 } from 'lucide-react'
-import { memo, useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { memo, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { hasActiveSearchFilter } from '@shared/search-query'
+import { thumbnailSources } from '@shared/thumbnail-url'
 import type { LibraryImage, LibraryStack } from '@shared/types'
 import { imageUrl, thumbnailFallback } from '../lib/constants'
+import { useGridThumbnailSizes } from '../lib/thumbnail-sizes'
 import { t, useT } from '../lib/i18n'
 import { cn } from '../lib/utils'
 import { useCompactLayout } from '../lib/compact'
@@ -61,6 +63,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 // 카드 비율은 해상도와 무관하게 고정 (씬 모드와 동일 — 혼합 해상도에서도 레이아웃 균일)
 const CARD_ASPECT = { portrait: '832 / 1216', landscape: '1216 / 832', square: '1 / 1' } as const
 type CardOrientation = keyof typeof CARD_ASPECT
+/** Card height over width, for choosing a thumbnail size that covers the card */
+const CARD_BOX_RATIO: Record<CardOrientation, number> = {
+  portrait: 1216 / 832,
+  landscape: 832 / 1216,
+  square: 1
+}
 
 function dndStyle(sortable: ReturnType<typeof useSortable>): CSSProperties {
   const t = sortable.transform
@@ -81,6 +89,7 @@ export function LibraryMode(): React.JSX.Element {
   const currentStack = useLibraryStore((s) => s.currentStack)
   const columns = useLibraryStore((s) => s.columns)
   const cardOrientation = useLibraryStore((s) => s.cardOrientation)
+  const [gridRef, thumbSizes] = useGridThumbnailSizes(CARD_BOX_RATIO[cardOrientation])
   const setCardOrientation = useLibraryStore((s) => s.setCardOrientation)
   const editMode = useLibraryStore((s) => s.editMode)
   const selection = useLibraryStore((s) => s.selection)
@@ -130,6 +139,11 @@ export function LibraryMode(): React.JSX.Element {
   // 드래그 재정렬 (마우스는 5px 이동해야 시작 — 클릭과 구분. 손가락은 편집 모드에서만 길게 눌러서).
   // DragOverlay 클론 방식은 씬 그리드와 동일
   const sensors = useDragSensors(5)
+  const idKey = images.map((i) => i.id).join(',')
+  const sortableIds = useMemo(
+    () => (idKey ? idKey.split(',').map((id) => `img-${id}`) : []),
+    [idKey]
+  )
   const [dragImg, setDragImg] = useState<LibraryImage | null>(null)
   const onDragStart = (e: DragStartEvent): void => {
     signalTouchDragStart(e)
@@ -450,11 +464,9 @@ export function LibraryMode(): React.JSX.Element {
               onDragCancel={() => setDragImg(null)}
               onDragEnd={onDragEnd}
             >
-              <SortableContext
-                items={images.map((i) => `img-${i.id}`)}
-                strategy={rectSortingStrategy}
-              >
+              <SortableContext items={sortableIds} strategy={rectSortingStrategy}>
                 <LazyRows
+                  boxRef={gridRef}
                   className="grid gap-3"
                   style={{
                     gridTemplateColumns: `repeat(${compact ? 2 : columns}, minmax(0, 1fr))`
@@ -467,6 +479,7 @@ export function LibraryMode(): React.JSX.Element {
                         key={`s-${stack.id}`}
                         stack={stack}
                         orientation={cardOrientation}
+                        thumbSizes={thumbSizes}
                         onOpen={() => openStack(stack)}
                         onRename={async () => {
                           const name = await askText(t('ui.stackName'), stack.name)
@@ -500,6 +513,7 @@ export function LibraryMode(): React.JSX.Element {
                         <ImageCard
                           img={img}
                           orientation={cardOrientation}
+                          thumbSizes={thumbSizes}
                           checked={selection.has(img.id)}
                           editMode={editMode}
                           sortDisabled={filtered}
@@ -698,6 +712,7 @@ function ImageMenuExtra({ img }: { img: LibraryImage }): React.JSX.Element {
 const ImageCard = memo(function ImageCard({
   img,
   orientation,
+  thumbSizes,
   checked,
   editMode,
   onOpen,
@@ -706,6 +721,8 @@ const ImageCard = memo(function ImageCard({
 }: {
   img: LibraryImage
   orientation: CardOrientation
+  /** Thumbnail `sizes` for the card width (useGridThumbnailSizes) */
+  thumbSizes: string | undefined
   checked: boolean
   editMode: boolean
   /** 편집 모드가 아닐 때 누르면 라이트박스로 연다 */
@@ -747,6 +764,7 @@ const ImageCard = memo(function ImageCard({
         }}
       >
         <img
+          {...thumbnailSources(img.thumbnailUrl, thumbSizes)}
           src={img.thumbnailUrl || imageUrl(img.filePath)}
           className="h-full w-full object-cover"
           draggable={false}
@@ -778,6 +796,7 @@ const ImageCard = memo(function ImageCard({
 function StackCard({
   stack,
   orientation,
+  thumbSizes,
   onOpen,
   onRename,
   onExport,
@@ -785,6 +804,7 @@ function StackCard({
 }: {
   stack: LibraryStack
   orientation: CardOrientation
+  thumbSizes: string | undefined
   onOpen: () => void
   onRename: () => void
   onExport: () => void
@@ -824,6 +844,7 @@ function StackCard({
           >
             {stack.coverUrl ? (
               <img
+                {...thumbnailSources(stack.coverUrl, thumbSizes)}
                 src={stack.coverUrl}
                 className="h-full w-full object-cover"
                 draggable={false}
