@@ -173,19 +173,40 @@ describe('generation flow on the server with a fake NovelAI', () => {
   it('generates one image with streamed progress and saves it', async () => {
     // Only free requests may go out — the guard must let this one through
     await invoke(server.base, 'settings:set', { key: 'anlas_guard_block_paid', value: '1' })
+    // A page that asks for it pulls previews; the others (older pages) get them inline as before
+    const puller = await EventLog.open(server.base, 'puller', 'previews=pull')
     const from = events.events.length
+    const pullFrom = puller.events.length
     const [id] = await enqueue(request())
 
-    const progress = await events.waitFor<{ id: string; previewPng?: string }>(
+    const inline = await events.waitFor<{ id: string; previewPng?: string; previewSeq?: unknown }>(
       'generation:progress',
       (p) => p.id === id && Boolean(p.previewPng),
       20_000,
       from
     )
-    const preview = Buffer.from(progress.previewPng!, 'base64')
-    const previewMeta = await sharp(preview).metadata()
-    expect(previewMeta.format).toBe('png')
-    expect([previewMeta.width, previewMeta.height]).toEqual([832, 1216])
+    expect(inline.previewSeq).toBeUndefined()
+    const progress = await puller.waitFor<{ id: string; previewSeq?: number; previewPng?: string }>(
+      'generation:progress',
+      (p) => p.id === id && typeof p.previewSeq === 'number',
+      20_000,
+      pullFrom
+    )
+    expect(progress.previewPng).toBeUndefined()
+    const pulled = await fetch(`${server.base}/api/preview`)
+    expect(pulled.status).toBe(200)
+    expect(pulled.headers.get('x-nais-preview-id')).toBe(id)
+    expect(Number(pulled.headers.get('x-nais-preview-seq'))).toBeGreaterThanOrEqual(
+      progress.previewSeq!
+    )
+    for (const preview of [
+      Buffer.from(inline.previewPng!, 'base64'),
+      Buffer.from(await pulled.arrayBuffer())
+    ]) {
+      const previewMeta = await sharp(preview).metadata()
+      expect(previewMeta.format).toBe('png')
+      expect([previewMeta.width, previewMeta.height]).toEqual([832, 1216])
+    }
 
     const [item] = await finished([id], from)
     expect(item.state).toBe('done')
@@ -205,6 +226,16 @@ describe('generation flow on the server with a fake NovelAI', () => {
     expect(steps.every((p) => p.totalSteps === 23)).toBe(true)
     expect(steps.map((p) => p.stepIx)).toEqual(
       [...steps.map((p) => p.stepIx)].sort((a, b) => a - b)
+    )
+    // Every step went to both streams: the picture inline on the old one, its number on this one
+    const pulledSteps = puller
+      .of<{ id: string; stepIx: number; previewSeq?: number }>('generation:progress')
+      .filter((p) => p.id === id)
+    await puller.close()
+    expect(pulledSteps.map((p) => p.stepIx)).toEqual(steps.map((p) => p.stepIx))
+    expect(pulledSteps.some((p) => 'previewPng' in p)).toBe(false)
+    expect(pulledSteps.map((p) => typeof p.previewSeq === 'number')).toEqual(
+      steps.map((p) => typeof (p as { previewPng?: unknown }).previewPng === 'string')
     )
     // The balance is re-read after a generation and pushed to every client
     await events.waitFor('anlas:balance', () => true, 10_000, from)

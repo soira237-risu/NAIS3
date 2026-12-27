@@ -9,7 +9,7 @@ import {
   type SensorDescriptor,
   type SensorOptions
 } from '@dnd-kit/core'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import { useMemo, type PointerEvent as ReactPointerEvent } from 'react'
 
 /** 터치로 끌려면 이만큼 누르고 있어야 한다 — 그 전에 손가락이 움직이면 스크롤로 본다 */
 export const TOUCH_DRAG_DELAY_MS = 250
@@ -61,15 +61,19 @@ export function useDragSensors(
   distance: number,
   touch: TouchDragStart = 'longPress'
 ): SensorDescriptor<SensorOptions>[] {
-  return useSensors(
-    useSensor(MouseOrPenSensor, { activationConstraint: { distance } }),
-    useSensor(TouchSensor, {
+  // useSensor는 옵션 객체가 바뀔 때마다 새 센서를 만들고, 그러면 DndContext가 모든 끌 수 있는 항목(카드)을
+  // 다시 그린다 — 옵션은 값이 바뀔 때만 새로 만든다
+  const mouse = useMemo(() => ({ activationConstraint: { distance } }), [distance])
+  const finger = useMemo(
+    () => ({
       activationConstraint:
         touch === 'handle'
           ? { distance: TOUCH_HANDLE_DRAG_DISTANCE_PX }
           : { delay: TOUCH_DRAG_DELAY_MS, tolerance: TOUCH_DRAG_TOLERANCE_PX }
-    })
+    }),
+    [touch]
   )
+  return useSensors(useSensor(MouseOrPenSensor, mouse), useSensor(TouchSensor, finger))
 }
 
 function pickListener(

@@ -50,7 +50,7 @@ function remember(key: string, variant: ThumbnailVariant): void {
 }
 
 async function slot<T>(work: () => Promise<T>): Promise<T> {
-  if (running >= MAX_RUNNING) await new Promise<void>((resolve) => waiting.push(resolve))
+  while (running >= MAX_RUNNING) await new Promise<void>((resolve) => waiting.push(resolve))
   running++
   try {
     return await work()
@@ -109,6 +109,8 @@ export function thumbnailVariant(
     })
     .catch((error: unknown) => {
       console.warn('NAIS3: could not scale a thumbnail, answering the stored one:', error)
+      if (asStored.size >= MAX_AS_STORED) asStored.clear()
+      asStored.add(key)
       return null
     })
     .finally(() => pending.delete(key))

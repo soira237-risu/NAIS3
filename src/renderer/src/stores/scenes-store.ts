@@ -13,6 +13,11 @@ export { appendPrompt } from '@shared/scene-request'
 const PAGE = 80 // 씬 상세 이미지 페이지 크기 (수만 장 대비: 한 번에 전부 로드 금지)
 let reserving = false
 let loadSeq = 0 // load() 비동기 응답 순서 보장용
+const loadsInFlight = new Set<Promise<unknown>>() // 응답을 기다리는 scenes:list — refreshScenes()는 그 뒤에 카드를 읽는다
+let cardSeq = 0 // refreshScenes()의 씬별 응답 순서 보장용
+const cardSeqs = new Map<number, number>() // 씬 id → 가장 최근에 보낸 scenes:get 번호 (씬 수만큼만 남는다)
+/** 이보다 많은 카드가 한꺼번에 바뀌면 카드별로 읽지 않고 목록을 한 번 다시 읽는다 */
+const CARD_REFRESH_MAX = 20
 let imagesSeq = 0 // loadImages() 비동기 응답 순서 보장용
 let selectionAnchor: number | null = null // 쉬프트 범위 선택 기준점 (마지막 일반 클릭 씬)
 
@@ -43,6 +48,13 @@ interface ScenesState {
   reorderPresets: (ids: number[]) => Promise<void>
 
   load: () => Promise<void>
+  /**
+   * 이 씬들의 카드(썸네일·이미지 수·즐겨찾기)만 다시 읽는다 — 새 이미지나 즐겨찾기 하나에 목록 전체
+   * (씬 수천 개면 MB 단위)를 다시 받지 않게. 목록 읽기가 진행 중이면 그 답이 반영된 뒤에 읽는다.
+   * 목록에 없던 씬이 이 프리셋에 생겼거나, 사라졌거나, 다른 프리셋으로 옮겨졌거나, 카드가 20개를
+   * 넘거나, 읽다 실패하면 load()로 전부 다시 읽는다
+   */
+  refreshScenes: (ids: number[]) => Promise<void>
   select: (id: number | null) => void
   setEditMode: (v: boolean) => void
   setColumns: (n: number) => void
@@ -209,10 +221,59 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     // 시퀀스 가드: 생성 중 scenes:changed가 연달아 오면 응답이 뒤섞여 옛 썸네일이 남을 수 있음
     const seq = ++loadSeq
     const presetId = get().activePresetId
-    const { items } = await window.nais.invoke('scenes:list', { presetId })
+    const request = window.nais.invoke('scenes:list', { presetId })
+    loadsInFlight.add(request)
+    let items: Scene[]
+    try {
+      ;({ items } = await request)
+    } finally {
+      loadsInFlight.delete(request)
+    }
     void get().refreshReservedTotal() // 예약 총합(전 프리셋)도 함께 갱신
     if (seq !== loadSeq || get().activePresetId !== presetId) return // 더 최신 로드가 있으면 폐기
     set({ scenes: keepUnchanged(get().scenes, items) }) // 바뀐 카드만 다시 그린다
+  },
+  refreshScenes: async (ids) => {
+    const wanted = [...new Set(ids)]
+    if (wanted.length === 0) return
+    if (wanted.length > CARD_REFRESH_MAX) return get().load()
+    // 진행 중인 목록 읽기는 이 변경 전에 답했을 수 있다 — 그 답이 반영된 뒤에 카드를 읽는다
+    // (느린 연결에서 목록을 또 읽으면 그 읽기가 다음 이미지까지 이어져 매번 목록을 받게 된다)
+    while (loadsInFlight.size > 0) await Promise.allSettled([...loadsInFlight])
+    const seq = loadSeq
+    const presetId = get().activePresetId
+    const sent = wanted.map((id) => {
+      const n = ++cardSeq
+      cardSeqs.set(id, n)
+      return n
+    })
+    let cards: (Scene | null)[]
+    try {
+      cards = await Promise.all(
+        wanted.map(async (id) => (await window.nais.invoke('scenes:get', { id })).scene)
+      )
+    } catch {
+      return get().load()
+    }
+    void get().refreshReservedTotal() // load()와 같이 예약 총합도 갱신
+    // 그사이 시작된 목록 읽기가 더 새 답을 가져온다
+    if (seq !== loadSeq || get().activePresetId !== presetId) return
+    const shown = get().scenes
+    const shownIds = new Set(shown.map((scene) => scene.id))
+    const fresh = new Map<number, Scene>()
+    for (const [i, id] of wanted.entries()) {
+      const card = cards[i]
+      if (cardSeqs.get(id) !== sent[i]) continue // 이 카드를 더 나중에 읽은 요청이 따로 있다
+      const here = card !== null && card.presetId === presetId
+      // 목록에 없는 다른 프리셋의 씬(전 프리셋 예약 생성) 또는 이미 없는 씬 — 고칠 카드가 없다
+      if (!shownIds.has(id) && !here) continue
+      // 이 프리셋에 새로 보이는 씬, 사라진 씬, 다른 프리셋으로 옮겨진 씬 — 순서·목록이 바뀌었다
+      if (!shownIds.has(id) || !here) return get().load()
+      fresh.set(id, card)
+    }
+    if (fresh.size === 0) return
+    const next = shown.map((scene) => fresh.get(scene.id) ?? scene)
+    set({ scenes: keepUnchanged(shown, next) })
   },
   select: (selectedId) => {
     if (selectedId !== get().selectedId) recordNav() // 마우스 뒤로/앞으로용 히스토리
@@ -439,7 +500,8 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
       })
       if (seq !== imagesSeq || get().selectedId !== sceneId) return // 더 최신 로드가 있으면 폐기
       set((s) => ({
-        images: reset ? items : [...s.images, ...items],
+        // Unchanged rows keep their objects so memoized grid cards do not re-render on a reload
+        images: reset ? keepUnchanged(s.images, items) : [...s.images, ...items],
         imagesTotal: total,
         imagesLoading: false
       }))
@@ -459,12 +521,14 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     } else {
       set({ images: get().images.map((i) => (i.id === imageId ? { ...i, favorite } : i)) })
     }
+    const sceneId = get().selectedId // 상세 이미지는 열린 씬의 것
     await window.nais.invoke('images:setFavorite', { id: imageId, favorite })
-    // 카드 썸네일이 즐겨찾기 우선이라 목록도 갱신
-    await get().load()
+    // 카드 썸네일이 즐겨찾기 우선이라 그 씬 카드도 갱신
+    await (sceneId != null ? get().refreshScenes([sceneId]) : get().load())
   },
   deleteImage: async (imageId) => {
     const target = get().images.find((i) => i.id === imageId)
+    const sceneId = get().selectedId // 상세 이미지는 열린 씬의 것
     set({
       images: get().images.filter((i) => i.id !== imageId),
       imagesTotal: Math.max(0, get().imagesTotal - 1)
@@ -474,7 +538,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     if (target && gen.viewingFilePath === target.filePath) gen.view(null)
     // 씬 상세의 명시적 삭제 — 파일까지 삭제 (히스토리 삭제와 달리)
     await window.nais.invoke('images:delete', { id: imageId, deleteFile: true })
-    await get().load()
+    await (sceneId != null ? get().refreshScenes([sceneId]) : get().load())
     void gen.refreshHistory()
   },
   setFavoritesOnly: (v) => {
@@ -487,7 +551,7 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
     const { deleted } = await window.nais.invoke('scenes:deleteNonFavorites', { sceneId })
     if (deleted > 0) {
       await get().loadImages(sceneId, true)
-      void get().load() // 카드 썸네일/카운트 갱신
+      void get().refreshScenes([sceneId]) // 카드 썸네일/카운트 갱신
       void useGenerationStore.getState().refreshHistory()
     }
     return deleted
@@ -638,16 +702,20 @@ export async function loadCasts(): Promise<void> {
 export function bindSceneEvents(): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined
   let reloadSelected = false
+  const changed = new Set<number>() // 디바운스 동안 새 이미지가 생긴 씬들
   const offImages = window.nais.on('scenes:changed', ({ sceneId, filePath }) => {
     const st = useScenesStore.getState()
     // 완료 즉시 카드 낙관적 갱신 — 스트리밍 프레임이 사라진 뒤 옛 썸네일이 튀는 것 방지.
-    // 새 원본을 바로 표시(thumbnailUrl 비워 thumbnailPath로 폴백), load()가 곧 정식 썸네일로 대체.
+    // 새 원본을 바로 표시(thumbnailUrl 비워 thumbnailPath로 폴백), 카드를 다시 읽으면 정식 썸네일로 대체.
     st.setSceneThumb(sceneId, filePath)
+    changed.add(sceneId)
     if (st.selectedId === sceneId) reloadSelected = true
     clearTimeout(timer)
     timer = setTimeout(() => {
       const s = useScenesStore.getState()
-      void s.load()
+      const ids = [...changed]
+      changed.clear()
+      void s.refreshScenes(ids) // 바뀐 씬 카드만 (목록 전체가 아니라)
       if (reloadSelected && s.selectedId != null) void s.loadImages(s.selectedId, true)
       reloadSelected = false
     }, 300)
@@ -666,6 +734,7 @@ export function bindSceneEvents(): () => void {
   })
   return () => {
     clearTimeout(timer)
+    changed.clear()
     offImages()
     offReservations()
     offMissed()

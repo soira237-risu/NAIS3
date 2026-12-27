@@ -313,4 +313,52 @@ describe('history backfill', () => {
       character_text: ''
     })
   })
+
+  it('fills only the rows that have no search document', async () => {
+    for (let seed = 1; seed <= 5; seed++) {
+      addHistory({
+        kind: 't2i',
+        seed,
+        model: 'nai-diffusion-5-curated',
+        createdAt: '2026-03-05 12:00:00'
+      })
+    }
+    await backfill()
+    // A row edited after it was indexed must stay as it is: backfill only adds missing documents
+    db.prepare("UPDATE image_search_meta SET prompt_text = 'kept' WHERE image_id = 1").run()
+    db.prepare('DELETE FROM image_search_meta WHERE image_id IN (2, 4)').run()
+
+    await backfill()
+
+    const rows = db
+      .prepare('SELECT image_id, seed, prompt_text FROM image_search_meta ORDER BY image_id')
+      .all() as { image_id: number; seed: number; prompt_text: string }[]
+    expect(rows.map((r) => r.image_id)).toEqual([1, 2, 3, 4, 5])
+    expect(rows[0].prompt_text).toBe('kept')
+    expect(rows[1]).toMatchObject({ seed: 2, prompt_text: '1girl, artist:wlop, night sky' })
+    expect(rows[3]).toMatchObject({ seed: 4, prompt_text: '1girl, artist:wlop, night sky' })
+  })
+
+  it('still fills the index when the covering indexes it reads are missing', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    db.exec('DROP INDEX idx_images_favorite; DROP INDEX idx_library_images_stack')
+    addHistory({
+      kind: 't2i',
+      seed: 7,
+      model: 'nai-diffusion-5-curated',
+      createdAt: '2026-03-05 12:00:00'
+    })
+    const libraryId = addLibrary(
+      'a.png',
+      novelAiPng({ seed: 99, source: 'NovelAI Diffusion V4.5 4B' })
+    )
+
+    await backfill()
+
+    expect(db.prepare('SELECT seed FROM image_search_meta').pluck().all()).toEqual([7])
+    expect(libraryMeta(libraryId)).toBeDefined()
+    // Both lookups fell back to scanning the table
+    expect(error).toHaveBeenCalledTimes(2)
+    error.mockRestore()
+  })
 })

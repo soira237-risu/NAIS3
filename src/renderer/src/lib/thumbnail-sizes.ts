@@ -59,7 +59,7 @@ export function useGridThumbnailSizes(
 ): [(grid: HTMLElement | null) => (() => void) | undefined, string | undefined] {
   const [columnWidth, setColumnWidth] = useState(0)
   const ref = useCallback((grid: HTMLElement | null) => {
-    if (!grid) return undefined
+    if (!grid || !scaledThumbnailsWanted()) return undefined
     const read = (): void => {
       const width = gridColumnWidth(grid)
       if (width > 0) setColumnWidth(Math.ceil(width / STEP) * STEP)

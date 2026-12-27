@@ -35,7 +35,8 @@ import {
 } from './nai/account-router'
 import { enforceGenerationGuard } from './nai/anlas-guard'
 import { localPromptMetadata } from './nai/payload'
-import { initSearchIndex, startSearchBackfill } from './search/indexer'
+import facetIndexWorkerPath from './search/facet-index.worker?modulePath'
+import { initSearchIndex, setFacetIndexWorker, startSearchBackfill } from './search/indexer'
 import { prepareCharRefs, prepareVibes } from './refs/prepare'
 import { referencesSentFor } from '../shared/precise-reference'
 import { closeQueue, startQueue } from './queue/active-queue'
@@ -397,6 +398,8 @@ const startup = app.whenReady().then(async () => {
     interrupted: t('ui.generationInterruptedByRestart'),
     sceneExists: (id) => getScene(id) !== null
   })
+  // 백필이 끝나면 필터 팝오버의 작가 인덱스를 워커에서 만든다 — 생성 중이면 쉴 때까지 미룬다
+  setFacetIndexWorker(facetIndexWorkerPath, { busy: () => queue.status().running })
   // 색인 없는 기록을 채운다 — 창이 뜨는 걸 막지 않게 조금씩 (진행은 search:indexProgress)
   setTimeout(startSearchBackfill, 2000)
 
