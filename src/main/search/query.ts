@@ -161,6 +161,49 @@ export function buildSearchWhere(
   return { sql: conditions.length > 0 ? conditions.join(' AND ') : '1', params }
 }
 
+// ── 검색 결과 수 ───────────────────────────────────────
+// 필터를 건 히스토리는 무한 스크롤의 페이지마다 같은 COUNT를 다시 센다 — 20만 장에서 텍스트 검색어 하나에
+// ~70 ms, 한글 검색어는 meta 전체를 훑어 ~160 ms. 이 연결에서 어떤 쓰기도 없었고(total_changes) 다른
+// 연결의 커밋도 없었으면(data_version) 같은 SQL·인자의 결과는 같으므로 직전 값을 쓴다. 어느 테이블이든
+// 쓰면 다시 센다 (즐겨찾기·스택 이름처럼 meta 밖의 조건도 있어서). 트랜잭션 안에서는 담아 두지 않는다
+// (롤백돼도 total_changes는 줄지 않는다).
+
+const COUNT_CACHE_SIZE = 8
+
+interface CountCache {
+  changes: number
+  dataVersion: number
+  counts: Map<string, number>
+}
+
+const countCaches = new WeakMap<Database.Database, CountCache>()
+
+function paramKey(value: unknown): string {
+  return `${typeof value}:${String(value)}`
+}
+
+/** `sql`(COUNT 한 값을 내는 문장)의 결과 — DB가 그대로면 직전 값을 재사용한다 */
+export function countSearchMatches(db: Database.Database, sql: string, params: unknown[]): number {
+  const changes = db.prepare('SELECT total_changes()').pluck().get() as number
+  const dataVersion = db.pragma('data_version', { simple: true }) as number
+  let cache = countCaches.get(db)
+  if (!cache || cache.changes !== changes || cache.dataVersion !== dataVersion) {
+    cache = { changes, dataVersion, counts: new Map() }
+    countCaches.set(db, cache)
+  }
+  const key = [sql, ...params.map(paramKey)].join('\u0000')
+  const cached = cache.counts.get(key)
+  if (cached !== undefined) return cached
+  const count = db
+    .prepare(sql)
+    .pluck()
+    .get(...params) as number
+  if (db.inTransaction) return count
+  if (cache.counts.size >= COUNT_CACHE_SIZE) cache.counts.clear()
+  cache.counts.set(key, count)
+  return count
+}
+
 // ── 집계 (필터 팝오버) ─────────────────────────────────
 
 const TOP_ARTISTS = 30

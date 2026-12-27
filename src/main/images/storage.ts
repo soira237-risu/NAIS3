@@ -14,7 +14,7 @@ import type {
 import { getDb } from '../db'
 import { getSetting } from '../db/settings'
 import { indexImage, isSearchAvailable } from '../search/indexer'
-import { buildSearchWhere, HISTORY_SCOPE } from '../search/query'
+import { buildSearchWhere, countSearchMatches, HISTORY_SCOPE } from '../search/query'
 import { compileSearchFilter } from '../../shared/search-query'
 
 /**
@@ -422,10 +422,13 @@ export function listImages(
   }
 
   const where = buildSearchWhere(db, HISTORY_SCOPE, search)
-  const total = db
-    .prepare(`SELECT COUNT(*) FROM image_search_meta m WHERE ${where.sql}`)
-    .pluck()
-    .get(...where.params) as number
+  const total = countSearchMatches(
+    db,
+    `SELECT COUNT(*) FROM image_search_meta m WHERE ${where.sql}`,
+    where.params
+  )
+  // 맞는 행이 없거나 그 너머의 페이지면 목록을 찾지 않는다 — 한글 검색어는 찾는 것만으로 meta 전체를 훑는다
+  if (offset >= total) return { total, unfilteredTotal, items: [] }
   const rows = db
     .prepare(
       `SELECT ${HISTORY_COLUMNS} FROM images i
