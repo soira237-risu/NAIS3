@@ -439,7 +439,8 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
       })
       if (seq !== imagesSeq || get().selectedId !== sceneId) return // 더 최신 로드가 있으면 폐기
       set((s) => ({
-        images: reset ? items : [...s.images, ...items],
+        // Unchanged rows keep their objects so memoized grid cards do not re-render on a reload
+        images: reset ? keepUnchanged(s.images, items) : [...s.images, ...items],
         imagesTotal: total,
         imagesLoading: false
       }))
