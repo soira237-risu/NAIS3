@@ -9,7 +9,6 @@ import {
   restoreRecoverableBackup
 } from '../lib/backup-recovery'
 import { useT } from '../lib/i18n'
-import { toast } from '../stores/toast-store'
 import { Button } from './ui/button'
 
 type ListResult = IpcInvokeMap['backup:listRecoverable']['res']
@@ -90,19 +89,9 @@ export function RecoverableBackups(): React.JSX.Element {
                       disabled={busy}
                       onClick={async () => {
                         setBusy(true)
-                        try {
-                          if (await restoreRecoverableBackup(backup)) {
-                            setRestartingId(backup.id)
-                            return
-                          }
-                        } catch (err) {
-                          toast(
-                            t(
-                              'ui.recoveryRestoreFailed',
-                              err instanceof Error ? err.message : String(err)
-                            ),
-                            'error'
-                          )
+                        if (await restoreRecoverableBackup(backup)) {
+                          setRestartingId(backup.id)
+                          return
                         }
                         setBusy(false)
                       }}

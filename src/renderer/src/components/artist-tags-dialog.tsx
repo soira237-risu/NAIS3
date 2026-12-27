@@ -77,7 +77,6 @@ export function ArtistTagsDialog(): React.JSX.Element {
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 gap-4 overflow-y-auto p-5 max-md:flex-col max-md:p-4">
-            {/* 좌: 이미지 */}
             <div className="flex w-[42%] shrink-0 flex-col gap-3 max-md:w-full">
               <div className="flex items-center justify-center overflow-hidden rounded-lg border border-line bg-surface-2/40">
                 {imageSrc ? (
@@ -90,7 +89,6 @@ export function ArtistTagsDialog(): React.JSX.Element {
               </div>
             </div>
 
-            {/* 우: 태그 칩 + 선택 결과 */}
             <div className="flex min-w-0 flex-1 flex-col gap-3">
               {/* 한 줄에 하나씩 — 이름 길이와 무관하게 정렬이 흐트러지지 않게 */}
               <div className="flex min-h-0 flex-col gap-1 overflow-y-auto">

@@ -42,10 +42,6 @@ const PRUNE = {
     (path.startsWith('prebuilds/') && path !== prebuild)
 }
 
-function readManifest(dir) {
-  return JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
-}
-
 /** Node's lookup: node_modules/<name> in the requiring package's directory and its parents. */
 function findPackage(name, fromDir) {
   let dir = fromDir
@@ -74,7 +70,7 @@ while (queue.length > 0) {
     if (optional) continue
     throw new Error(`${name} (required by ${by}) is not installed`)
   }
-  const manifest = readManifest(dir)
+  const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   const seen = copied.get(name)
   if (seen) {
     if (seen.version !== manifest.version) {
@@ -108,7 +104,7 @@ while (queue.length > 0) {
   }
 }
 
-if (PRUNE['better-sqlite3'] && !existsSync(join(modulesOut, 'better-sqlite3', ...prebuild.split('/')))) {
+if (!existsSync(join(modulesOut, 'better-sqlite3', ...prebuild.split('/')))) {
   throw new Error(`better-sqlite3 has no ${prebuild}; this platform needs a source build`)
 }
 

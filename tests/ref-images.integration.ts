@@ -5,14 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDb, getDb, initDb } from '../src/main/db'
 import { addRefImagesFrom, createRefFolder, refImagePreview } from '../src/main/refs/repo'
 import sharp from '../src/main/sharp'
+import { environment } from './support/electron-mock'
 
-const environment = vi.hoisted(() => ({ directory: '' }))
-vi.mock('electron', () => ({
-  app: { getPath: () => environment.directory, getLocale: () => 'en-US' },
-  BrowserWindow: {},
-  dialog: {},
-  safeStorage: { isEncryptionAvailable: () => false }
-}))
+vi.mock('electron', () => import('./support/electron-mock').then((m) => m.electronMock('en-US')))
 
 function png(): Promise<Buffer> {
   return sharp({
@@ -28,21 +23,21 @@ async function writeImage(path: string): Promise<string> {
   return path
 }
 
-describe('adding references from existing images', () => {
-  let root: string
-  let outputDir: string
-  beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'nais3-ref-images-'))
-    environment.directory = root
-    // app.getPath('pictures') is the same temp root, so the default save folder is under it
-    outputDir = join(root, 'NAIS3', 'NAIS3_output')
-    initDb()
-  })
-  afterEach(() => {
-    closeDb()
-    rmSync(root, { recursive: true, force: true })
-  })
+let root: string
+let outputDir: string
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'nais3-ref-images-'))
+  environment.directory = root
+  // app.getPath('pictures') is the same temp root, so the default save folder is under it
+  outputDir = join(root, 'NAIS3', 'NAIS3_output')
+  initDb()
+})
+afterEach(() => {
+  closeDb()
+  rmSync(root, { recursive: true, force: true })
+})
 
+describe('adding references from existing images', () => {
   it('copies an image from the save folder into the vibe library', async () => {
     const src = await writeImage(join(outputDir, 'portrait.png'))
     const result = await addRefImagesFrom('vibe', null, [src], [])
@@ -110,19 +105,6 @@ describe('adding references from existing images', () => {
 })
 
 describe('larger reference previews', () => {
-  let root: string
-  let outputDir: string
-  beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'nais3-ref-preview-'))
-    environment.directory = root
-    outputDir = join(root, 'NAIS3', 'NAIS3_output')
-    initDb()
-  })
-  afterEach(() => {
-    closeDb()
-    rmSync(root, { recursive: true, force: true })
-  })
-
   async function addWide(kind: 'vibe' | 'charref'): Promise<{ id: number; file_path: string }> {
     const src = join(outputDir, 'wide.png')
     mkdirSync(outputDir, { recursive: true })

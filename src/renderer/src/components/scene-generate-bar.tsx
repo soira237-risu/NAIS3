@@ -1,5 +1,6 @@
 import { Square } from 'lucide-react'
 import { useT } from '../lib/i18n'
+import { activeQueueCount } from '../lib/queue-view'
 import { useGenerationStore } from '../stores/generation-store'
 import { useScenesStore } from '../stores/scenes-store'
 import { QueueStrip } from './queue-strip'
@@ -14,10 +15,7 @@ export function SceneGenerateBar(): React.JSX.Element {
   const t = useT()
   const reserved = useScenesStore((s) => s.reservedTotal)
   const generateReserved = useScenesStore((s) => s.generateReserved)
-  const queueCount = useGenerationStore(
-    (s) =>
-      s.queue?.items.filter((i) => i.state === 'pending' || i.state === 'generating').length ?? 0
-  )
+  const queueCount = useGenerationStore((s) => activeQueueCount(s.queue))
   const cancelAll = useGenerationStore((s) => s.cancelAll)
 
   return (

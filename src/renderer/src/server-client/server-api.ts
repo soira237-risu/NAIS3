@@ -57,10 +57,6 @@ export const LOCAL_CHANNELS: Partial<{
   'window:zoom': () => ({ factor: 1 })
 }
 
-export function isLocalChannel(channel: string): boolean {
-  return Object.prototype.hasOwnProperty.call(LOCAL_CHANNELS, channel)
-}
-
 export interface EventSourceLike {
   readonly readyState: number
   addEventListener(type: string, listener: (event: MessageEvent) => void): void
@@ -78,8 +74,6 @@ export interface ServerApiOptions {
   document?: VisibilityTarget
   clientId?: string
   now?: () => number
-  /** Minimum time between balance re-reads on reconnect (each one asks NovelAI). */
-  balanceIntervalMs?: number
   /** Hidden for this long, the page no longer trusts its event stream (see AWAY_MS) */
   awayMs?: number
   /** A re-read without an answer for this long is given up and tried again */
@@ -138,6 +132,8 @@ export const QUEUE_MISMATCH_WINDOW_MS = 5 * 60_000
  */
 export const AWAY_MS = 5000
 const RESYNC_TIMEOUT_MS = 15_000
+/** Minimum time between balance re-reads on reconnect (each one asks NovelAI). */
+const BALANCE_INTERVAL_MS = 60_000
 
 function toBase64(bytes: Uint8Array): string {
   let binary = ''
@@ -165,7 +161,6 @@ export type ServerNaisApi = NaisApi & {
 export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   const clientId = options.clientId ?? randomClientId()
   const now = options.now ?? Date.now
-  const balanceIntervalMs = options.balanceIntervalMs ?? 60_000
   const awayMs = options.awayMs ?? AWAY_MS
   const resyncTimeoutMs = options.resyncTimeoutMs ?? RESYNC_TIMEOUT_MS
   const reconnectDelay =
@@ -529,7 +524,7 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   }
 
   async function refreshBalance(): Promise<void> {
-    if (now() - lastBalanceAt < balanceIntervalMs) return
+    if (now() - lastBalanceAt < BALANCE_INTERVAL_MS) return
     lastBalanceAt = now()
     try {
       const balance = (await invokeRemote('nai:balance', undefined)) as

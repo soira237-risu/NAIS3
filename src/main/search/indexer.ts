@@ -111,7 +111,7 @@ function cachedStatement(
 const imageUpserts = new WeakMap<Database.Database, Database.Statement>()
 const libraryUpserts = new WeakMap<Database.Database, Database.Statement>()
 
-function upsertImageDoc(
+export function upsertImageDoc(
   db: Database.Database,
   id: number,
   doc: SearchDocument,
@@ -139,7 +139,7 @@ function upsertImageDoc(
   )
 }
 
-function upsertLibraryDoc(
+export function upsertLibraryDoc(
   db: Database.Database,
   id: number,
   doc: SearchDocument,

@@ -1,18 +1,18 @@
 import { create } from 'zustand'
 import type { CharacterCard, CharacterCardPatch, ListFolder } from '@shared/types'
 import { planRandomCharacterActivation } from '@shared/random-character'
-import { canonicalize, moveRow, toOrderEntries } from '../lib/folder-list'
+import { canonicalize, toOrderEntries } from '../lib/folder-list'
 import { t } from '../lib/i18n'
+import { folderListActions, type FolderListActions } from './folder-actions'
 
 /**
  * 캐릭터 단일 리스트 모델 (공용 폴더 리스트 로직 사용):
  * - 카드가 직접 enabled(생성 포함)·위치·순서를 가진다
  * - 수백 개 전제: 시작 시 1회 로드, 변경은 낙관적 패치 + 즉시 IPC
  */
-interface CharactersState {
+interface CharactersState extends FolderListActions {
   folders: ListFolder[]
   items: CharacterCard[]
-  loaded: boolean
   overlayOpen: boolean
   /** Candidate range from the last random call; retained only for this renderer session. */
   randomCandidateIds: number[]
@@ -29,12 +29,6 @@ interface CharactersState {
   duplicateCard: (id: number) => Promise<void>
   pickThumbnail: (id: number) => Promise<void>
   clearThumbnail: (id: number) => Promise<void>
-  createFolder: (name: string) => Promise<void>
-  renameFolder: (id: number, name: string) => void
-  toggleCollapse: (id: number) => void
-  setFolderColor: (id: number, color: string | null) => void
-  removeFolder: (id: number) => void
-  move: (activeKey: string, overKey: string) => void
   /** 메타데이터의 캐릭터를 라이브러리로 가져오기 (기존 enabled는 모두 해제 후 새로 추가) */
   importFromMetadata: (
     chars: { prompt: string; negativePrompt: string; center?: { x: number; y: number } }[],
@@ -45,7 +39,6 @@ interface CharactersState {
 export const useCharactersStore = create<CharactersState>((set, get) => ({
   folders: [],
   items: [],
-  loaded: false,
   overlayOpen: false,
   randomCandidateIds: [],
   toggleOverlay: () => set({ overlayOpen: !get().overlayOpen }),
@@ -53,7 +46,7 @@ export const useCharactersStore = create<CharactersState>((set, get) => ({
 
   load: async () => {
     const { folders, items } = await window.nais.invoke('chars:list', undefined)
-    set({ folders, items: canonicalize(folders, items), loaded: true })
+    set({ folders, items: canonicalize(folders, items) })
   },
 
   createCard: async (folderId, maxCharacters = 6) => {
@@ -141,37 +134,7 @@ export const useCharactersStore = create<CharactersState>((set, get) => ({
     await window.nais.invoke('chars:clearThumbnail', { id })
   },
 
-  createFolder: async (name) => {
-    const { id } = await window.nais.invoke('chars:folderCreate', { name })
-    set({ folders: [...get().folders, { id, name, collapsed: false, color: null }] })
-  },
-
-  renameFolder: (id, name) => {
-    set({ folders: get().folders.map((f) => (f.id === id ? { ...f, name } : f)) })
-    void window.nais.invoke('chars:folderRename', { id, name })
-  },
-
-  toggleCollapse: (id) => {
-    const folder = get().folders.find((f) => f.id === id)
-    if (!folder) return
-    set({
-      folders: get().folders.map((f) => (f.id === id ? { ...f, collapsed: !f.collapsed } : f))
-    })
-    void window.nais.invoke('chars:folderCollapse', { id, collapsed: !folder.collapsed })
-  },
-
-  setFolderColor: (id, color) => {
-    set({ folders: get().folders.map((f) => (f.id === id ? { ...f, color } : f)) })
-    void window.nais.invoke('chars:folderColor', { id, color })
-  },
-
-  removeFolder: (id) => {
-    const { folders, items } = get()
-    const nextItems = items.map((c) => (c.folderId === id ? { ...c, folderId: null } : c))
-    const nextFolders = folders.filter((f) => f.id !== id)
-    set({ folders: nextFolders, items: canonicalize(nextFolders, nextItems) })
-    void window.nais.invoke('chars:folderDelete', { id })
-  },
+  ...folderListActions('chars', set, get),
 
   importFromMetadata: async (chars, maxCharacters = 6) => {
     // 1) 기존 enabled 캐릭터 모두 해제 (메타 재현 = 정확히 그 캐릭터만)
@@ -206,13 +169,6 @@ export const useCharactersStore = create<CharactersState>((set, get) => ({
         maxCharacters
       )
     }
-  },
-
-  move: (activeKey, overKey) => {
-    const { folders, items } = get()
-    const next = moveRow(folders, items, activeKey, overKey)
-    set(next)
-    void window.nais.invoke('chars:reorder', { order: toOrderEntries(next.folders, next.items) })
   }
 }))
 

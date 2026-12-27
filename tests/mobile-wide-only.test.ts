@@ -6,21 +6,12 @@ import type { NaisApi } from '../src/preload/index'
 import { InpaintHost } from '../src/renderer/src/components/inpaint-host'
 import { ModeScreen } from '../src/renderer/src/components/mobile-shell'
 import { TooltipProvider } from '../src/renderer/src/components/ui/tooltip'
-import { COMPACT_QUERY } from '../src/renderer/src/lib/compact'
 import { useGenerationStore } from '../src/renderer/src/stores/generation-store'
 import { useScenesStore } from '../src/renderer/src/stores/scenes-store'
+import { stubWidth } from './support/media-query'
 
 let root: Root
 let container: HTMLDivElement
-
-function stubWidth(compact: boolean): void {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query === COMPACT_QUERY ? compact : false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  }))
-}
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)

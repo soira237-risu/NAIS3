@@ -2,7 +2,7 @@
  * Stored webp thumbnails are served by the nais-image protocol instead of being shipped
  * through IPC as base64, so list responses stay small and Chromium decodes images lazily.
  */
-export const THUMBNAIL_SOURCES = ['image', 'library'] as const
+const THUMBNAIL_SOURCES = ['image', 'library'] as const
 export type ThumbnailSource = (typeof THUMBNAIL_SOURCES)[number]
 
 export function isThumbnailSource(value: string | null): value is ThumbnailSource {

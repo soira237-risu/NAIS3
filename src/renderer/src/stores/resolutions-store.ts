@@ -1,9 +1,5 @@
 import { create } from 'zustand'
-import {
-  fitNaiGenerationResolution,
-  snapNaiDimension,
-  type ResolutionDimension
-} from '@shared/nai-resolution'
+import { fitNaiGenerationResolution, type ResolutionDimension } from '@shared/nai-resolution'
 
 export interface CustomResolution {
   label: string
@@ -34,8 +30,6 @@ function load(): CustomResolution[] {
 function save(list: CustomResolution[]): void {
   localStorage.setItem(KEY, JSON.stringify(list))
 }
-
-export const snapDim = snapNaiDimension
 
 export const useResolutionsStore = create<ResolutionsState>((set, get) => ({
   custom: load(),

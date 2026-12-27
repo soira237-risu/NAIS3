@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   CharacterPromptInput,
   GenerationRequest,
@@ -71,154 +71,133 @@ describe('GenerationQueue 랜덤 캐릭터', () => {
 })
 
 describe('GenerationQueue 생성 간격 랜덤화', () => {
-  it('활성화하면 설정한 마이너스 범위까지 생성 간격을 줄인다', async () => {
+  beforeEach(() => {
     vi.useFakeTimers()
-    try {
-      const startedAt: number[] = []
-      const q = new GenerationQueue(
-        async () => {
-          startedAt.push(Date.now())
-          return '/img.png'
-        },
-        () => 0
-      )
-      q.setDelayMs(1000, { enabled: true, minusMs: 300, plusMs: 700 })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
-      q.enqueue(REQ, 2)
-      await vi.runAllTimersAsync()
+  it('활성화하면 설정한 마이너스 범위까지 생성 간격을 줄인다', async () => {
+    const startedAt: number[] = []
+    const q = new GenerationQueue(
+      async () => {
+        startedAt.push(Date.now())
+        return '/img.png'
+      },
+      () => 0
+    )
+    q.setDelayMs(1000, { enabled: true, minusMs: 300, plusMs: 700 })
 
-      expect(startedAt[1] - startedAt[0]).toBe(700)
-    } finally {
-      vi.useRealTimers()
-    }
+    q.enqueue(REQ, 2)
+    await vi.runAllTimersAsync()
+
+    expect(startedAt[1] - startedAt[0]).toBe(700)
   })
 
   it('활성화하면 설정한 플러스 범위 안에서 생성 간격을 늘린다', async () => {
-    vi.useFakeTimers()
-    try {
-      const startedAt: number[] = []
-      const q = new GenerationQueue(
-        async () => {
-          startedAt.push(Date.now())
-          return '/img.png'
-        },
-        () => 0.5
-      )
-      q.setDelayMs(1000, { enabled: true, minusMs: 0, plusMs: 400 })
+    const startedAt: number[] = []
+    const q = new GenerationQueue(
+      async () => {
+        startedAt.push(Date.now())
+        return '/img.png'
+      },
+      () => 0.5
+    )
+    q.setDelayMs(1000, { enabled: true, minusMs: 0, plusMs: 400 })
 
-      q.enqueue(REQ, 2)
-      await vi.runAllTimersAsync()
+    q.enqueue(REQ, 2)
+    await vi.runAllTimersAsync()
 
-      expect(startedAt[1] - startedAt[0]).toBe(1200)
-    } finally {
-      vi.useRealTimers()
-    }
+    expect(startedAt[1] - startedAt[0]).toBe(1200)
   })
 
   it('비활성화하면 기존의 고정 생성 간격을 유지한다', async () => {
-    vi.useFakeTimers()
-    try {
-      const startedAt: number[] = []
-      const q = new GenerationQueue(
-        async () => {
-          startedAt.push(Date.now())
-          return '/img.png'
-        },
-        () => 0
-      )
-      q.setDelayMs(1000, { enabled: false, minusMs: 300, plusMs: 700 })
+    const startedAt: number[] = []
+    const q = new GenerationQueue(
+      async () => {
+        startedAt.push(Date.now())
+        return '/img.png'
+      },
+      () => 0
+    )
+    q.setDelayMs(1000, { enabled: false, minusMs: 300, plusMs: 700 })
 
-      q.enqueue(REQ, 2)
-      await vi.runAllTimersAsync()
+    q.enqueue(REQ, 2)
+    await vi.runAllTimersAsync()
 
-      expect(startedAt[1] - startedAt[0]).toBe(1000)
-    } finally {
-      vi.useRealTimers()
-    }
+    expect(startedAt[1] - startedAt[0]).toBe(1000)
   })
 })
 
 describe('GenerationQueue 재시도', () => {
-  it('전이성 오류(429)는 백오프 후 재시도해 성공한다', async () => {
+  beforeEach(() => {
     vi.useFakeTimers()
-    try {
-      let calls = 0
-      const q = new GenerationQueue(async () => {
-        calls++
-        if (calls === 1) throw new HttpErr(429)
-        return '/img.png'
-      })
-      // 방출 시점의 값을 즉시 읽어 기록 (items 객체는 재사용되므로 나중에 읽으면 뒤덮임)
-      const retryingSeen: boolean[] = []
-      q.on('changed', (s) => retryingSeen.push(!!s.items[0]?.retrying))
-      q.enqueue(REQ, 1)
-      await vi.runAllTimersAsync()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
-      expect(calls).toBe(2)
-      expect(q.status().items[0].state).toBe('done')
-      expect(q.status().items[0].filePath).toBe('/img.png')
-      // 대기 중 retrying=true가 한 번은 방송됐다 (UI 안내용)
-      expect(retryingSeen.some(Boolean)).toBe(true)
-    } finally {
-      vi.useRealTimers()
-    }
+  it('전이성 오류(429)는 백오프 후 재시도해 성공한다', async () => {
+    let calls = 0
+    const q = new GenerationQueue(async () => {
+      calls++
+      if (calls === 1) throw new HttpErr(429)
+      return '/img.png'
+    })
+    // 방출 시점의 값을 즉시 읽어 기록 (items 객체는 재사용되므로 나중에 읽으면 뒤덮임)
+    const retryingSeen: boolean[] = []
+    q.on('changed', (s) => retryingSeen.push(!!s.items[0]?.retrying))
+    q.enqueue(REQ, 1)
+    await vi.runAllTimersAsync()
+
+    expect(calls).toBe(2)
+    expect(q.status().items[0].state).toBe('done')
+    expect(q.status().items[0].filePath).toBe('/img.png')
+    // 대기 중 retrying=true가 한 번은 방송됐다 (UI 안내용)
+    expect(retryingSeen.some(Boolean)).toBe(true)
   })
 
   it('4xx 클라이언트 오류는 재시도하지 않고 즉시 실패한다', async () => {
-    vi.useFakeTimers()
-    try {
-      let calls = 0
-      const q = new GenerationQueue(async () => {
-        calls++
-        throw new HttpErr(400)
-      })
-      q.enqueue(REQ, 1)
-      await vi.runAllTimersAsync()
+    let calls = 0
+    const q = new GenerationQueue(async () => {
+      calls++
+      throw new HttpErr(400)
+    })
+    q.enqueue(REQ, 1)
+    await vi.runAllTimersAsync()
 
-      expect(calls).toBe(1)
-      expect(q.status().items[0].state).toBe('failed')
-    } finally {
-      vi.useRealTimers()
-    }
+    expect(calls).toBe(1)
+    expect(q.status().items[0].state).toBe('failed')
   })
 
   it('전이성 오류가 계속되면 재시도를 소진하고 실패한다 (1 + 3회)', async () => {
-    vi.useFakeTimers()
-    try {
-      let calls = 0
-      const q = new GenerationQueue(async () => {
-        calls++
-        throw new HttpErr(503)
-      })
-      q.enqueue(REQ, 1)
-      await vi.runAllTimersAsync()
+    let calls = 0
+    const q = new GenerationQueue(async () => {
+      calls++
+      throw new HttpErr(503)
+    })
+    q.enqueue(REQ, 1)
+    await vi.runAllTimersAsync()
 
-      expect(calls).toBe(4)
-      expect(q.status().items[0].state).toBe('failed')
-    } finally {
-      vi.useRealTimers()
-    }
+    expect(calls).toBe(4)
+    expect(q.status().items[0].state).toBe('failed')
   })
 
   it('백오프 대기 중 취소하면 즉시 취소되고 더는 호출하지 않는다', async () => {
-    vi.useFakeTimers()
-    try {
-      let calls = 0
-      const q = new GenerationQueue(async () => {
-        calls++
-        throw new HttpErr(429)
-      })
-      const [id] = q.enqueue(REQ, 1)
-      // 첫 시도 실패 + 백오프 진입까지만 진행 (백오프 최소 2s라 타이머는 미만료)
-      await vi.advanceTimersByTimeAsync(10)
-      q.cancel([id])
-      await vi.runAllTimersAsync()
+    let calls = 0
+    const q = new GenerationQueue(async () => {
+      calls++
+      throw new HttpErr(429)
+    })
+    const [id] = q.enqueue(REQ, 1)
+    // 첫 시도 실패 + 백오프 진입까지만 진행 (백오프 최소 2s라 타이머는 미만료)
+    await vi.advanceTimersByTimeAsync(10)
+    q.cancel([id])
+    await vi.runAllTimersAsync()
 
-      expect(calls).toBe(1)
-      expect(q.status().items[0].state).toBe('cancelled')
-    } finally {
-      vi.useRealTimers()
-    }
+    expect(calls).toBe(1)
+    expect(q.status().items[0].state).toBe('cancelled')
   })
 })
 

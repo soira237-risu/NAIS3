@@ -106,6 +106,7 @@ describe('SceneDetail streaming tile', () => {
     await act(async () => root.render(h(SceneDetail, { scene: SCENE })))
     await act(async () => useGenerationStore.setState({ previewPng: 'AAA' }))
     const before = tileRenders.count
+    expect(before).toBeGreaterThan(0)
 
     for (const frame of ['BBB', 'CCC', 'DDD']) {
       await act(async () => useGenerationStore.setState({ previewPng: frame }))

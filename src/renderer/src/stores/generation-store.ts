@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type {
+  CharacterPromptInput,
   GenerationRequest,
   HistoryItem,
   ImageSearchFilter,
@@ -18,6 +19,7 @@ import {
 import { queueDoneAlert } from '../lib/completion-alert'
 import { t } from '../lib/i18n'
 import { joinHistoryHead, keepUnchanged } from '../lib/list-merge'
+import { isGenerationActive } from '../lib/queue-view'
 import { enabledCharacters, randomCharacterCandidates } from './characters-store'
 import { useVibesStore } from './refs-store'
 import { toast } from './toast-store'
@@ -170,10 +172,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
       anlasBalance: anlas,
       opusUsage: usage ?? null
     })
-    if (tier) {
-      set({ subscriptionTier: tier })
-      void window.nais.invoke('settings:set', { key: 'nai_tier', value: tier })
-    }
+    if (tier) get().setSubscriptionTier(tier)
   },
   queue: null,
   previewPng: null,
@@ -276,22 +275,12 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
   generate: async () => {
     const { request, seedLocked, batchCount, promptSplitEnabled } = get()
     const seed = seedLocked && request.seed >= 0 ? request.seed : randomSeed()
-    const baseRequest = withoutTransientSource({ ...request, seed })
+    const baseRequest: GenerationRequest = { ...request, seed }
     // 3분할 꺼진 상태로 뽑은 이미지에 promptParts 메타데이터가 담기면 안 됨
     if (!promptSplitEnabled) delete baseRequest.promptParts
     // 캐릭터는 라이브러리의 enabled 카드에서 구성 (리스트 순서 = v4 use_order 순서)
-    const characterPrompts = enabledCharacters().map((c) => ({
-      prompt: c.prompt,
-      negativePrompt: c.negativePrompt,
-      center: c.center,
-      enabled: true as const
-    }))
-    const randomCharacterPrompts = randomCharacterCandidates().map((c) => ({
-      prompt: c.prompt,
-      negativePrompt: c.negativePrompt,
-      center: c.center,
-      enabled: true as const
-    }))
+    const characterPrompts = toCharacterPrompts(enabledCharacters())
+    const randomCharacterPrompts = toCharacterPrompts(randomCharacterCandidates())
     const src = get().source
     const finalRequest = {
       ...baseRequest,
@@ -333,7 +322,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
         ...(randomCharacterPrompts.length > 0 ? { randomCharacterPrompts } : {})
       })
       // 무료 범위 지킴이가 예약 전에 막음
-      if (res?.blocked) notQueued(res.blocked)
+      if (res.blocked) notQueued(res.blocked)
     } catch (error) {
       notQueued(error instanceof Error ? error.message : String(error))
     }
@@ -369,8 +358,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
 
   // 생성 중에 유저가 다른 이미지를 클릭하면 "고정 보기" — 스트리밍이 화면을 덮지 않는다 (B11)
   view: (viewingFilePath) => {
-    const active =
-      get().queue?.items.some((i) => i.state === 'pending' || i.state === 'generating') ?? false
+    const active = isGenerationActive(get().queue)
     set({ viewingFilePath, viewPinned: viewingFilePath != null && active })
   },
   source: null,
@@ -419,7 +407,7 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
   cancelInpaint: () => set({ inpaintTarget: null })
 }))
 
-/** 히스토리/파일에서 i2i 소스 설정 (마스크 없이). filePath 또는 base64+크기 */
+/** 히스토리/파일에서 i2i 소스 설정 (마스크 없이) */
 export async function setI2iSource(filePath: string): Promise<void> {
   const res = await window.nais.invoke('images:readForSource', { filePath })
   if ('error' in res) {
@@ -431,6 +419,18 @@ export async function setI2iSource(filePath: string): Promise<void> {
     width: res.width,
     height: res.height
   })
+}
+
+/** 캐릭터 카드·메타데이터 캐릭터 → 요청의 characterPrompts (모두 켠 채로) */
+export function toCharacterPrompts(
+  chars: readonly { prompt: string; negativePrompt: string; center?: { x: number; y: number } }[]
+): CharacterPromptInput[] {
+  return chars.map((c) => ({
+    prompt: c.prompt,
+    negativePrompt: c.negativePrompt,
+    center: c.center,
+    enabled: true
+  }))
 }
 
 export function randomSeed(): number {
@@ -458,7 +458,6 @@ function flushParams(): void {
 // 다음 시작 때 직전 프리셋 값이 새 활성 프리셋에 자동 저장된다
 if (typeof window !== 'undefined') window.addEventListener('beforeunload', flushParams)
 
-/** 메인 프로세스 이벤트 구독 — 앱 시작 시 1회 */
 async function loadHistoryPage(limit: number, reset: boolean): Promise<void> {
   const store = useGenerationStore
   const seq = reset ? ++historySeq : historySeq
@@ -517,6 +516,7 @@ async function loadHistoryHead(): Promise<void> {
   }
 }
 
+/** 메인 프로세스 이벤트 구독 — 앱 시작 시 1회 */
 export function bindGenerationEvents(): () => void {
   // 생성 소요 시간 추적 (id별 시작 시각 → 완료 시 평균 갱신)
   const startTimes = new Map<string, number>()
@@ -619,14 +619,13 @@ export function bindGenerationEvents(): () => void {
       void useGenerationStore.getState().refreshHistoryHead()
     }
     // 큐가 다 끝나면 고정 해제
-    const stillActive = queue.items.some((i) => i.state === 'pending' || i.state === 'generating')
+    const stillActive = isGenerationActive(queue)
     if (!stillActive && useGenerationStore.getState().viewPinned) {
       useGenerationStore.setState({ viewPinned: false })
     }
     // Per-batch (active → drained) completion alert. Old finished items are pruned from the
     // main queue, so sum per-event state transitions over the batch instead of cumulative counts
-    const prevActive =
-      prev?.items.some((i) => i.state === 'pending' || i.state === 'generating') ?? false
+    const prevActive = isGenerationActive(prev)
     if (!prevActive && stillActive) {
       batchDone = 0
       batchFailed = 0
@@ -637,8 +636,7 @@ export function bindGenerationEvents(): () => void {
       batchFailed += failedNow
       if (prevActive && !stillActive && (batchDone + batchFailed > 0 || haltReason)) {
         // 멈춘 이유는 가드가 큐를 세웠을 때만 넘긴다
-        if (haltReason) void queueDoneAlert(batchDone, batchFailed, haltReason)
-        else void queueDoneAlert(batchDone, batchFailed)
+        void queueDoneAlert(batchDone, batchFailed, haltReason)
         haltReason = undefined
       }
     }

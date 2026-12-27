@@ -1,6 +1,5 @@
 import type { BrowserState } from './browser-db'
-import { normalizeFragmentPath } from '@shared/fragment-path'
-import type { FragmentSource } from '../../../main/fragments/processor'
+import { fragmentSourceFrom, type FragmentSource } from '../../../main/fragments/processor'
 
 const WORKSPACE_KEYS = [
   'nextId',
@@ -62,19 +61,7 @@ export function importBrowserWorkspace(state: BrowserState, input: unknown): voi
 }
 
 export function browserFragmentSource(state: BrowserState): FragmentSource {
-  const folders = new Map(state.fragmentFolders.map((folder) => [folder.id, folder.name]))
-  const paths = new Map<string, string[]>()
-  for (const fragment of state.fragments) {
-    const name = normalizeFragmentPath(fragment.name)
-    const lines = fragment.content
-      .split('\n')
-      .map((line) => line.trim())
-      .filter((line) => line && !line.startsWith('#'))
-    paths.set(name, lines)
-    const folder = fragment.folderId == null ? null : folders.get(fragment.folderId)
-    if (folder) paths.set(normalizeFragmentPath(`${folder}/${name}`), lines)
-  }
-  return { getLines: (path) => paths.get(path) ?? null }
+  return fragmentSourceFrom(state.fragmentFolders, state.fragments)
 }
 
 export function findBrowserImage(

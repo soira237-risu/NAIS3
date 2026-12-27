@@ -1,12 +1,11 @@
+import type { Point } from './mask-geometry'
+
 /**
  * 손가락으로 이미지 확대·이동(폰 폭 결과 미리보기·라이트박스)의 계산. 좌표는 모두 보는 상자의 가운데를
  * 원점으로 한 px. 화면에는 `translate(x, y) scale(scale)`(기준점 가운데)로 그린다 — 상자 안의 점 p는
  * 화면에서 (x, y) + scale·p에 놓인다.
  */
-export interface Point {
-  x: number
-  y: number
-}
+export type { Point }
 
 export interface ZoomState {
   scale: number

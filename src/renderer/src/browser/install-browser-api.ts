@@ -7,12 +7,14 @@ import { metadataFromPayloadJson } from '@shared/image-metadata'
 import { compileSearchFilter } from '@shared/search-query'
 import { applyRandomCharacterPrompt } from '@shared/random-character'
 import { UPSCALE_MODEL, UPSCALE_SCALE } from '../../../main/nai/upscale-request'
+import { readFileAsDataUrl } from '../lib/read-file'
 import {
   normalizeDelayMs,
   normalizeDelayRandomization,
   randomizedGenerationDelayMs
 } from '@shared/generation-delay'
 import { freeBgRemovalFailureMessage } from '@shared/free-bg-removal'
+import { stripDataUrl } from '@shared/data-url'
 import { FinishedQueueLog, queueItemDetails, queueItemSummary } from '@shared/queue-status'
 import { emptyWorkspaceCounts } from '@shared/workspace-counts'
 import { isLang, translate, type Lang } from '@shared/i18n'
@@ -59,7 +61,6 @@ let delayRandomization: GenerationDelayRandomization = {
 }
 const queueControllers = new Map<string, AbortController>()
 const finishedQueue = new FinishedQueueLog()
-let queueRunning = false
 
 /** Copy for broadcasts/queries — like the desktop queue, the requests are left out */
 function queueSnapshot(): QueueStatus {
@@ -101,10 +102,6 @@ async function gateway<T>(route: string, body: unknown, signal?: AbortSignal): P
   if (!response.ok || result.error)
     throw new Error(result.error ?? `Gateway error ${response.status}`)
   return result
-}
-
-function accountInfo(account: BrowserAccount): BrowserAccount {
-  return { ...account, token: account.token }
 }
 
 function reorderByIds<T extends { id: number }>(items: T[], ids: number[]): T[] {
@@ -157,12 +154,7 @@ async function pickFiles(accept: string, multiple = false): Promise<File[]> {
 }
 
 async function fileBase64(file: File): Promise<string> {
-  const url = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => reject(reader.error ?? new Error('File read failed'))
-    reader.readAsDataURL(file)
-  })
+  const url = await readFileAsDataUrl(file)
   return url.slice(url.indexOf(',') + 1)
 }
 
@@ -237,19 +229,27 @@ async function saveBrowserImage(
   })
 }
 
-async function recordAnlasSpend(
+async function recordAnlasSpend<T>(
   token: string,
-  operation: () => Promise<{ base64: string }>
-): Promise<{ base64: string }> {
-  const before = await gateway<IpcInvokeMap['nai:balance']['res']>('balance', { token })
+  operation: () => Promise<T>,
+  signal?: AbortSignal
+): Promise<T> {
+  const before = await gateway<IpcInvokeMap['nai:balance']['res']>('balance', { token }, signal)
   const result = await operation()
-  const after = await gateway<IpcInvokeMap['nai:balance']['res']>('balance', { token })
+  const after = await gateway<IpcInvokeMap['nai:balance']['res']>('balance', { token }, signal)
   if (before.anlas != null && after.anlas != null && before.anlas > after.anlas) {
     await mutateBrowserState((state) => {
       state.anlasLog.push({ at: new Date().toISOString(), spent: before.anlas! - after.anlas! })
     })
   }
   return result
+}
+
+type TokenFields = Pick<BrowserAccount, 'token' | 'prefix' | 'suffix' | 'length'>
+
+/** A stored token and the parts of it that the account list shows */
+function tokenFields(token: string): TokenFields {
+  return { token, prefix: token.slice(0, 4), suffix: token.slice(-4), length: token.length }
 }
 
 function browserLang(state: { settings: Record<string, string> }): Lang {
@@ -268,8 +268,7 @@ function browserVibeEncodingLabels(encodings: Record<string, string>, id: number
 }
 
 async function runQueue(): Promise<void> {
-  if (queueRunning) return
-  queueRunning = true
+  if (queue.running) return
   queue.running = true
   emit('queue:changed', queueSnapshot())
   try {
@@ -283,110 +282,98 @@ async function runQueue(): Promise<void> {
         const state = await readBrowserState()
         const account = activeAccount(state)
         if (!account) throw new Error('NAI token is not configured')
-        const before = await gateway<IpcInvokeMap['nai:balance']['res']>(
-          'balance',
-          {
-            token: account.token
-          },
-          controller.signal
-        )
-        const capabilities = modelCapabilities(item.request.model)
-        const selectedVibes = !capabilities.vibes
-          ? []
-          : item.request.vibeIds !== undefined
-            ? state.vibes.filter((vibe) => item!.request.vibeIds!.includes(vibe.id))
-            : state.vibes.filter((vibe) => vibe.enabled)
-        const selectedCharRefs = !capabilities.characterReferences
-          ? []
-          : item.request.charRefIds !== undefined
-            ? state.charRefs.filter((reference) => item!.request.charRefIds!.includes(reference.id))
-            : state.charRefs.filter((reference) => reference.enabled)
-        // 메타데이터에서 복원한 바이브는 원본 이미지가 없다 — 이 모델·IE의 인코딩이 없으면
-        // 썸네일(메타데이터를 읽은 이미지)을 encode-vibe로 보내지 말고 앱과 같은 오류로 멈춘다
-        const vibeEncodingFor = (vibe: (typeof selectedVibes)[number]): string | undefined =>
-          state.vibeEncodings[`${vibe.id}:${item!.request.model}:${vibe.infoExtracted}`]
-        for (const vibe of selectedVibes) {
-          if (!vibe.encodedOnly || vibeEncodingFor(vibe)) continue
-          throw new Error(
-            translate(browserLang(state), 'ui.metadataVibeEncodingUnavailableValueValueValue', [
-              item.request.model,
-              vibe.infoExtracted,
-              browserVibeEncodingLabels(state.vibeEncodings, vibe.id).join(', ') || '-'
-            ])
-          )
-        }
-        const result = await gateway<{
-          base64: string
-          payloadJson: string
-          vibeEncodings: { id: number; encodedBase64: string }[]
-        }>(
-          'generate',
-          {
-            token: account.token,
-            request: preprocessRequest(item.request, browserFragmentSource(state)),
-            vibes: selectedVibes.map((vibe) => ({
-              id: vibe.id,
-              imageBase64: vibe.thumbnail,
-              strength: vibe.strength,
-              informationExtracted: vibe.infoExtracted,
-              encodedBase64: vibeEncodingFor(vibe),
-              ...(vibe.encodedOnly ? { encodedOnly: true } : {})
-            })),
-            characterReferences: selectedCharRefs.map((reference) => ({
-              imageBase64: reference.thumbnail,
-              referenceType: reference.refType,
-              strength: reference.strength,
-              fidelity: reference.fidelity
-            }))
-          },
-          controller.signal
-        )
-        const image = await mutateBrowserState((next) => {
-          const id = nextBrowserId(next)
-          const created: BrowserImage = {
-            id,
-            filePath: webPath(result.base64),
-            thumbnail: result.base64,
-            kind: 'generated',
-            seed: item!.request.seed,
-            createdAt: new Date().toISOString(),
-            base64: result.base64,
-            payloadJson: result.payloadJson,
-            sceneId: item!.request.sceneId ?? null,
-            favorite: false
-          }
-          next.images.unshift(created)
-          for (const encoding of result.vibeEncodings) {
-            const vibe = next.vibes.find((candidate) => candidate.id === encoding.id)
-            if (!vibe) continue
-            next.vibeEncodings[`${vibe.id}:${item!.request.model}:${vibe.infoExtracted}`] =
-              encoding.encodedBase64
-            vibe.encodedModels = [...new Set([...(vibe.encodedModels ?? []), item!.request.model])]
-            vibe.encodedReady = true
-          }
-          const scene = next.scenes.find((candidate) => candidate.id === created.sceneId)
-          if (scene) {
-            scene.imageCount += 1
-            scene.thumbnail = created.thumbnail
-            scene.thumbnailPath = created.filePath
-          }
-          return created
-        })
-        const after = await gateway<IpcInvokeMap['nai:balance']['res']>(
-          'balance',
-          {
-            token: account.token
-          },
-          controller.signal
-        )
-        if (before.anlas != null && after.anlas != null && before.anlas > after.anlas) {
-          await mutateBrowserState((next) => {
-            next.anlasLog.push({
-              at: new Date().toISOString(),
-              spent: before.anlas! - after.anlas!
+        const image = await recordAnlasSpend(
+          account.token,
+          async () => {
+            const capabilities = modelCapabilities(item!.request.model)
+            const selectedVibes = !capabilities.vibes
+              ? []
+              : item!.request.vibeIds !== undefined
+                ? state.vibes.filter((vibe) => item!.request.vibeIds!.includes(vibe.id))
+                : state.vibes.filter((vibe) => vibe.enabled)
+            const selectedCharRefs = !capabilities.characterReferences
+              ? []
+              : item!.request.charRefIds !== undefined
+                ? state.charRefs.filter((reference) =>
+                    item!.request.charRefIds!.includes(reference.id)
+                  )
+                : state.charRefs.filter((reference) => reference.enabled)
+            // 메타데이터에서 복원한 바이브는 원본 이미지가 없다 — 이 모델·IE의 인코딩이 없으면
+            // 썸네일(메타데이터를 읽은 이미지)을 encode-vibe로 보내지 말고 앱과 같은 오류로 멈춘다
+            const vibeEncodingFor = (vibe: (typeof selectedVibes)[number]): string | undefined =>
+              state.vibeEncodings[`${vibe.id}:${item!.request.model}:${vibe.infoExtracted}`]
+            for (const vibe of selectedVibes) {
+              if (!vibe.encodedOnly || vibeEncodingFor(vibe)) continue
+              throw new Error(
+                translate(browserLang(state), 'ui.metadataVibeEncodingUnavailableValueValueValue', [
+                  item!.request.model,
+                  vibe.infoExtracted,
+                  browserVibeEncodingLabels(state.vibeEncodings, vibe.id).join(', ') || '-'
+                ])
+              )
+            }
+            const result = await gateway<{
+              base64: string
+              payloadJson: string
+              vibeEncodings: { id: number; encodedBase64: string }[]
+            }>(
+              'generate',
+              {
+                token: account.token,
+                request: preprocessRequest(item!.request, browserFragmentSource(state)),
+                vibes: selectedVibes.map((vibe) => ({
+                  id: vibe.id,
+                  imageBase64: vibe.thumbnail,
+                  strength: vibe.strength,
+                  informationExtracted: vibe.infoExtracted,
+                  encodedBase64: vibeEncodingFor(vibe),
+                  ...(vibe.encodedOnly ? { encodedOnly: true } : {})
+                })),
+                characterReferences: selectedCharRefs.map((reference) => ({
+                  imageBase64: reference.thumbnail,
+                  referenceType: reference.refType,
+                  strength: reference.strength,
+                  fidelity: reference.fidelity
+                }))
+              },
+              controller.signal
+            )
+            return mutateBrowserState((next) => {
+              const id = nextBrowserId(next)
+              const created: BrowserImage = {
+                id,
+                filePath: webPath(result.base64),
+                thumbnail: result.base64,
+                kind: 'generated',
+                seed: item!.request.seed,
+                createdAt: new Date().toISOString(),
+                base64: result.base64,
+                payloadJson: result.payloadJson,
+                sceneId: item!.request.sceneId ?? null,
+                favorite: false
+              }
+              next.images.unshift(created)
+              for (const encoding of result.vibeEncodings) {
+                const vibe = next.vibes.find((candidate) => candidate.id === encoding.id)
+                if (!vibe) continue
+                next.vibeEncodings[`${vibe.id}:${item!.request.model}:${vibe.infoExtracted}`] =
+                  encoding.encodedBase64
+                vibe.encodedModels = [
+                  ...new Set([...(vibe.encodedModels ?? []), item!.request.model])
+                ]
+                vibe.encodedReady = true
+              }
+              const scene = next.scenes.find((candidate) => candidate.id === created.sceneId)
+              if (scene) {
+                scene.imageCount += 1
+                scene.thumbnail = created.thumbnail
+                scene.thumbnailPath = created.filePath
+              }
+              return created
             })
-          })
-        }
+          },
+          controller.signal
+        )
         item.filePath = image.filePath
         item.state = 'done'
         if (image.sceneId != null) {
@@ -410,7 +397,6 @@ async function runQueue(): Promise<void> {
     }
   } finally {
     queue.running = false
-    queueRunning = false
     emit('queue:changed', queueSnapshot())
   }
 }
@@ -439,19 +425,13 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
         const token = String(request.token).trim()
         const existing = activeAccount(state)
         if (existing) {
-          existing.token = token
-          existing.prefix = token.slice(0, 4)
-          existing.suffix = token.slice(-4)
-          existing.length = token.length
+          Object.assign(existing, tokenFields(token))
         } else {
           const id = crypto.randomUUID()
           state.accounts.push({
             id,
             label: 'Account 1',
-            token,
-            prefix: token.slice(0, 4),
-            suffix: token.slice(-4),
-            length: token.length,
+            ...tokenFields(token),
             active: true
           })
           state.activeAccountId = id
@@ -489,7 +469,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
         const balance = await gateway<IpcInvokeMap['nai:balance']['res']>('balance', {
           token: account.token
         })
-        return { ...accountInfo(account), ...balance, active: account.id === state.activeAccountId }
+        return { ...account, ...balance, active: account.id === state.activeAccountId }
       })
     )
     return {
@@ -520,10 +500,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
       const account = {
         id: crypto.randomUUID(),
         label: String(request.label ?? '').trim() || `Account ${state.accounts.length + 1}`,
-        token,
-        prefix: token.slice(0, 4),
-        suffix: token.slice(-4),
-        length: token.length,
+        ...tokenFields(token),
         active: true
       }
       state.accounts.push(account)
@@ -820,6 +797,8 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
 
   // 브라우저 작업 공간은 원본 이미지를 썸네일 자리에 그대로 두므로 따로 줄 미리보기가 없다
   if (channel === 'vibes:image' || channel === 'crefs:image') return { image: null }
+  if (channel.startsWith('vibes:folder')) return folderDispatch(channel, request, 'vibe')
+  if (channel.startsWith('crefs:folder')) return folderDispatch(channel, request, 'charRef')
   if (channel.startsWith('vibes:') || channel.startsWith('crefs:'))
     return refsDispatch(channel, request)
   if (channel === 'tags:search') return gateway('tags', request)
@@ -887,8 +866,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
         { base64: string; space: string } | { attempts: FreeBgRemovalAttempt[] }
       >('remove-background-free', { imageBase64: request.imageBase64 })
       if ('attempts' in result) {
-        const lang = (await readBrowserState()).settings.ui_language
-        const locale = isLang(lang) ? lang : 'en'
+        const locale = browserLang(await readBrowserState())
         return {
           error: freeBgRemovalFailureMessage(result.attempts, (id, ...args) =>
             translate(locale, id, args)
@@ -910,7 +888,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     if (!account) return { error: 'NAI token is not configured' }
     try {
       const result = await recordAnlasSpend(account.token, () =>
-        gateway('upscale', {
+        gateway<{ base64: string }>('upscale', {
           token: account.token,
           imageBase64: request.imageBase64
         })
@@ -930,7 +908,7 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
     if (!account) return { error: 'NAI token is not configured' }
     try {
       const result = await recordAnlasSpend(account.token, () =>
-        gateway('director', {
+        gateway<{ base64: string }>('director', {
           token: account.token,
           method: request.method,
           imageBase64: request.imageBase64,
@@ -1040,7 +1018,6 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   if (channel === 'backup:recoveryNotice') return { backup: null }
   if (channel === 'backup:dismissRecoveryNotice') return undefined
   if (channel === 'backup:restore') return { error: 'Browser runtime has no database backups' }
-  if (channel === 'update:status') return undefined
 
   throw new Error(`Browser runtime does not support ${channel}`)
 }
@@ -1048,11 +1025,15 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
 async function folderDispatch(
   channel: string,
   request: Record<string, unknown>,
-  kind: 'character' | 'fragment'
+  kind: 'character' | 'fragment' | 'vibe' | 'charRef'
 ): Promise<unknown> {
   return mutateBrowserState((state) => {
-    const folders = kind === 'character' ? state.characterFolders : state.fragmentFolders
-    const items = kind === 'character' ? state.characters : state.fragments
+    const { folders, items } = {
+      character: { folders: state.characterFolders, items: state.characters },
+      fragment: { folders: state.fragmentFolders, items: state.fragments },
+      vibe: { folders: state.vibeFolders, items: state.vibes },
+      charRef: { folders: state.charRefFolders, items: state.charRefs }
+    }[kind]
     if (channel.endsWith('folderCreate')) {
       const id = nextBrowserId(state)
       folders.push({ id, name: String(request.name), collapsed: false, color: null })
@@ -1177,7 +1158,7 @@ async function refsDispatch(channel: string, request: Record<string, unknown>): 
         count++
       }
       for (const image of images) {
-        const base64 = String(image.base64 ?? '').replace(/^data:[^,]+,/, '')
+        const base64 = stripDataUrl(String(image.base64 ?? ''))
         // Like the app, accept only PNG/JPEG/WebP, judged by content rather than the name
         if (!isRefImageBase64(base64)) continue
         pushRef(String(image.name ?? '').replace(/\.[^.]+$/, ''), base64)
@@ -1229,22 +1210,6 @@ async function refsDispatch(channel: string, request: Record<string, unknown>): 
       }
       return undefined
     }
-    if (action === 'folderCreate') {
-      const id = nextBrowserId(state)
-      folders.push({ id, name: String(request.name), collapsed: false, color: null })
-      return { id }
-    }
-    const folder = folders.find((candidate) => candidate.id === request.id)
-    if (action === 'folderRename' && folder) folder.name = String(request.name)
-    if (action === 'folderCollapse' && folder) folder.collapsed = Boolean(request.collapsed)
-    if (action === 'folderColor' && folder) folder.color = request.color as string | null
-    if (action === 'folderDelete') {
-      const index = folders.findIndex((candidate) => candidate.id === request.id)
-      if (index >= 0) folders.splice(index, 1)
-      items.forEach((item) => {
-        if (item.folderId === request.id) item.folderId = null
-      })
-    }
     return undefined
   })
 }
@@ -1277,11 +1242,10 @@ async function promptPresetsDispatch(
       const source = state.promptPresets.find((item) => item.id === request.id)
       if (!source) return { id: 0 }
       const id = nextBrowserId(state)
-      const lang = state.settings.ui_language
       state.promptPresets.push({
         ...structuredClone(source),
         id,
-        name: translate(isLang(lang) ? lang : 'en', 'ui.valueCopy', [source.name])
+        name: translate(browserLang(state), 'ui.valueCopy', [source.name])
       })
       return { id }
     }
@@ -1427,9 +1391,14 @@ async function mutateScenes(channel: string, request: Record<string, unknown>): 
           item.reserves = Number(request.count) > 0 ? { '': Number(request.count) } : {}
           item.reserveCount = Number(request.count)
         })
-    if (channel === 'scenes:adjustReserveAll') {
+    if (channel === 'scenes:adjustReserveAll' || channel === 'scenes:bulkAdjustReserve') {
+      // 프리셋 전체 또는 선택한 씬들
       state.scenes
-        .filter((item) => item.presetId === request.presetId)
+        .filter((item) =>
+          channel === 'scenes:adjustReserveAll'
+            ? item.presetId === request.presetId
+            : (request.ids as number[]).includes(item.id)
+        )
         .forEach((item) => {
           const castId = String(request.castId)
           item.reserves[castId] = Math.max(0, (item.reserves[castId] ?? 0) + Number(request.delta))
@@ -1475,15 +1444,6 @@ async function mutateScenes(channel: string, request: Record<string, unknown>): 
           item.width = Number(request.width)
           item.height = Number(request.height)
         })
-    if (channel === 'scenes:bulkAdjustReserve') {
-      state.scenes
-        .filter((item) => (request.ids as number[]).includes(item.id))
-        .forEach((item) => {
-          const castId = String(request.castId)
-          item.reserves[castId] = Math.max(0, (item.reserves[castId] ?? 0) + Number(request.delta))
-          item.reserveCount = Object.values(item.reserves).reduce((sum, value) => sum + value, 0)
-        })
-    }
     if (channel === 'scenes:bulkClearFavorites') {
       state.images
         .filter((image) => (request.ids as number[]).includes(image.sceneId ?? -1))
@@ -1663,7 +1623,6 @@ async function libraryDispatch(
 }
 
 function install(): void {
-  if (window.nais) return
   const api: NaisApi = {
     runtime: 'browser',
     invoke<C extends keyof IpcInvokeMap>(channel: C, request: IpcInvokeMap[C]['req']) {

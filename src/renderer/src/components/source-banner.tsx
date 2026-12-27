@@ -65,7 +65,7 @@ export const SourceBanner = memo(function SourceBanner(): React.JSX.Element | nu
           draggable={false}
           alt=""
         />
-        {isInpaint && source.maskBase64 && (
+        {isInpaint && (
           // 마스크(흰=칠한 영역)를 luminance 마스크로 써서 칠한 부분만 빨갛게 표시
           <div
             className="pointer-events-none absolute inset-0"

@@ -1,6 +1,6 @@
 import type { DirectorMethod, OpusUsageStatus } from './types'
-import { translate, type MessageId } from './i18n'
-import { effectiveSteps, isMediumEffortModel } from './nai-models'
+import type { Translate } from './i18n'
+import { effectiveSteps, isMediumEffortModel, isV5Model } from './nai-models'
 
 export function displayOpusUsagePercent(usage: OpusUsageStatus): number {
   return usage.isNegative ? 0 : Math.max(0, usage.percent)
@@ -29,11 +29,7 @@ export function opusUsageRefillPercentPerDay(usage: OpusUsageStatus): number {
  * 충전 상태 문구. NAI 웹은 100% 미만이고 주기가 양수일 때만 충전 속도를 보여 준다.
  * 100% 미만인데 주기가 0이면 서버가 충전을 멈춘 비정상 상태라 따로 알린다.
  */
-export function formatOpusUsageRefill(
-  usage: OpusUsageStatus,
-  tr: (id: MessageId, ...args: (string | number)[]) => string = (id, ...args) =>
-    translate('ko', id, args)
-): string {
+export function formatOpusUsageRefill(usage: OpusUsageStatus, tr: Translate): string {
   if (displayOpusUsagePercent(usage) >= 100) return tr('ui.v5RefillPausedAtOrAbove100')
   const perDay = opusUsageRefillPercentPerDay(usage)
   if (perDay <= 0) return tr('ui.v5RefillStalledBelow100')
@@ -112,9 +108,8 @@ export function effectiveGenerationStrength(
 
 export function formatAnlasEstimate(
   estimate: AnlasEstimate,
-  batchCount = 1,
-  tr: (id: MessageId, ...args: (string | number)[]) => string = (id, ...args) =>
-    translate('ko', id, args)
+  batchCount: number,
+  tr: Translate
 ): string {
   if (estimate.usesOpusUsage) {
     return batchCount > 1
@@ -215,7 +210,7 @@ export type OpusFreeMiss = 'notOpus' | 'opusUsage' | 'resolution' | 'steps'
 export function opusFreeMisses(input: AnlasEstimateInput): OpusFreeMiss[] {
   const px = Math.max(input.width * input.height, 65536)
   const steps = effectiveSteps(input.model ?? '', input.steps)
-  const isV5 = input.model?.startsWith('nai-diffusion-5-') ?? false
+  const isV5 = isV5Model(input.model ?? '')
   const misses: OpusFreeMiss[] = []
   if (!input.isOpus) misses.push('notOpus')
   // V5는 게이지가 남았다고 확인된 경우만 무료 (조회 실패·소진은 Anlas)
@@ -236,7 +231,7 @@ export function estimateAnlas(input: AnlasEstimateInput): AnlasEstimate {
     ? (2.951823174884865e-6 * px + 5.753298233447344e-7 * px * MEDIUM_EFFORT_STEP_TERMS) /
       MEDIUM_EFFORT_DIVISOR
     : Math.ceil(2.951823174884865e-6 * px + 5.753298233447344e-7 * px * steps)
-  const isV5 = input.model?.startsWith('nai-diffusion-5-') ?? false
+  const isV5 = isV5Model(input.model ?? '')
   if (isV5) base *= 1.5
   const perImage = Math.max(Math.ceil(base * strength), 2)
 

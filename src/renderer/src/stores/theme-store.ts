@@ -50,9 +50,7 @@ interface ThemeState {
 
 function applyTheme(theme: Theme, presetId: string): void {
   const effective = resolveTheme(theme)
-  const preset = getThemePreset(presetId)
-  const palette = preset[effective] ?? preset.dark ?? preset.light
-  if (!palette) return
+  const palette = getThemePreset(presetId)[effective]
   const tokens = buildWhimsTokens(palette, effective)
   const style = document.documentElement.style
   for (const [key, value] of Object.entries(tokens)) style.setProperty(key, value)
@@ -95,6 +93,10 @@ function applyPromptSize(size: number): void {
   document.documentElement.style.setProperty('--prompt-size', `${size}px`)
 }
 
+/** 저장·설정 공용 글자 크기 범위 (px) */
+const clampUiSize = (px: number): number => Math.max(11, Math.min(18, px))
+const clampPromptSize = (px: number): number => Math.max(12, Math.min(22, px))
+
 export const useThemeStore = create<ThemeState>((set, get) => ({
   theme: 'dark',
   presetId: 'nais3',
@@ -117,13 +119,13 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     void window.nais.invoke('settings:set', { key: 'ui_font', value: uiFont })
   },
   setUiSize: (uiSize) => {
-    const clamped = Math.max(11, Math.min(18, uiSize))
+    const clamped = clampUiSize(uiSize)
     set({ uiSize: clamped })
     applyFont(get().uiFont, clamped)
     void window.nais.invoke('settings:set', { key: 'ui_size', value: String(clamped) })
   },
   setPromptSize: (promptSize) => {
-    const clamped = Math.max(12, Math.min(22, promptSize))
+    const clamped = clampPromptSize(promptSize)
     set({ promptSize: clamped })
     applyPromptSize(clamped)
     void window.nais.invoke('settings:set', { key: 'prompt_size', value: String(clamped) })
@@ -146,11 +148,9 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     const presetId = getThemePreset(preset ?? 'nais3').id
     const uiFont = font ?? ''
     const parsedUiSize = size ? Number(size) : Number.NaN
-    const uiSize = Number.isFinite(parsedUiSize) ? Math.max(11, Math.min(18, parsedUiSize)) : 15
+    const uiSize = Number.isFinite(parsedUiSize) ? clampUiSize(parsedUiSize) : 15
     const parsedPromptSize = psize ? Number(psize) : Number.NaN
-    const promptSize = Number.isFinite(parsedPromptSize)
-      ? Math.max(12, Math.min(22, parsedPromptSize))
-      : 15
+    const promptSize = Number.isFinite(parsedPromptSize) ? clampPromptSize(parsedPromptSize) : 15
     set({ theme: resolved, presetId, uiFont, uiSize, promptSize })
     applyTheme(resolved, presetId)
     applyFont(uiFont, uiSize)

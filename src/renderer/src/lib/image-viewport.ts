@@ -18,6 +18,15 @@ interface ViewTransform {
   pan: Point
 }
 
+function identityTransform(key: string): ViewTransform {
+  return { key, zoom: 1, pan: { x: 0, y: 0 } }
+}
+
+/** The stored transform if it belongs to this image, otherwise the unzoomed one */
+function transformFor(stored: ViewTransform, key: string): ViewTransform {
+  return stored.key === key ? stored : identityTransform(key)
+}
+
 export function useImageViewport(
   width: number,
   height: number,
@@ -40,15 +49,8 @@ export function useImageViewport(
   const imageKey = `${width}x${height}`
   const viewportRef = useRef<HTMLDivElement>(null)
   const [viewportSize, setViewportSize] = useState({ width: 1, height: 1 })
-  const [storedTransform, setStoredTransform] = useState<ViewTransform>({
-    key: imageKey,
-    zoom: 1,
-    pan: { x: 0, y: 0 }
-  })
-  const transform =
-    storedTransform.key === imageKey
-      ? storedTransform
-      : { key: imageKey, zoom: 1, pan: { x: 0, y: 0 } }
+  const [storedTransform, setStoredTransform] = useState<ViewTransform>(identityTransform(imageKey))
+  const transform = transformFor(storedTransform, imageKey)
   const [panning, setPanning] = useState(false)
   const [spaceHeldState, setSpaceHeldState] = useState(false)
   const panStart = useRef<{ pointer: Point; pan: Point; pointerId: number } | null>(null)
@@ -119,8 +121,7 @@ export function useImageViewport(
   const scaleZoomCentered = useCallback(
     (factor: number): void => {
       setStoredTransform((current) => {
-        const previous =
-          current.key === imageKey ? current : { key: imageKey, zoom: 1, pan: { x: 0, y: 0 } }
+        const previous = transformFor(current, imageKey)
         const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, previous.zoom * factor))
         const pan =
           zoom === MIN_ZOOM
@@ -133,7 +134,7 @@ export function useImageViewport(
   )
 
   const resetView = useCallback((): void => {
-    setStoredTransform({ key: imageKey, zoom: 1, pan: { x: 0, y: 0 } })
+    setStoredTransform(identityTransform(imageKey))
   }, [imageKey])
 
   // React's wheel listener is passive; a native listener must cancel browser zoom/scroll.
@@ -154,8 +155,7 @@ export function useImageViewport(
             ? event.deltaY * (rect.height || 600)
             : event.deltaY
       setStoredTransform((current) => {
-        const previous =
-          current.key === imageKey ? current : { key: imageKey, zoom: 1, pan: { x: 0, y: 0 } }
+        const previous = transformFor(current, imageKey)
         const next = Math.min(
           MAX_ZOOM,
           Math.max(MIN_ZOOM, previous.zoom * Math.exp(-deltaY * 0.0015))

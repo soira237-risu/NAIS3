@@ -6,16 +6,16 @@ import { Button } from './ui/button'
 
 export function ZoomControls({
   label,
-  canZoomOut = true,
-  canZoomIn = true,
+  canZoomOut,
+  canZoomIn,
   onZoomOut,
   onReset,
   onZoomIn,
   className
 }: {
   label: string
-  canZoomOut?: boolean
-  canZoomIn?: boolean
+  canZoomOut: boolean
+  canZoomIn: boolean
   onZoomOut: () => void
   onReset: () => void
   onZoomIn: () => void
@@ -80,14 +80,12 @@ export function ZoomableImageStage({
   src,
   width,
   height,
-  children,
-  className
+  children
 }: {
   src: string
   width: number
   height: number
   children?: React.ReactNode
-  className?: string
 }): React.JSX.Element {
   const {
     viewportRef,
@@ -109,8 +107,7 @@ export function ZoomableImageStage({
       ref={viewportRef}
       className={cn(
         'absolute inset-0 overflow-hidden',
-        panning ? 'cursor-grabbing' : spaceHeld ? 'cursor-grab' : 'cursor-default',
-        className
+        panning ? 'cursor-grabbing' : spaceHeld ? 'cursor-grab' : 'cursor-default'
       )}
       onPointerDown={beginPan}
       onPointerMove={movePan}

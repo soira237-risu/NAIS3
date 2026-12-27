@@ -1,5 +1,5 @@
-export const NAI_RESOLUTION_STEP = 64
-export const NAI_MIN_RESOLUTION = 64
+const NAI_RESOLUTION_STEP = 64
+const NAI_MIN_RESOLUTION = 64
 export const NAI_MAX_GENERATION_PIXELS = 3 * 1024 * 1024
 
 export type ResolutionDimension = 'width' | 'height'
@@ -51,6 +51,5 @@ export function snapNaiResolution(w: number, h: number): { width: number; height
     width *= scale
     height *= scale
   }
-  const snap = (value: number): number => snapNaiDimension(value)
-  return { width: snap(width), height: snap(height) }
+  return { width: snapNaiDimension(width), height: snapNaiDimension(height) }
 }

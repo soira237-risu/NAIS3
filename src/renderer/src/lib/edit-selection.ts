@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { isEditableTarget } from './modal-guard'
 
 /**
  * 편집 모드 다중 선택 (씬 카드 편집과 동일):
@@ -34,8 +35,7 @@ export function useSelectAllShortcut(active: boolean, onSelectAll: () => void): 
     if (!active) return
     const onKey = (e: KeyboardEvent): void => {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'a') return
-      const t = e.target as HTMLElement | null
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+      if (isEditableTarget(e.target)) return
       e.preventDefault()
       onSelectAll()
     }

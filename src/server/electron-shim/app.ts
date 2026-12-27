@@ -70,10 +70,7 @@ class ServerApp extends EventEmitter {
   // macOS dock API — absent, as on other platforms
   readonly dock = undefined
 
-  private name = 'NAIS3'
   private version: string | undefined
-  private readonly overrides = new Map<string, string>()
-  private ready = false
   private readonly readyPromise: Promise<void>
   private keepAlive: NodeJS.Timeout | undefined
   private quitting = false
@@ -87,7 +84,6 @@ class ServerApp extends EventEmitter {
     this.readyPromise = new Promise((resolveReady) => {
       // Electron fires 'ready' after the main script's first turn; listeners added at top level see it
       setImmediate(() => {
-        this.ready = true
         // An Electron app keeps running until it quits, even with nothing scheduled
         this.keepAlive = setInterval(() => {}, 1 << 30)
         this.emit('ready', {}, {})
@@ -100,17 +96,8 @@ class ServerApp extends EventEmitter {
     return this.readyPromise
   }
 
-  isReady(): boolean {
-    return this.ready
-  }
-
-  setName(name: string): void {
-    this.name = name
-  }
-
-  getName(): string {
-    return this.name
-  }
+  // The server keeps no app name; nothing reads it back
+  setName(): void {}
 
   getVersion(): string {
     if (this.version === undefined) {
@@ -132,31 +119,15 @@ class ServerApp extends EventEmitter {
   }
 
   getPath(name: string): string {
-    const override = this.overrides.get(name)
-    if (override) return override
     const path = defaultPaths[name as PathName]
     if (!path) throw new Error(`Failed to get '${name}' path: not available on the server`)
     return path()
-  }
-
-  setPath(name: string, path: string): void {
-    this.overrides.set(name, resolve(path))
   }
 
   // One server process per data directory is the deployment's job (one container), not a lock's
   requestSingleInstanceLock(): boolean {
     return true
   }
-
-  hasSingleInstanceLock(): boolean {
-    return true
-  }
-
-  releaseSingleInstanceLock(): void {}
-
-  setAppUserModelId(): void {}
-
-  focus(): void {}
 
   /**
    * Called by dialog.showErrorBox. The main process shows an error box only before giving up (it

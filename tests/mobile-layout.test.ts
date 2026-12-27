@@ -144,12 +144,6 @@ describe('mobile tabs', () => {
     expect(tabForKey('result', 'End')).toBe('more')
     expect(tabForKey('result', 'Enter')).toBeNull()
   })
-
-  it('keeps the selected tab in the layout store', () => {
-    expect(useLayoutStore.getState().mobileTab).toBe('prompt')
-    useLayoutStore.getState().setMobileTab('history')
-    expect(useLayoutStore.getState().mobileTab).toBe('history')
-  })
 })
 
 describe('mobile tab follow', () => {

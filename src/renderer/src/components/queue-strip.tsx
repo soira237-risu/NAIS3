@@ -1,7 +1,7 @@
 import { ChevronRight, ListOrdered, Play, RotateCw } from 'lucide-react'
 import { useMemo } from 'react'
 import { useT } from '../lib/i18n'
-import { countQueue } from '../lib/queue-view'
+import { countQueue, queueCountParts } from '../lib/queue-view'
 import { useGenerationStore } from '../stores/generation-store'
 import { changeQueue, useQueuePanelStore } from '../stores/queue-panel-store'
 import { Button } from './ui/button'
@@ -23,12 +23,7 @@ export function QueueStrip({
 
   if (held === 0 && retryable === 0 && (attentionOnly || waiting === 0)) return null
 
-  const parts = [
-    ...(generating > 0 ? [t('ui.queueGeneratingCountValue', generating)] : []),
-    ...(waiting > 0 ? [t('ui.queueWaitingCountValue', waiting)] : []),
-    ...(held > 0 ? [t('ui.queueHeldCountValue', held)] : []),
-    ...(retryable > 0 ? [t('ui.queueFailedCountValue', retryable)] : [])
-  ]
+  const parts = queueCountParts(t, { generating, waiting, held }, retryable)
   const retry = (): void => {
     const ids = (items ?? []).filter((item) => item.retryable).map((item) => item.id)
     void changeQueue('queue:retry', { ids })

@@ -8,7 +8,6 @@ import { Lightbox } from '../src/renderer/src/components/lightbox'
 import { Dialog, DialogContent, DialogTitle } from '../src/renderer/src/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '../src/renderer/src/components/ui/popover'
 import { TooltipProvider } from '../src/renderer/src/components/ui/tooltip'
-import { COMPACT_QUERY } from '../src/renderer/src/lib/compact'
 import { goBackInApp } from '../src/renderer/src/server-client/back-actions'
 import { useCharactersStore } from '../src/renderer/src/stores/characters-store'
 import { useFragmentsStore } from '../src/renderer/src/stores/fragments-store'
@@ -17,21 +16,13 @@ import { useLibraryStore } from '../src/renderer/src/stores/library-store'
 import { useCharRefsStore, useVibesStore } from '../src/renderer/src/stores/refs-store'
 import { useScenesStore } from '../src/renderer/src/stores/scenes-store'
 import { useSidePageStore } from '../src/renderer/src/stores/side-page-store'
+import { stubWidth } from './support/media-query'
 
 // What one press of the browser's back button undoes in the app, innermost first, and where
 // it stops (so that the next press may leave the app).
 
 let root: Root | null = null
 let host: HTMLElement | null = null
-
-function stubWidth(compact: boolean): void {
-  vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query === COMPACT_QUERY ? compact : false,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  }))
-}
 
 async function render(element: React.ReactElement): Promise<void> {
   host = document.createElement('div')

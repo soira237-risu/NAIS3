@@ -2,7 +2,7 @@ import { readFileSync } from 'fs'
 import sharp from '../sharp'
 import type { CharacterReferenceOptions, VibeOptions } from '../nai/payload'
 import { ENDPOINTS } from '../nai/endpoints'
-import { NAI_TIMEOUT_MS, NaiHttpError, naiRequest, parseRetryAfterMs } from '../nai/request'
+import { NAI_TIMEOUT_MS, naiRequest, throwNaiHttpError } from '../nai/request'
 import { t } from '../i18n'
 import {
   charRefRowsByIds,
@@ -72,11 +72,10 @@ export async function prepareVibes(
         { timeoutMs: NAI_TIMEOUT_MS.vibe, signal },
         async (res) => {
           if (!res.ok) {
-            const text = await res.text().catch(() => '')
-            throw new NaiHttpError(
-              t('ui.vibeEncodingFailedValueValue', res.status, text.slice(0, 200)),
-              res.status,
-              parseRetryAfterMs(res)
+            await throwNaiHttpError(
+              res,
+              (status, body) => t('ui.vibeEncodingFailedValueValue', status, body),
+              200
             )
           }
           return Buffer.from(await res.arrayBuffer()).toString('base64')

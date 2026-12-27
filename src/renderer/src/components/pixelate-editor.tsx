@@ -134,7 +134,7 @@ export function PixelateEditorPage({
       description={t('ui.pixelArtInstructions')}
       onBack={onCancel}
       stage={
-        <ToolPageStage width={keepSize ? width : outW} height={keepSize ? height : outH}>
+        <ToolPageStage width={outW} height={outH}>
           <canvas
             ref={canvasRef}
             role="img"

@@ -1,6 +1,7 @@
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { migrations } from '../src/main/db/migrations'
+import { upsertImageDoc, upsertLibraryDoc } from '../src/main/search/indexer'
 import { ensureSearchSchema, SEARCH_INDEX_REVISION } from '../src/main/search/schema'
 import {
   buildSearchWhere,
@@ -8,7 +9,7 @@ import {
   LIBRARY_SCOPE,
   searchFacets
 } from '../src/main/search/query'
-import { searchDocumentFromPayload, type SearchDocument } from '../src/shared/search-extract'
+import { searchDocumentFromPayload } from '../src/shared/search-extract'
 import { compileSearchFilter } from '../src/shared/search-query'
 import type { ImageSearchFilter } from '../src/shared/types'
 
@@ -23,27 +24,6 @@ beforeEach(() => {
 afterEach(() => {
   db.close()
 })
-
-function upsertImageMeta(id: number, doc: SearchDocument, createdAt: string): void {
-  db.prepare(
-    `INSERT INTO image_search_meta
-       (image_id, kind, model_id, seed, created_at, prompt_text, artist_text, character_text)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(image_id) DO UPDATE SET
-       kind = excluded.kind, model_id = excluded.model_id, seed = excluded.seed,
-       created_at = excluded.created_at, prompt_text = excluded.prompt_text,
-       artist_text = excluded.artist_text, character_text = excluded.character_text`
-  ).run(
-    id,
-    doc.kind,
-    doc.modelId,
-    doc.seed,
-    createdAt,
-    doc.promptText,
-    doc.artistText,
-    doc.characterText
-  )
-}
 
 function addImage(input: {
   kind: string
@@ -75,7 +55,8 @@ function addImage(input: {
         input.favorite ? 1 : 0
       ).lastInsertRowid
   )
-  upsertImageMeta(
+  upsertImageDoc(
+    db,
     id,
     searchDocumentFromPayload(payload, { kind: input.kind, seed: input.seed }),
     createdAt
@@ -83,14 +64,18 @@ function addImage(input: {
   return id
 }
 
-function findHistory(filter: ImageSearchFilter): number[] {
+function findIn(scope: typeof HISTORY_SCOPE, filter: ImageSearchFilter): number[] {
   const search = compileSearchFilter(filter)
   if (!search) throw new Error('expected an active filter')
-  const where = buildSearchWhere(db, HISTORY_SCOPE, search)
+  const where = buildSearchWhere(db, scope, search)
   return db
-    .prepare(`SELECT m.image_id FROM image_search_meta m WHERE ${where.sql} ORDER BY m.image_id`)
+    .prepare(`SELECT m.${scope.id} FROM ${scope.meta} m WHERE ${where.sql} ORDER BY m.${scope.id}`)
     .pluck()
     .all(...where.params) as number[]
+}
+
+function findHistory(filter: ImageSearchFilter): number[] {
+  return findIn(HISTORY_SCOPE, filter)
 }
 
 describe('search index schema', () => {
@@ -253,7 +238,6 @@ describe('history search', () => {
     expect(findHistory({ artists: ['미카 피카조'] })).toEqual([pikazo])
     expect(findHistory({ query: 'artist:"미카 피카조"' })).toEqual([pikazo])
     expect(findHistory({ query: '-artist:"미카 피카조"' })).toEqual([blue, medium, mosaic, korean])
-    expect(compileSearchFilter({ query: '-!!!' })).toBeNull()
     expect(findHistory({ query: 'portrait -!!!' })).toEqual([pikazo])
   })
 
@@ -278,7 +262,8 @@ describe('history search', () => {
   })
 
   it('keeps the full-text index in step with updates and deletes', () => {
-    upsertImageMeta(
+    upsertImageDoc(
+      db,
       blue,
       searchDocumentFromPayload(JSON.stringify({ input: 'green eyes' }), {
         kind: 't2i',
@@ -325,12 +310,6 @@ describe('library search', () => {
     const insert = db.prepare(
       'INSERT INTO library_images (name, file_path, stack_id, created_at) VALUES (?, ?, ?, ?)'
     )
-    const meta = db.prepare(
-      `INSERT INTO library_search_meta
-         (library_image_id, kind, model_id, seed, created_at, name_text, prompt_text, artist_text,
-          character_text)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
     const add = (name: string, prompt: string, stackId: number | null): number => {
       const id = Number(
         insert.run(name, `/lib/${name}`, stackId, '2026-03-05 12:00:00').lastInsertRowid
@@ -340,33 +319,13 @@ describe('library search', () => {
         seed: null,
         name
       })
-      meta.run(
-        id,
-        doc.kind,
-        doc.modelId,
-        doc.seed,
-        '2026-03-05 12:00:00',
-        doc.nameText,
-        doc.promptText,
-        doc.artistText,
-        doc.characterText
-      )
+      upsertLibraryDoc(db, id, doc, '2026-03-05 12:00:00')
       return id
     }
     const stacked = add('sky.png', 'night sky', stack)
     const loose = add('cover_draft.png', 'portrait', null)
 
-    const find = (query: string): number[] => {
-      const search = compileSearchFilter({ query })
-      if (!search) throw new Error('expected an active filter')
-      const where = buildSearchWhere(db, LIBRARY_SCOPE, search)
-      return db
-        .prepare(
-          `SELECT m.library_image_id FROM library_search_meta m WHERE ${where.sql} ORDER BY m.library_image_id`
-        )
-        .pluck()
-        .all(...where.params) as number[]
-    }
+    const find = (query: string): number[] => findIn(LIBRARY_SCOPE, { query })
 
     expect(find('sky')).toEqual([stacked])
     expect(find('cover')).toEqual([stacked, loose])

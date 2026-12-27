@@ -31,7 +31,8 @@ import {
   type LocalEditKind
 } from '@shared/types'
 import { useT } from '../lib/i18n'
-import { hasOpenModal } from '../lib/modal-guard'
+import { readFileAsDataUrl } from '../lib/read-file'
+import { hasOpenModal, isEditableTarget } from '../lib/modal-guard'
 import { useArtistTagsStore } from '../stores/artist-tags-store'
 import { askConfirm } from '../stores/dialog-store'
 import { openInDirector, useDirectorStore } from '../stores/director-store'
@@ -181,7 +182,6 @@ export function DirectorMode(): React.JSX.Element {
   const t = useT()
   const stack = useDirectorStore((s) => s.stack)
   const loading = useDirectorStore((s) => s.loading)
-  const error = useDirectorStore((s) => s.error)
   const setSource = useDirectorStore((s) => s.setSource)
   const run = useDirectorStore((s) => s.run)
   const upscale = useDirectorStore((s) => s.upscale)
@@ -223,7 +223,7 @@ export function DirectorMode(): React.JSX.Element {
   const [sourceInfo, setSourceInfo] = useState<{
     source: string
     dimensions: { width: number; height: number }
-    costs: { upscale: number; backgroundRemoval: number; standardAugment: number }
+    costs: { backgroundRemoval: number; standardAugment: number }
   } | null>(null)
   const sourceDims = sourceInfo?.source === source ? sourceInfo.dimensions : null
   const currentToolCosts = sourceInfo?.source === source ? sourceInfo.costs : null
@@ -242,7 +242,6 @@ export function DirectorMode(): React.JSX.Element {
         source,
         dimensions: { width, height },
         costs: {
-          upscale: UPSCALE_ANLAS_COST,
           backgroundRemoval: directorAugmentCost('bg-removal', width, height, isOpus),
           standardAugment: directorAugmentCost('lineart', width, height, isOpus)
         }
@@ -259,13 +258,7 @@ export function DirectorMode(): React.JSX.Element {
       if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.code !== 'KeyZ') return
       if (inpaint || loading || !isResult || useSidePageStore.getState().page) return
       if (hasOpenModal()) return
-      const target = e.target as HTMLElement | null
-      if (
-        target?.tagName === 'INPUT' ||
-        target?.tagName === 'TEXTAREA' ||
-        target?.isContentEditable
-      )
-        return
+      if (isEditableTarget(e.target)) return
       e.preventDefault()
       undo()
     }
@@ -299,7 +292,7 @@ export function DirectorMode(): React.JSX.Element {
   function costOf(id: ToolId, group: ToolGroup): number | null {
     if (group === 'local') return 0
     if (group === 'main' || !currentToolCosts) return null
-    if (id === 'upscale') return currentToolCosts.upscale
+    if (id === 'upscale') return UPSCALE_ANLAS_COST
     if (id === 'bg-removal') return currentToolCosts.backgroundRemoval
     return currentToolCosts.standardAugment
   }
@@ -367,20 +360,16 @@ export function DirectorMode(): React.JSX.Element {
   const selectedTool = TOOLS.find((tool) => tool.id === selected) ?? null
 
   function loadFile(file: File): void {
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      const result = e.target?.result as string
-      setSource(result.replace(/^data:[^,]+,/, ''))
-    }
-    reader.onerror = () => toast(t('ui.fileReadFailed'), 'error')
-    reader.readAsDataURL(file)
+    readFileAsDataUrl(file).then(
+      (url) => setSource(url.replace(/^data:[^,]+,/, '')),
+      () => toast(t('ui.fileReadFailed'), 'error')
+    )
   }
 
   const shown = source ? `data:image/png;base64,${source}` : null
 
   return (
     <div className="flex min-h-0 flex-1 gap-3">
-      {/* 캔버스 */}
       <div
         className={cn(
           'relative flex min-w-0 flex-1 items-center justify-center overflow-hidden rounded-xl border bg-surface',
@@ -451,7 +440,7 @@ export function DirectorMode(): React.JSX.Element {
         ) : (
           <button
             type="button"
-            // 점선 박스를 실제 드롭 가능 영역(캔버스 전체)과 일치시킴 — 여백만큼 작아 보이던 문제 (B10)
+            // 점선 박스를 실제 드롭 가능 영역(캔버스 전체)과 일치시킴 — 여백만큼 작아 보이던 문제
             className={cn(
               'absolute inset-2 flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8 text-faint outline-none transition-colors focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/40',
               dragOver ? 'border-accent text-accent-ink' : 'border-line'
@@ -507,11 +496,6 @@ export function DirectorMode(): React.JSX.Element {
           <h2 className="text-[13px] font-medium">{t('ui.directorTools')}</h2>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2 no-scrollbar">
-          {error && (
-            <p className="mb-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-[12px] text-danger-ink">
-              {error}
-            </p>
-          )}
           {GROUPS.map((group) => (
             <section key={group.id} className="mb-2 last:mb-0">
               <h3 className="px-2.5 pb-1 pt-2 text-[11px] font-medium text-muted">

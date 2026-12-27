@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
 import type {
   GenerationRequest,
   HistoryItem,
@@ -9,44 +7,25 @@ import type {
   QueueStatus,
   Scene
 } from '../src/shared/types'
-import { EventLog, fake, invoke, startServer, type RunningServer } from './support/server-harness'
+import {
+  EventLog,
+  fake,
+  generationRequest,
+  invoke,
+  startServer,
+  tempDataDirs,
+  type RunningServer
+} from './support/server-harness'
 
 // The queue across a real stop and start of the built server: what was waiting is still there and
 // waits for the user, nothing is sent twice, and `docker stop` does not throw away the image
 // NovelAI is making. NovelAI is the fake one (tests/support/fake-nai.mjs).
 
 const SIGNAL_ON_STDIN = resolve(__dirname, 'support', 'signal-on-stdin.mjs')
-const dirs: string[] = []
+const newDataDir = tempDataDirs('nais3-server-queue-')
 
-function newDataDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nais3-server-queue-'))
-  dirs.push(dir)
-  return dir
-}
-
-afterAll(() => {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
-})
-
-const request = (patch: Partial<GenerationRequest> = {}): GenerationRequest => ({
-  prompt: 'queue across a restart',
-  negativePrompt: '',
-  model: 'nai-diffusion-5-curated',
-  width: 832,
-  height: 1216,
-  steps: 23,
-  cfgScale: 7,
-  cfgRescale: 0,
-  sampler: 'k_euler_ancestral',
-  noiseSchedule: 'karras',
-  seed: 100,
-  variety: false,
-  qualityToggle: true,
-  ucPreset: 0,
-  characterPrompts: [],
-  useCoords: false,
-  ...patch
-})
+const request = (patch: Partial<GenerationRequest> = {}): GenerationRequest =>
+  generationRequest({ prompt: 'queue across a restart', seed: 100, ...patch })
 
 const status = (server: RunningServer): Promise<QueueStatus> => invoke(server.base, 'queue:status')
 const states = async (server: RunningServer): Promise<string[]> =>

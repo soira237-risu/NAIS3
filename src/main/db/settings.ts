@@ -203,10 +203,6 @@ export function getNaiTokenStoreLock(): NaiTokenStoreLockReason | null {
   return loadNaiAccountState().lock
 }
 
-export function isNaiTokenStoreLocked(): boolean {
-  return getNaiTokenStoreLock() !== null
-}
-
 function loadUnlockedState(): StoredNaiAccountState {
   const loaded = loadNaiAccountState()
   if (loaded.lock) throw new NaiTokenStoreLockedError(loaded.lock)

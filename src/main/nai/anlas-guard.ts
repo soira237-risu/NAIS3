@@ -68,10 +68,7 @@ export function requestCharge(
   const size = source
     ? snapNaiResolution(request.width, request.height)
     : { width: request.width, height: request.height }
-  const model =
-    source?.maskBase64 && !request.model.includes('inpainting')
-      ? inpaintingModelFor(request.model)
-      : request.model
+  const model = source?.maskBase64 ? inpaintingModelFor(request.model) : request.model
   // 생성 파이프라인과 같이, 보낼 모델 기준으로 실제 전송될 레퍼런스만 센다
   const hasMask = Boolean(source?.maskBase64)
   const charRefCount = referencesSentFor(model, hasMask)

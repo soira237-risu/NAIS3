@@ -8,7 +8,6 @@ export default defineConfig({
   root: resolve('src/renderer'),
   resolve: {
     alias: {
-      '@renderer': resolve('src/renderer/src'),
       '@shared': resolve('src/shared')
     }
   },

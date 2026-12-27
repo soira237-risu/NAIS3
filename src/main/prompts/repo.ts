@@ -1,4 +1,5 @@
 import { getDb } from '../db'
+import { maxSortOrder } from '../db/sql'
 import { t } from '../i18n'
 import type { PresetParams, PromptParts, PromptPreset } from '../../shared/types'
 
@@ -35,14 +36,12 @@ export function createPromptPreset(
   params?: PresetParams
 ): number {
   const db = getDb()
-  const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM prompt_presets').get() as {
-    m: number
-  }
+  const max = maxSortOrder(db, 'prompt_presets')
   const info = db
     .prepare(
       'INSERT INTO prompt_presets (name, prompt, negative_prompt, params_json, sort_order) VALUES (?, ?, ?, ?, ?)'
     )
-    .run(name, prompt, negativePrompt, params ? JSON.stringify(params) : null, max.m + 1)
+    .run(name, prompt, negativePrompt, params ? JSON.stringify(params) : null, max + 1)
   return Number(info.lastInsertRowid)
 }
 
@@ -63,9 +62,7 @@ export function duplicatePromptPreset(id: number): number {
       }
     | undefined
   if (!source) return 0
-  const max = db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM prompt_presets').get() as {
-    m: number
-  }
+  const max = maxSortOrder(db, 'prompt_presets')
   const info = db
     .prepare(
       `INSERT INTO prompt_presets (name, prompt, negative_prompt, params_json, prompt_parts_json, sort_order)
@@ -77,7 +74,7 @@ export function duplicatePromptPreset(id: number): number {
       source.negative_prompt,
       source.params_json,
       source.prompt_parts_json,
-      max.m + 1
+      max + 1
     )
   return Number(info.lastInsertRowid)
 }

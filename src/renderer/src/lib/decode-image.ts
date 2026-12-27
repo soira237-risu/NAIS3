@@ -18,7 +18,8 @@ export async function decodeImageBase64(
   return { data: ctx.getImageData(0, 0, width, height).data, width, height }
 }
 
-function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
+/** base64 → 바이트. DOM 없이 돌아가 워커에서도 쓴다. */
+export function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   const fromBase64 = (Uint8Array as { fromBase64?: (s: string) => Uint8Array<ArrayBuffer> })
     .fromBase64
   if (fromBase64) return fromBase64(base64)

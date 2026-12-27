@@ -1,8 +1,9 @@
 import type { MessageId } from '@shared/i18n'
-import type { GenerationRequest, ImageMetadata, IpcInvokeMap, QueueStatus } from '@shared/types'
+import type { GenerationRequest, ImageMetadata, IpcInvokeMap } from '@shared/types'
 import { generationModelFor, isV5Model } from '@shared/nai-models'
 import { t } from '../lib/i18n'
-import { randomSeed, useGenerationStore } from './generation-store'
+import { isGenerationActive } from '../lib/queue-view'
+import { randomSeed, toCharacterPrompts, useGenerationStore } from './generation-store'
 import { isSplitMeta, metadataRequestPatch, sentPromptWithoutAddons } from './metadata-store'
 import { toast } from './toast-store'
 
@@ -13,7 +14,7 @@ import { toast } from './toast-store'
 
 const TRANSPARENT_TAG = 'transparent background'
 
-export type ImageMetadataResult = { meta: ImageMetadata } | { error: string }
+export type ImageMetadataResult = IpcInvokeMap['images:readMetadata']['res']
 
 /** 메타데이터 다이얼로그의 "전부 적용"과 같은 선택 (시드는 새로 뽑으므로 제외) */
 const REGENERATE_SELECTION: Record<string, boolean> = {
@@ -32,10 +33,7 @@ const REGENERATE_SELECTION: Record<string, boolean> = {
   variety: true
 }
 
-/** 생성 버튼과 같은 판정 — 대기/생성 중인 항목이 있으면 생성 중 */
-export function isGenerationActive(queue: QueueStatus | null): boolean {
-  return queue?.items.some((i) => i.state === 'pending' || i.state === 'generating') ?? false
-}
+export { isGenerationActive }
 
 function storedModelId(meta: ImageMetadata): string | undefined {
   return meta.modelId ?? (meta.model?.startsWith('nai-diffusion-') ? meta.model : undefined)
@@ -73,12 +71,7 @@ export function regenerateRequestFromMetadata(
     ...metadataRequestPatch(meta, REGENERATE_SELECTION, isSplitMeta(meta)),
     model: regenerateModel(meta, base.model),
     seed,
-    characterPrompts: (meta.characterPrompts ?? []).map((c) => ({
-      prompt: c.prompt,
-      negativePrompt: c.negativePrompt,
-      center: c.center,
-      enabled: true
-    }))
+    characterPrompts: toCharacterPrompts(meta.characterPrompts ?? [])
   }
   // 에디터 쪽 일시 상태(i2i 소스·3분할·씬)는 원본 이미지와 무관하다
   delete request.source
@@ -151,7 +144,7 @@ export async function regenerateFromImage(
     toast(t('ui.regenerateFailed', e instanceof Error ? e.message : String(e)), 'error')
     return
   }
-  if (enqueued?.blocked) {
+  if (enqueued.blocked) {
     toast(enqueued.blocked, 'error')
     restoreViewing()
   }

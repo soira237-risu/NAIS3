@@ -5,7 +5,7 @@ export interface Point {
   y: number
 }
 
-export interface BrushOutlineRaster {
+interface BrushOutlineRaster {
   data: Uint8ClampedArray
   width: number
   height: number
@@ -80,7 +80,7 @@ export function rasterizeBrushOutline(
   return { data, width, height, left, top }
 }
 
-export interface BrushOutlineStamp {
+interface BrushOutlineStamp {
   raster: BrushOutlineRaster
   /** Offset from stamp top-left to the brush center in source pixels. */
   origin: number

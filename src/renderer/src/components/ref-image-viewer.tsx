@@ -37,10 +37,12 @@ export function RefImageViewer({
   const [loading, setLoading] = useState(source !== undefined)
   const closeRef = useRef<HTMLButtonElement>(null)
 
+  // source는 열 때 한 번만 본다 — 같은 항목이면 key가 같아 다시 그리지 않는다
+  const kind = source?.kind
+  const id = source?.id
   useEffect(() => {
     // 항목마다 key로 새로 그리므로(ref-overlay) 처음 상태에서 시작한다
-    if (!source) return
-    const { kind, id } = source
+    if (!kind || id === undefined) return
     let cancelled = false
     window.nais
       .invoke(kind === 'vibe' ? 'vibes:image' : 'crefs:image', { id })
@@ -56,9 +58,7 @@ export function RefImageViewer({
     return () => {
       cancelled = true
     }
-    // source는 열 때 한 번만 본다 — 같은 항목이면 key가 같아 다시 그리지 않는다
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source?.kind, source?.id])
+  }, [kind, id])
 
   // 열면 닫기 버튼으로 포커스를 옮기고, 닫으면 연 버튼(없으면 열기 전 자리)으로 돌려준다
   const returnTo = useRef(returnFocus)

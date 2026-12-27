@@ -1,43 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { KO } from '../src/shared/i18n/catalog-ko'
+import { keychain as env } from './support/keychain-fake'
 
-/** 저장된 값과 키체인 상태만 흉내 낸다 (ui_language가 없으면 메인 번역은 한국어) */
-const env = vi.hoisted(() => {
-  const settings = new Map<string, string>()
-  const state = { available: true }
-  const db = {
-    prepare(sql: string) {
-      return {
-        get: (key: string) => {
-          const value = settings.get(key)
-          return value === undefined ? undefined : { value }
-        },
-        run: (key: string, value?: string) => {
-          if (sql.startsWith('DELETE')) settings.delete(key)
-          else settings.set(key, value as string)
-        }
-      }
-    },
-    transaction<T>(fn: () => T) {
-      return () => fn()
-    }
-  }
-  return { settings, state, db }
-})
-
-vi.mock('electron', () => ({
-  app: {},
-  safeStorage: {
-    isEncryptionAvailable: () => env.state.available,
-    encryptString: (value: string) =>
-      Buffer.concat([Buffer.from('v10'), Buffer.from(value, 'utf-8').map((b) => b ^ 0xa5)]),
-    decryptString: (buf: Buffer) => {
-      if (!env.state.available) throw new Error('safeStorage unavailable')
-      return Buffer.from(buf.subarray(3).map((b) => b ^ 0xa5)).toString('utf-8')
-    }
-  }
-}))
-vi.mock('../src/main/db/index', () => ({ getDb: () => env.db }))
+// ui_language가 없으면 메인 번역은 한국어
+vi.mock('electron', () => import('./support/keychain-fake').then((m) => m.electronMock))
+vi.mock('../src/main/db/index', () => import('./support/keychain-fake').then((m) => m.dbMock))
 
 const store = await import('../src/main/db/settings')
 const lock = await import('../src/main/nai/token-store-lock')

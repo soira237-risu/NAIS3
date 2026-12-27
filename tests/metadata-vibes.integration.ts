@@ -20,7 +20,8 @@ vi.mock('../src/main/sharp', () => ({
 }))
 
 import { migrations } from '../src/main/db/migrations'
-import { captureBackupDatabase, restoreBackupDatabase } from '../src/main/backup/repo'
+import { restoreBackupDatabase } from '../src/main/backup/repo'
+import { captureBackupDatabase } from './support/backup-capture'
 import { prepareVibes } from '../src/main/refs/prepare'
 import {
   deleteRefImage,

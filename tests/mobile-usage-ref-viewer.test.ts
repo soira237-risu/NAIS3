@@ -109,9 +109,13 @@ describe('phone top bar usage', () => {
   })
 })
 
+const thumbButton = (): HTMLButtonElement =>
+  container.querySelector<HTMLButtonElement>('button[aria-label="View image larger"]')!
+/** The hover preview that follows the pointer */
+const floating = (): HTMLImageElement | null =>
+  document.querySelector<HTMLImageElement>('img.pointer-events-none.fixed')
+
 describe('reference image viewer', () => {
-  const thumbButton = (): HTMLButtonElement =>
-    container.querySelector<HTMLButtonElement>('button[aria-label="View image larger"]')!
   const viewer = (): HTMLElement | null =>
     document.querySelector<HTMLElement>('[data-ref-image-viewer]')
 
@@ -173,7 +177,6 @@ describe('reference image viewer', () => {
     useCharRefsStore.setState({ items: [charRef(1, true)] })
     invoke.mockResolvedValue({ image: null })
     await act(async () => root.render(h(RefOverlay, { kind: 'charref' })))
-    const floating = (): Element | null => document.querySelector('img.pointer-events-none.fixed')
     await act(async () => {
       thumbButton().dispatchEvent(
         new PointerEvent('pointerover', { bubbles: true, pointerType: 'touch' })
@@ -190,11 +193,6 @@ describe('reference image viewer', () => {
 })
 
 describe('character card thumbnails', () => {
-  const thumbButton = (): HTMLButtonElement =>
-    container.querySelector<HTMLButtonElement>('button[aria-label="View image larger"]')!
-  const floating = (): HTMLImageElement | null =>
-    document.querySelector<HTMLImageElement>('img.pointer-events-none.fixed')
-
   beforeEach(() => {
     invoke.mockResolvedValue({ counts: [] })
     useCharactersStore.setState({

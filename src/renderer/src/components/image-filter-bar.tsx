@@ -166,7 +166,6 @@ export function ImageSearchPanel({
     onCloseRef.current = onClose
   }, [onClose])
 
-  // 열리면 검색창에 포커스
   useEffect(() => {
     if (open) inputRef.current?.focus()
   }, [open])

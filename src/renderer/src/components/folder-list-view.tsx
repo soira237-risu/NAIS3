@@ -1,11 +1,6 @@
 import { closestCenter, DndContext, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
-import {
-  rectSortingStrategy,
-  SortableContext,
-  useSortable,
-  verticalListSortingStrategy
-} from '@dnd-kit/sortable'
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { memo, useRef, useState, type CSSProperties } from 'react'
@@ -47,15 +42,11 @@ export interface FolderActions {
   addItem: (folderId: number) => void
 }
 
-/** dnd 변환. 리스트 모드는 y만(찌부 방지), 그리드 모드는 x·y 모두 */
-function dndStyle(sortable: ReturnType<typeof useSortable>, grid: boolean): CSSProperties {
+/** dnd 변환. y만 쓴다(찌부 방지) */
+function dndStyle(sortable: ReturnType<typeof useSortable>): CSSProperties {
   const t = sortable.transform
   return {
-    transform: t
-      ? grid
-        ? `translate3d(${Math.round(t.x)}px, ${Math.round(t.y)}px, 0)`
-        : `translate3d(0, ${Math.round(t.y)}px, 0)`
-      : undefined,
+    transform: t ? `translate3d(0, ${Math.round(t.y)}px, 0)` : undefined,
     transition: sortable.transition
   }
 }
@@ -63,37 +54,6 @@ function dndStyle(sortable: ReturnType<typeof useSortable>, grid: boolean): CSSP
 // dnd-kit supplies callback refs and render-time state through useSortable.
 // react-hooks/refs currently treats that entire return object as a ref.
 /* eslint-disable react-hooks/refs */
-/** 그리드 모드 아이템 타일 (이미지 중심 레퍼런스용) */
-function GridItem({
-  id,
-  disabled,
-  children
-}: {
-  id: string
-  disabled: boolean
-  children: React.ReactNode
-}): React.JSX.Element {
-  const sortable = useSortable({ id, disabled })
-  return (
-    <div
-      ref={sortable.setNodeRef}
-      style={dndStyle(sortable, true)}
-      className={cn('relative touch-manipulation', sortable.isDragging && 'z-20 opacity-70')}
-      {...(disabled ? {} : sortable.attributes)}
-      {...(disabled ? {} : mouseDragListeners(sortable.listeners))}
-    >
-      {children}
-      {/* 손가락은 타일 귀퉁이 손잡이로만 끈다 — 그리드를 스크롤하다 타일이 끌려가지 않게 */}
-      {!disabled && (
-        <TouchDragHandle
-          listeners={sortable.listeners}
-          className="absolute left-1 top-1 z-10 size-7 rounded-md bg-black/45 text-white"
-        />
-      )}
-    </div>
-  )
-}
-
 const FolderRow = memo(
   FolderRowInner,
   // actions는 부모가 매 렌더 새로 만들지만 동작만 담으므로 비교에서 제외
@@ -127,7 +87,7 @@ function FolderRowInner({
       <ContextMenuTrigger asChild>
         <div
           ref={sortable.setNodeRef}
-          style={{ ...dndStyle(sortable, false), ...tintStyle }}
+          style={{ ...dndStyle(sortable), ...tintStyle }}
           className={cn(
             // 폰·태블릿은 긴 이름이 줄을 바꾸므로 높이가 따라 늘어난다
             'group flex h-10 items-center gap-1.5 rounded-lg px-1.5 max-md:h-auto max-md:min-h-10',
@@ -249,7 +209,7 @@ function DividerRow(): React.JSX.Element {
   return (
     <div
       ref={sortable.setNodeRef}
-      style={dndStyle(sortable, false)}
+      style={dndStyle(sortable)}
       className="flex items-center gap-2 py-0.5"
     >
       <div className="h-px flex-1 bg-line" />
@@ -281,7 +241,7 @@ function ItemRow({
       animate={{ height: 'auto', opacity: 1 }}
       exit={{ height: 0, opacity: 0 }}
       transition={{ duration: 0.16, ease: EASE }}
-      style={dndStyle(sortable, false)}
+      style={dndStyle(sortable)}
       className={cn(
         'overflow-hidden',
         indent && 'ml-5',
@@ -379,36 +339,6 @@ function ItemCardRowInner<T extends FolderListItem>({
   )
 }
 
-/** 그리드 타일 — ItemCardRow와 같은 이유로 memo */
-const GridTile = memo(
-  GridTileInner,
-  (a, b) =>
-    a.item === b.item &&
-    a.rowId === b.rowId &&
-    a.disabled === b.disabled &&
-    Object.is(a.renderKey, b.renderKey)
-) as typeof GridTileInner
-
-function GridTileInner<T extends FolderListItem>({
-  rowId,
-  item,
-  disabled,
-  renderTile
-}: {
-  rowId: string
-  item: T
-  disabled: boolean
-  renderKey?: unknown
-  renderTile: (item: T) => React.ReactNode
-}): React.JSX.Element {
-  useT()
-  return (
-    <GridItem id={rowId} disabled={disabled}>
-      {renderTile(item)}
-    </GridItem>
-  )
-}
-
 export function FolderListView<T extends FolderListItem>({
   rows,
   searching,
@@ -419,8 +349,6 @@ export function FolderListView<T extends FolderListItem>({
   renderExpanded,
   itemContextMenu,
   itemClassName,
-  renderTile,
-  columns,
   emptyText,
   renderKey
 }: {
@@ -435,14 +363,10 @@ export function FolderListView<T extends FolderListItem>({
   itemContextMenu?: (item: T) => React.ReactNode
   /** 카드 컨테이너에 얹을 클래스 (활성/호버 강조 등) */
   itemClassName?: (item: T) => string
-  /** 그리드 모드 — 지정 시 columns 그리드로 타일 렌더 (이미지 중심 레퍼런스용) */
-  renderTile?: (item: T) => React.ReactNode
-  columns?: number
   emptyText: string
   /** render 콜백이 item·expanded 외에 의존하는 외부 상태 — 바뀌면 memo된 카드 전체를 리렌더 */
   renderKey?: unknown
 }): React.JSX.Element {
-  const grid = renderTile != null && columns != null
   const sensors = useDragSensors(5, 'handle')
   // 폴더 드래그 중엔 소속 카드를 임시로 접는다 — "따라오는지 애매한" UX 제거
   const [draggingFolderId, setDraggingFolderId] = useState<number | null>(null)
@@ -488,31 +412,22 @@ export function FolderListView<T extends FolderListItem>({
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
-      // 그리드는 x·y 자유 이동, 리스트는 세로축 고정
-      modifiers={grid ? [] : [restrictToVerticalAxis]}
+      modifiers={[restrictToVerticalAxis]}
       onDragStart={handleDragStart}
       onDragCancel={stopDragging}
       onDragEnd={handleDragEnd}
     >
-      <SortableContext
-        items={visible.map(rowKey)}
-        strategy={grid ? rectSortingStrategy : verticalListSortingStrategy}
-      >
-        <LazyRows
-          rowHeight={grid ? undefined : ROW_HEIGHT}
-          className={grid ? 'grid gap-1.5' : 'flex flex-col gap-1'}
-          style={grid ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
-        >
+      <SortableContext items={visible.map(rowKey)} strategy={verticalListSortingStrategy}>
+        <LazyRows rowHeight={ROW_HEIGHT} className="flex flex-col gap-1">
           <AnimatePresence initial={false}>
             {visible.map((row) =>
               row.type === 'divider' ? (
                 // 폴더/미분류 경계 — 여기 아래로 드롭하면 폴더에서 빠짐
-                <div key={DIVIDER_KEY} style={grid ? { gridColumn: '1 / -1' } : undefined}>
+                <div key={DIVIDER_KEY}>
                   <DividerRow />
                 </div>
               ) : row.type === 'folder' ? (
-                // 그리드에서 폴더 행은 전체 폭 차지
-                <div key={rowKey(row)} style={grid ? { gridColumn: '1 / -1' } : undefined}>
+                <div key={rowKey(row)}>
                   <FolderRow
                     folder={row.folder}
                     actions={folderActions}
@@ -520,18 +435,6 @@ export function FolderListView<T extends FolderListItem>({
                     searching={searching}
                   />
                 </div>
-              ) : grid ? (
-                <LazyRow key={rowKey(row)} keep={draggingKey === rowKey(row)}>
-                  {() => (
-                    <GridTile
-                      rowId={rowKey(row)}
-                      item={row.item}
-                      disabled={searching}
-                      renderKey={renderKey}
-                      renderTile={renderTile!}
-                    />
-                  )}
-                </LazyRow>
               ) : (
                 <LazyRow
                   key={rowKey(row)}

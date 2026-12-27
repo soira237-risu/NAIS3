@@ -114,10 +114,9 @@ function isMostlyJapanese(text: string): boolean {
 
 function autoTextEntries(
   basePrompt: string,
-  characters: AutoTextCharacterPrompt[],
+  enabled: AutoTextCharacterPrompt[],
   useCoords: boolean
 ): string[] {
-  const enabled = characters.filter((character) => character.enabled !== false && character.prompt)
   const ordered = useCoords
     ? charactersInReadingOrder(
         enabled.map((character) => ({

@@ -1,10 +1,13 @@
 import { randomBytes } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { IpcInvokeMap } from '../src/shared/types'
-import { fake, startServer, type RunningServer } from './support/server-harness'
+import {
+  fake,
+  invoke,
+  startServer,
+  tempDataDirs,
+  type RunningServer
+} from './support/server-harness'
 
 // NAI tokens on the server with and without NAIS_SECRET_KEY, against the built bundle
 // (`pnpm run test:server`). The shim's safeStorage seals tokens with AES-256-GCM under the key;
@@ -21,12 +24,11 @@ const KEY_A = `nais-test-key-a-${randomBytes(12).toString('hex')}`
 const KEY_B = `nais-test-key-b-${randomBytes(12).toString('hex')}`
 const ACCOUNTS_KEY = 'nai_accounts_encrypted'
 
-const dirs: string[] = []
+const newDataDir = tempDataDirs('nais3-secret-key-')
 /** Every response body and server log seen, for case (d) */
 const seen: string[] = []
 
 afterAll(() => {
-  for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
   // (d) also over everything the other cases produced
   for (const text of seen) {
     expect(text).not.toContain(KEY_A)
@@ -34,27 +36,12 @@ afterAll(() => {
   }
 })
 
-function newDataDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'nais3-secret-key-'))
-  dirs.push(dir)
-  return dir
-}
-
-async function call<C extends keyof IpcInvokeMap>(
+function call<C extends keyof IpcInvokeMap>(
   server: RunningServer,
   channel: C,
   request?: IpcInvokeMap[C]['req']
 ): Promise<IpcInvokeMap[C]['res']> {
-  const response = await fetch(`${server.base}/api/invoke/${encodeURIComponent(channel)}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: request === undefined ? '' : JSON.stringify(request)
-  })
-  const text = await response.text()
-  seen.push(text)
-  const body = JSON.parse(text) as { result?: unknown; error?: string }
-  if (!response.ok) throw new Error(`${channel}: ${response.status} ${body.error}`)
-  return body.result as IpcInvokeMap[C]['res']
+  return invoke(server.base, channel, request, (text) => seen.push(text))
 }
 
 async function run<T>(

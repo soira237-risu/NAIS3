@@ -16,7 +16,8 @@ import {
   Plus,
   RotateCcw,
   Trash2,
-  Upload
+  Upload,
+  type LucideIcon
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -35,9 +36,8 @@ import nais3Logo from '../assets/nais3-logo.svg'
 import { importBackup } from '../lib/backup-import'
 import { useBoolSetting, useSaveDir, useSetting } from '../lib/setting-hooks'
 import { playChime } from '../lib/completion-alert'
-import { hasDesktopShell, isServerRuntime } from '../lib/compact'
+import { isServerRuntime, isWebRuntime, useCompactLayout } from '../lib/compact'
 import { useLanguageStore, useT } from '../lib/i18n'
-import { useCompactLayout } from '../lib/compact'
 import { cn } from '../lib/utils'
 import { THEME_PRESETS } from '../lib/theme-presets'
 import { useDirectorStore } from '../stores/director-store'
@@ -157,7 +157,7 @@ function AppearanceSection(): React.JSX.Element {
         />
       </Row>
       {/* 웹(브라우저·서버) 런타임은 브라우저 자체 확대를 쓴다 */}
-      {window.nais.runtime === undefined && <AppZoomRow />}
+      {!isWebRuntime() && <AppZoomRow />}
       <Row label={t('ui.uiSizeValuePx', uiSize)}>
         <Slider
           className="w-44"
@@ -265,7 +265,7 @@ function PageToggles(): React.JSX.Element {
   const setPageHidden = useLayoutStore((s) => s.setPageHidden)
   return (
     <div className="flex flex-wrap gap-1">
-      {TOGGLABLE_PAGES.filter((p) => p.id !== 'websearch' || hasDesktopShell()).map((p) => {
+      {TOGGLABLE_PAGES.filter((p) => p.id !== 'websearch' || !isWebRuntime()).map((p) => {
         const on = !hiddenPages.includes(p.id)
         return (
           <button
@@ -290,7 +290,7 @@ function PageToggles(): React.JSX.Element {
 
 function GenerationSection(): React.JSX.Element {
   const t = useT()
-  const [streaming, setStreaming] = useState(true)
+  const [streaming, setStreaming] = useBoolSetting('gen_streaming', true)
   const [delay, setDelay] = useState(600)
   const [randomizeDelay, setRandomizeDelay] = useState(false)
   const [delayMinus, setDelayMinus] = useState(0)
@@ -307,9 +307,6 @@ function GenerationSection(): React.JSX.Element {
   const setDirectorInstantRun = useDirectorStore((s) => s.setInstantRun)
 
   useEffect(() => {
-    void window.nais.invoke('settings:get', { key: 'gen_streaming' }).then(({ value }) => {
-      setStreaming(value !== '0')
-    })
     void window.nais.invoke('settings:get', { key: 'gen_delay_ms' }).then(({ value }) => {
       if (value != null && value !== '') setDelay(Number(value))
     })
@@ -330,16 +327,29 @@ function GenerationSection(): React.JSX.Element {
     })
   }, [])
 
+  // 생성 간격 저장 — 바꾼 값만 넘기고 나머지는 지금 값 (범위 칸은 무작위가 켜졌을 때만 보인다)
+  const saveDelay = (patch: {
+    ms?: number
+    enabled?: boolean
+    minusMs?: number
+    plusMs?: number
+  }): void =>
+    void window.nais.invoke('gen:setDelay', {
+      ms: patch.ms ?? delay,
+      randomization: {
+        enabled: patch.enabled ?? randomizeDelay,
+        minusMs: patch.minusMs ?? delayMinus,
+        plusMs: patch.plusMs ?? delayPlus
+      }
+    })
+
   return (
     <div className="divide-y divide-line">
       <Row label={t('ui.streamingGeneration')} hint={t('ui.livePreviewWhileGenerating')}>
         <Switch
           aria-label={t('ui.streamingGeneration')}
           checked={streaming}
-          onCheckedChange={(v) => {
-            setStreaming(v)
-            void window.nais.invoke('settings:set', { key: 'gen_streaming', value: v ? '1' : '0' })
-          }}
+          onCheckedChange={setStreaming}
         />
       </Row>
       <Row label={t('ui.value3PartPromptSplit')} hint={t('ui.splitIntoFixedVariableDetailBoxes')}>
@@ -379,16 +389,7 @@ function GenerationSection(): React.JSX.Element {
           step={100}
           value={[delay]}
           onValueChange={([v]) => setDelay(v)}
-          onValueCommit={([v]) =>
-            void window.nais.invoke('gen:setDelay', {
-              ms: v,
-              randomization: {
-                enabled: randomizeDelay,
-                minusMs: delayMinus,
-                plusMs: delayPlus
-              }
-            })
-          }
+          onValueCommit={([v]) => saveDelay({ ms: v })}
         />
       </Row>
       <Row
@@ -400,10 +401,7 @@ function GenerationSection(): React.JSX.Element {
           checked={randomizeDelay}
           onCheckedChange={(enabled) => {
             setRandomizeDelay(enabled)
-            void window.nais.invoke('gen:setDelay', {
-              ms: delay,
-              randomization: { enabled, minusMs: delayMinus, plusMs: delayPlus }
-            })
+            saveDelay({ enabled })
           }}
         />
       </Row>
@@ -413,23 +411,13 @@ function GenerationSection(): React.JSX.Element {
             label={t('ui.generationDelayMinusValueS', (delayMinus / 1000).toFixed(1))}
             value={delayMinus}
             onChange={setDelayMinus}
-            onCommit={(minusMs) =>
-              void window.nais.invoke('gen:setDelay', {
-                ms: delay,
-                randomization: { enabled: true, minusMs, plusMs: delayPlus }
-              })
-            }
+            onCommit={(minusMs) => saveDelay({ minusMs })}
           />
           <DelayRangeControl
             label={t('ui.generationDelayPlusValueS', (delayPlus / 1000).toFixed(1))}
             value={delayPlus}
             onChange={setDelayPlus}
-            onCommit={(plusMs) =>
-              void window.nais.invoke('gen:setDelay', {
-                ms: delay,
-                randomization: { enabled: true, minusMs: delayMinus, plusMs }
-              })
-            }
+            onCommit={(plusMs) => saveDelay({ plusMs })}
           />
         </div>
       )}
@@ -611,7 +599,7 @@ function SaveDirRow({
           {dir}
         </div>
         {/* 폴더 선택 창은 Electron에만 있다. 서버의 저장 위치는 데이터 볼륨이 정한다 */}
-        {hasDesktopShell() && (
+        {!isWebRuntime() && (
           <Button
             variant="default"
             className="gap-1"
@@ -623,7 +611,7 @@ function SaveDirRow({
             <FolderOpen size={14} /> {t('ui.change')}
           </Button>
         )}
-        {hasDesktopShell() && !isDefault && (
+        {!isWebRuntime() && !isDefault && (
           <Button
             variant="ghost"
             title={t('ui.resetToDefaultFolder')}
@@ -779,6 +767,13 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
     }
   }
 
+  const busyIcon = (kind: NonNullable<typeof busy>, Icon: LucideIcon): React.JSX.Element =>
+    busy === kind ? (
+      <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+    ) : (
+      <Icon size={14} />
+    )
+
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <Button
@@ -787,12 +782,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
         disabled={busy !== null}
         onClick={() => void exportArchive()}
       >
-        {busy === 'archive' ? (
-          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-        ) : (
-          <Upload size={14} />
-        )}{' '}
-        {browser ? t('ui.export') : t('ui.exportNaisArchive')}
+        {busyIcon('archive', Upload)} {browser ? t('ui.export') : t('ui.exportNaisArchive')}
       </Button>
       {!browser && (
         <Button
@@ -801,12 +791,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
           disabled={busy !== null}
           onClick={() => void exportLegacy()}
         >
-          {busy === 'legacy' ? (
-            <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-          ) : (
-            <Upload size={14} />
-          )}{' '}
-          {t('ui.legacyJson')}
+          {busyIcon('legacy', Upload)} {t('ui.legacyJson')}
         </Button>
       )}
       <Button
@@ -815,12 +800,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
         disabled={busy !== null}
         onClick={() => void runImport()}
       >
-        {busy === 'import' ? (
-          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
-        ) : (
-          <Download size={14} />
-        )}{' '}
-        {t('ui.import')}
+        {busyIcon('import', Download)} {t('ui.import')}
       </Button>
     </div>
   )
@@ -905,7 +885,7 @@ function AccountSection(): React.JSX.Element {
   const [revealed, setRevealed] = useState<Record<string, string>>({})
   const [usage, setUsage] = useState<{ today: number; week: number } | null>(null)
   // 계정 자동 전환 (기본 켜짐) — 브라우저 버전은 전환하지 않는다
-  const [autoSwitch, setAutoSwitch] = useState(true)
+  const [autoSwitch, setAutoSwitch] = useBoolSetting('nai_auto_switch', true)
   const canAutoSwitch = window.nais.runtime !== 'browser' && accounts.length > 1
   const anlasBalance = useGenerationStore((s) => s.anlasBalance)
   const opusUsage = useGenerationStore((s) => s.opusUsage)
@@ -930,11 +910,6 @@ function AccountSection(): React.JSX.Element {
     refresh()
     return window.nais.on('nai:accountChanged', () => refresh(false))
   }, [refresh])
-  useEffect(() => {
-    void window.nais
-      .invoke('settings:get', { key: 'nai_auto_switch' })
-      .then(({ value }) => setAutoSwitch(value !== '0'))
-  }, [])
 
   async function toggleReveal(id: string): Promise<void> {
     if (revealed[id]) {
@@ -1250,13 +1225,7 @@ function AccountSection(): React.JSX.Element {
           <Switch
             aria-label={t('ui.autoSwitchNaiAccounts')}
             checked={autoSwitch}
-            onCheckedChange={(v) => {
-              setAutoSwitch(v)
-              void window.nais.invoke('settings:set', {
-                key: 'nai_auto_switch',
-                value: v ? '1' : '0'
-              })
-            }}
+            onCheckedChange={setAutoSwitch}
           />
         </Row>
       )}
@@ -1367,7 +1336,7 @@ function AboutSection(): React.JSX.Element {
       <p className="font-mono text-[11.5px] text-faint">{t('ui.versionValue', version || '…')}</p>
 
       {/* 업데이트 상태 — 자동 업데이트는 Electron에만 있다 */}
-      <div className={hasDesktopShell() ? 'mt-1' : 'hidden'}>
+      <div className={isWebRuntime() ? 'hidden' : 'mt-1'}>
         {updateStatus === 'available' ? (
           <Button variant="accent" className="gap-1.5" onClick={startUpdate}>
             <Download size={14} /> {t('ui.updateToVersionValue', updateVersion ?? '')}

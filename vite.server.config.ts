@@ -57,8 +57,7 @@ export default defineConfig({
       {
         find: /^@electron-toolkit\/utils$/,
         replacement: resolve('src/server/stubs/electron-toolkit-utils.ts')
-      },
-      { find: '@shared', replacement: resolve('src/shared') }
+      }
     ]
   },
   plugins: [electronViteImports()],

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NaisApi } from '../src/preload/index'
 import { ImageContextMenu } from '../src/renderer/src/components/image-context-menu'
 import { PageNav } from '../src/renderer/src/components/page-nav'
-import { hasDesktopShell, isServerRuntime, isWebRuntime } from '../src/renderer/src/lib/compact'
+import { isServerRuntime, isWebRuntime } from '../src/renderer/src/lib/compact'
 import { useLanguageStore } from '../src/renderer/src/lib/i18n'
 import { useLayoutStore } from '../src/renderer/src/stores/layout-store'
 
@@ -58,11 +58,11 @@ afterEach(async () => {
 describe('runtime predicates', () => {
   it('tells Electron (no runtime) from the browser and server runtimes', () => {
     install('electron')
-    expect([isWebRuntime(), hasDesktopShell(), isServerRuntime()]).toEqual([false, true, false])
+    expect([isWebRuntime(), isServerRuntime()]).toEqual([false, false])
     install('browser')
-    expect([isWebRuntime(), hasDesktopShell(), isServerRuntime()]).toEqual([true, false, false])
+    expect([isWebRuntime(), isServerRuntime()]).toEqual([true, false])
     install('server')
-    expect([isWebRuntime(), hasDesktopShell(), isServerRuntime()]).toEqual([true, false, true])
+    expect([isWebRuntime(), isServerRuntime()]).toEqual([true, true])
   })
 })
 

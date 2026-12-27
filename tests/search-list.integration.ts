@@ -5,16 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDb, getDb, initDb } from '../src/main/db'
 import { listImages } from '../src/main/images/storage'
 import { createStack, listLibrary } from '../src/main/library/repo'
-import { indexImage, initSearchIndex } from '../src/main/search/indexer'
+import { indexImage, initSearchIndex, upsertLibraryDoc } from '../src/main/search/indexer'
 import { searchDocumentFromPayload } from '../src/shared/search-extract'
+import { environment } from './support/electron-mock'
 
-const environment = vi.hoisted(() => ({ directory: '' }))
-vi.mock('electron', () => ({
-  app: { getPath: () => environment.directory, getLocale: () => 'en-US' },
-  BrowserWindow: {},
-  dialog: {},
-  safeStorage: { isEncryptionAvailable: () => false }
-}))
+vi.mock('electron', () => import('./support/electron-mock').then((m) => m.electronMock('en-US')))
 
 let root: string
 
@@ -83,29 +78,14 @@ function addLibrary(input: {
     JSON.stringify({ input: input.prompt, model: 'nai-diffusion-5-full' }),
     { kind: 't2i', seed: id, name: input.name }
   )
-  db.prepare(
-    `INSERT INTO library_search_meta
-       (library_image_id, kind, model_id, seed, created_at, name_text, prompt_text, artist_text,
-        character_text)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    id,
-    doc.kind,
-    doc.modelId,
-    doc.seed,
-    createdAt,
-    doc.nameText,
-    doc.promptText,
-    doc.artistText,
-    doc.characterText
-  )
+  upsertLibraryDoc(db, id, doc, createdAt)
   return id
 }
 
 describe('listImages search SQL', () => {
   it('pages and sorts filtered history rows in descending id order with accurate totals', () => {
     const a = addHistory({ prompt: '1girl, blue sky', seed: 101 })
-    const b = addHistory({ prompt: '1girl, red sky', seed: 102, favorite: true })
+    addHistory({ prompt: '1girl, red sky', seed: 102, favorite: true })
     const c = addHistory({ prompt: '1girl, blue ocean', seed: 103, favorite: true })
     const d = addHistory({ prompt: '1girl, blue night', seed: 104 })
     const e = addHistory({ prompt: '1girl, blue forest', seed: 105, favorite: true })
@@ -129,9 +109,6 @@ describe('listImages search SQL', () => {
     expect(favBlue.items.map((i) => i.id)).toEqual([e, c])
     expect(favBlue.total).toBe(2)
     expect(favBlue.unfilteredTotal).toBe(5)
-
-    // b is favorite but not blue
-    expect(favBlue.items.map((i) => i.id)).not.toContain(b)
   })
 })
 
@@ -155,7 +132,7 @@ describe('listLibrary search SQL', () => {
       stackId: stackA,
       sortOrder: 30
     })
-    const inAOther = addLibrary({
+    addLibrary({
       name: 'a-other.png',
       prompt: 'sunset',
       stackId: stackA,
@@ -201,7 +178,6 @@ describe('listLibrary search SQL', () => {
     expect(stackFiltered.total).toBe(1)
     expect(stackFiltered.unfilteredTotal).toBe(2)
     expect(stackFiltered.stacks).toEqual([])
-    expect(inAOther).toBeGreaterThan(0)
 
     // 5) 스택 내부 필터 (searchAllStacks=true): 전체 범위 + 최신 stacks 반환
     const stackAll = listLibrary(stackA, 10, 0, { query: 'starlight' }, true)

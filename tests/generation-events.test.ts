@@ -48,7 +48,7 @@ describe('bindGenerationEvents batch completion alert', () => {
     emitQueue(status([item('b', 'failed')]))
 
     expect(queueDoneAlert).toHaveBeenCalledTimes(1)
-    expect(queueDoneAlert).toHaveBeenCalledWith(1, 1)
+    expect(queueDoneAlert).toHaveBeenCalledWith(1, 1, undefined)
   })
 
   it('restarts the count from zero for the next batch', () => {
@@ -58,8 +58,8 @@ describe('bindGenerationEvents batch completion alert', () => {
     emitQueue(status([item('a', 'done'), item('b', 'done')]))
 
     expect(queueDoneAlert.mock.calls).toEqual([
-      [1, 0],
-      [1, 0]
+      [1, 0, undefined],
+      [1, 0, undefined]
     ])
   })
 })

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { isTextEntry } from './compact'
+import { isTextEntry, visualViewportHeight } from './compact'
 
 /**
  * 가상 키보드로 볼 최소 높이 변화(px). 폰 브라우저의 주소창이 접혔다 펴지는 변화(60px 안팎)보다 크고
@@ -13,7 +13,7 @@ export const SOFT_KEYBOARD_MIN_HEIGHT = 120
  */
 export const TABLET_SHORT_HEIGHT = 600
 
-export interface ViewportSample {
+interface ViewportSample {
   width: number
   /** 보이는 영역의 높이 */
   height: number
@@ -56,7 +56,7 @@ export function watchSoftKeyboard(
   let open = false
   const sample = (): void => {
     // 키보드는 Android에서는 창 높이를, iOS에서는 보이는 영역(visualViewport)만 줄인다 — 둘 다 여기에 잡힌다
-    const height = vv ? Math.round(vv.height * vv.scale) : window.innerHeight
+    const height = visualViewportHeight() ?? window.innerHeight
     const typing = coarse.matches && isTextEntry(document.activeElement)
     const next = track({ width: window.innerWidth, height, typing }) && height < maxHeight
     if (next === open) return

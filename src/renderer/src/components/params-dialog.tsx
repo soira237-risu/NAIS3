@@ -164,8 +164,7 @@ function ParamsDialogBody({
                     if (seedLocked) setSeedLocked(false)
                     return
                   }
-                  const n = Math.min(4294967295, Number.parseInt(digits, 10))
-                  if (Number.isInteger(n) && n >= 0) patch({ seed: n })
+                  patch({ seed: Math.min(4294967295, Number.parseInt(digits, 10)) })
                 }}
               />
               <Button

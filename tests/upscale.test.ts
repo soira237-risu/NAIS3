@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import JSZip from 'jszip'
-import { UPSCALE_MODEL, UPSCALE_SCALE, upscaleImage } from '../src/main/nai/client'
+import { UPSCALE_MODEL, upscaleImage } from '../src/main/nai/client'
 import { ENDPOINTS } from '../src/main/nai/endpoints'
 
 describe('V5 upscaler', () => {
@@ -19,7 +19,6 @@ describe('V5 upscaler', () => {
 
     const png = await upscaleImage(' token ', sourceImage.toString('base64'))
 
-    expect(UPSCALE_SCALE).toBe(2)
     expect(png).toEqual(Buffer.from('upscaled-png'))
     expect(fetchMock).toHaveBeenCalledOnce()
 

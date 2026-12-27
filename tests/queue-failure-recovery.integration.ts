@@ -17,14 +17,9 @@ import {
 } from '../src/main/scenes/repo'
 import sharp from '../src/main/sharp'
 import type { GenerationRequest, QueueHalt } from '../src/shared/types'
+import { environment } from './support/electron-mock'
 
-const environment = vi.hoisted(() => ({ directory: '' }))
-vi.mock('electron', () => ({
-  app: { getPath: () => environment.directory, getLocale: () => 'ko' },
-  BrowserWindow: {},
-  dialog: {},
-  safeStorage: { isEncryptionAvailable: () => false }
-}))
+vi.mock('electron', () => import('./support/electron-mock').then((m) => m.electronMock('ko')))
 
 const request = {
   prompt: 'base',

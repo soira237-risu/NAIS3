@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createServerApi,
-  isLocalChannel,
   parseServerJson,
   randomClientId,
   toMediaUrl,
@@ -10,43 +9,9 @@ import {
 } from '../src/renderer/src/server-client/server-api'
 import { QueuePatches } from '../src/server/http/queue-stream'
 import type { QueueItemSummary, QueueStatus } from '../src/shared/types'
+import { FakeEventSource } from './support/fake-event-source'
 
 // window.nais for the server's web client, with fetch and EventSource replaced by fakes.
-
-class FakeEventSource {
-  static instances: FakeEventSource[] = []
-  readyState = 0
-  closed = false
-  private readonly listeners = new Map<string, ((event: MessageEvent) => void)[]>()
-
-  constructor(readonly url: string) {
-    FakeEventSource.instances.push(this)
-  }
-
-  addEventListener(type: string, listener: (event: MessageEvent) => void): void {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener])
-  }
-
-  close(): void {
-    this.closed = true
-    this.readyState = 2
-  }
-
-  listenerCount(type: string): number {
-    return this.listeners.get(type)?.length ?? 0
-  }
-
-  fire(type: string, data?: string): void {
-    for (const listener of this.listeners.get(type) ?? []) {
-      listener({ data } as MessageEvent)
-    }
-  }
-
-  open(): void {
-    this.readyState = 1
-    this.fire('open')
-  }
-}
 
 type Call = { url: string; init: RequestInit }
 
@@ -197,8 +162,6 @@ describe('server client: invoke', () => {
 
   it('answers window channels in the browser without calling the server', async () => {
     const { api, calls } = makeApi({})
-    expect(isLocalChannel('window:control')).toBe(true)
-    expect(isLocalChannel('images:copy')).toBe(false)
     await expect(api.invoke('window:getZoom', undefined)).resolves.toEqual({ factor: 1 })
     await expect(api.invoke('window:zoom', { command: 'in' })).resolves.toEqual({ factor: 1 })
     await expect(api.invoke('window:control', { action: 'close' })).resolves.toBeUndefined()

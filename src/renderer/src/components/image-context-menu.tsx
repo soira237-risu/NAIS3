@@ -12,7 +12,7 @@ import {
   Wand2
 } from 'lucide-react'
 import { toast } from '../stores/toast-store'
-import { hasDesktopShell } from '../lib/compact'
+import { isWebRuntime } from '../lib/compact'
 import { useT } from '../lib/i18n'
 import { openInDirector } from '../stores/director-store'
 import { setI2iSource, useGenerationStore } from '../stores/generation-store'
@@ -97,7 +97,7 @@ export function ImageContextMenu({
           <Download size={13} className="text-hue-emerald" /> {t('ui.saveAs')}
         </ContextMenuItem>
         {/* 파일 탐색기는 Electron 창에서만 열 수 있다 */}
-        {hasDesktopShell() && (
+        {!isWebRuntime() && (
           <ContextMenuItem
             onSelect={() => {
               void window.nais.invoke('images:showInFolder', { filePath }).catch(() => {

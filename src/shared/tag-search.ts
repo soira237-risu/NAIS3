@@ -36,8 +36,8 @@ export interface TagIndex {
   byName: Uint32Array
 }
 
-export const MAX_TAG_LIMIT = 50
-export const DEFAULT_TAG_LIMIT = 8
+const MAX_TAG_LIMIT = 50
+const DEFAULT_TAG_LIMIT = 8
 
 /**
  * 검색어 정규화 — 대소문자 무시, 밑줄은 공백(단부루 표기 → NAI 프롬프트 표기).

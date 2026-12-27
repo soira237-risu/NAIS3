@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { useCompactLayout } from '../lib/compact'
 import { imageUrl } from '../lib/constants'
 import { useT } from '../lib/i18n'
-import { LIGHTBOX_MODAL, hasOpenModal } from '../lib/modal-guard'
+import { LIGHTBOX_MODAL, hasOpenModal, isEditableTarget } from '../lib/modal-guard'
 import { addToLibrary } from '../stores/library-store'
 import { ImageContextMenu } from './image-context-menu'
 import { PinchZoom } from './pinch-zoom'
@@ -49,9 +49,7 @@ export function Lightbox({
       // 우클릭 메뉴나 메타데이터·인페인트 같은 상위 다이얼로그가 열려 있으면 양보
       if (document.querySelector('[role="menu"][data-state="open"]')) return
       if (hasOpenModal([LIGHTBOX_MODAL])) return
-      const target = e.target as HTMLElement | null
-      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable)
-        return
+      if (isEditableTarget(e.target)) return
 
       if (e.key === 'Escape') {
         e.preventDefault()

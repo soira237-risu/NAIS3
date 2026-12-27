@@ -4,7 +4,7 @@ import type { MessageId } from '@shared/i18n'
 import { searchModelLabel } from '@shared/search-query'
 import type { QueueItemDetail, QueueItemSummary } from '@shared/types'
 import { useT } from '../lib/i18n'
-import { countQueue, listedQueueItems } from '../lib/queue-view'
+import { countQueue, listedQueueItems, queueCountParts } from '../lib/queue-view'
 import { useGenerationStore } from '../stores/generation-store'
 import { changeQueue, useQueuePanelStore } from '../stores/queue-panel-store'
 import { LazyRow, LazyRows } from './lazy-row'
@@ -37,12 +37,7 @@ function QueuePanelBody(): React.JSX.Element {
 
   const ids = (match: (item: QueueItemSummary) => boolean): string[] =>
     items.filter(match).map((item) => item.id)
-  const counts = [
-    ...(generating > 0 ? [t('ui.queueGeneratingCountValue', generating)] : []),
-    ...(waiting > 0 ? [t('ui.queueWaitingCountValue', waiting)] : []),
-    ...(held > 0 ? [t('ui.queueHeldCountValue', held)] : []),
-    ...(failed > 0 ? [t('ui.queueFailedCountValue', failed)] : [])
-  ]
+  const counts = queueCountParts(t, { generating, waiting, held }, failed)
 
   return (
     <Dialog open onOpenChange={setOpen}>

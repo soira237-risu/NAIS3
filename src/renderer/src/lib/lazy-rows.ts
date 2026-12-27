@@ -6,7 +6,7 @@ export const LAZY_FIRST_ROWS = 30
 /** 멀어져도 지우지 않을 줄에 다는 표시 */
 export const KEEP_ATTRIBUTE = 'data-keep'
 
-export interface LazyRowEntry {
+interface LazyRowEntry {
   /** 내용을 그릴지. entering은 이미 떠 있던 목록에 새로 생긴 줄이라 등장 애니메이션을 보일 때 */
   show: (near: boolean, entering: boolean) => void
 }
@@ -18,7 +18,7 @@ export function setRowHeight(list: HTMLElement | null, px: number): void {
 }
 
 /** 가장 가까운 스크롤 상자. 없으면 null(창 전체) */
-export function findScrollParent(el: Element): HTMLElement | null {
+function findScrollParent(el: Element): HTMLElement | null {
   for (let node = el.parentElement; node; node = node.parentElement) {
     const { overflowY } = getComputedStyle(node)
     if (overflowY === 'auto' || overflowY === 'scroll') return node

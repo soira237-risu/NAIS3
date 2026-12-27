@@ -92,6 +92,7 @@ describe('server dialogs', () => {
   })
 
   it('hands the scope files to the first open dialog only', async () => {
+    expect.assertions(2)
     const scope = createDialogScope({ files: ['/up/a.txt', '/up/b.zip', '/up/c.png'] })
     await runInDialogScope(scope, async () => {
       const first = await showOpenDialog(

@@ -12,8 +12,6 @@ import type { TagSearchRequest, TagSearchResponse, TagWorkerData } from './tags-
  * 한동안 안 쓰면 워커를 내려 인덱스 메모리를 돌려준다.
  */
 
-export type { TagEntry } from '../shared/tag-search'
-
 const IDLE_TIMEOUT_MS = 10 * 60 * 1000
 
 interface PendingRequest {

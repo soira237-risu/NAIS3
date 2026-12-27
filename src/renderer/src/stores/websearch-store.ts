@@ -3,22 +3,18 @@ import { defaultQuickLinks, HOME_URL, type QuickLink } from '../lib/websearch-ur
 
 /** 웹 검색(인앱 브라우저) — 퀵링크/줌/마지막 URL persist */
 
-// 모듈 초기화 때는 언어 설정이 아직 없다. 기본 링크 이름은
-// 표시할 때 localizeQuickLink가 현재 언어로 바꾸므로 여기서는 고정해도 된다
-function defaultLinks(): QuickLink[] {
-  return defaultQuickLinks('ko')
-}
-
 function clampZoom(value: number): number {
   if (!Number.isFinite(value)) return 1
   return Math.min(3, Math.max(0.25, Math.round(value * 100) / 100))
 }
 
+// 기본 링크는 'ko'로 고정한다: 모듈 초기화 때는 언어 설정이 아직 없고, 기본 링크 이름은
+// 표시할 때 localizeQuickLink가 현재 언어로 바꾼다
 function parseQuickLinks(raw: string | null): QuickLink[] {
-  if (!raw) return defaultLinks()
+  if (!raw) return defaultQuickLinks('ko')
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return defaultLinks()
+    if (!Array.isArray(parsed)) return defaultQuickLinks('ko')
     const valid = parsed.filter(
       (item): item is QuickLink =>
         typeof item === 'object' &&
@@ -28,7 +24,7 @@ function parseQuickLinks(raw: string | null): QuickLink[] {
     )
     return valid
   } catch {
-    return defaultLinks()
+    return defaultQuickLinks('ko')
   }
 }
 
@@ -49,7 +45,7 @@ interface WebSearchState {
 export const useWebSearchStore = create<WebSearchState>((set, get) => ({
   url: HOME_URL,
   zoom: 1,
-  quickLinks: defaultLinks(),
+  quickLinks: defaultQuickLinks('ko'),
   loaded: false,
 
   setUrl: (url) => {

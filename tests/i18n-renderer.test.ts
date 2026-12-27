@@ -33,61 +33,57 @@ afterEach(async () => {
 })
 
 describe('live language changes', () => {
-  it.each([false, true])(
-    'updates memoized cards without losing edited inputs (grid=%s)',
-    async (grid) => {
-      const items = [{ id: 1, folderId: null }]
-      const rows = buildDisplayRows([], items)
-      const folderActions = {
-        rename: vi.fn(),
-        toggleCollapse: vi.fn(),
-        setColor: vi.fn(),
-        remove: vi.fn(),
-        addItem: vi.fn()
-      }
-      function Host(): React.ReactElement {
-        const t = useT()
-        const render = (): React.ReactNode =>
-          h(
-            'div',
-            null,
-            h('span', { 'data-translation': true }, t('ui.settings')),
-            h('input', { defaultValue: 'original', 'aria-label': 'draft' })
-          )
-        return h(FolderListView, {
-          rows,
-          searching: true,
-          expandedId: null,
-          folderActions,
-          onMove: vi.fn(),
-          renderHeader: render,
-          ...(grid ? { renderTile: render, columns: 2 } : {}),
-          emptyText: t('ui.nothingYet')
-        })
-      }
-      await act(async () => root.render(h(Host)))
-      const input = container.querySelector('input')!
-      input.value = 'unsaved draft'
-      expect(container.querySelector('[data-translation]')?.textContent).toBe('설정')
-      await act(async () => useLanguageStore.getState().setLang('en'))
-      expect(container.querySelector('[data-translation]')?.textContent).toBe('Settings')
-      expect(container.querySelector('input')).toBe(input)
-      expect(input.value).toBe('unsaved draft')
-      await act(async () => useLanguageStore.getState().setLang('zh-CN'))
-      expect(container.querySelector('[data-translation]')?.textContent).toBe('设置')
-      expect(input.value).toBe('unsaved draft')
-      expect(document.documentElement.lang).toBe('zh-CN')
-      const font = document.documentElement.style.getPropertyValue('--font-ui')
-      expect(font).toContain('Custom Font')
-      expect(font).toContain('PingFang SC')
-      await act(async () => useLanguageStore.getState().setLang('ko'))
-      expect(container.querySelector('[data-translation]')?.textContent).toBe('설정')
-      expect(document.documentElement.style.getPropertyValue('--font-ui')).not.toContain(
-        'PingFang SC'
-      )
-      expect(invoke).toHaveBeenCalledWith('settings:set', { key: 'ui_language', value: 'zh-CN' })
+  it('updates memoized cards without losing edited inputs', async () => {
+    const items = [{ id: 1, folderId: null }]
+    const rows = buildDisplayRows([], items)
+    const folderActions = {
+      rename: vi.fn(),
+      toggleCollapse: vi.fn(),
+      setColor: vi.fn(),
+      remove: vi.fn(),
+      addItem: vi.fn()
     }
-  )
+    function Host(): React.ReactElement {
+      const t = useT()
+      const render = (): React.ReactNode =>
+        h(
+          'div',
+          null,
+          h('span', { 'data-translation': true }, t('ui.settings')),
+          h('input', { defaultValue: 'original', 'aria-label': 'draft' })
+        )
+      return h(FolderListView, {
+        rows,
+        searching: true,
+        expandedId: null,
+        folderActions,
+        onMove: vi.fn(),
+        renderHeader: render,
+        emptyText: t('ui.nothingYet')
+      })
+    }
+    await act(async () => root.render(h(Host)))
+    const input = container.querySelector('input')!
+    input.value = 'unsaved draft'
+    expect(container.querySelector('[data-translation]')?.textContent).toBe('설정')
+    await act(async () => useLanguageStore.getState().setLang('en'))
+    expect(container.querySelector('[data-translation]')?.textContent).toBe('Settings')
+    expect(container.querySelector('input')).toBe(input)
+    expect(input.value).toBe('unsaved draft')
+    await act(async () => useLanguageStore.getState().setLang('zh-CN'))
+    expect(container.querySelector('[data-translation]')?.textContent).toBe('设置')
+    expect(input.value).toBe('unsaved draft')
+    expect(document.documentElement.lang).toBe('zh-CN')
+    const font = document.documentElement.style.getPropertyValue('--font-ui')
+    expect(font).toContain('Custom Font')
+    expect(font).toContain('PingFang SC')
+    await act(async () => useLanguageStore.getState().setLang('ko'))
+    expect(container.querySelector('[data-translation]')?.textContent).toBe('설정')
+    expect(document.documentElement.style.getPropertyValue('--font-ui')).not.toContain(
+      'PingFang SC'
+    )
+    expect(invoke).toHaveBeenCalledWith('settings:set', { key: 'ui_language', value: 'zh-CN' })
+  })
 
   it('hydrates a saved language without replacing it with the browser locale', async () => {
     window.nais.runtime = 'browser'

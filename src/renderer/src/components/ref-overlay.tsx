@@ -4,13 +4,10 @@ import {
   FolderPlus,
   ImagePlus,
   Pencil,
-  Search,
   SlidersHorizontal,
-  Trash2,
-  X
+  Trash2
 } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { modelCapabilities } from '@shared/nai-models'
 import {
   baseReferenceType,
@@ -27,6 +24,7 @@ import type { CharRefItem, CharRefType, VibeItem } from '@shared/types'
 import { useGenerationStore } from '../stores/generation-store'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
+import { useThumbHoverPreview } from '../lib/thumb-hover-preview'
 import { applyClickSelection, useSelectAllShortcut } from '../lib/edit-selection'
 import { buildDisplayRows } from '../lib/folder-list'
 import { isLeavingDropZone, useDragEndCleanup } from '../lib/drop-zone'
@@ -43,6 +41,13 @@ import { Input } from './ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 import { Slider } from './ui/slider'
 import { Switch } from './ui/switch'
+import { ThumbHoverPreview } from './thumb-hover-preview'
+import {
+  OverlayBulkBar,
+  OverlayCheckMark,
+  OverlayCloseButton,
+  OverlaySearch
+} from './overlay-parts'
 
 /**
  * 바이브/캐릭레퍼 라이브러리 — 캐릭터 프롬프트와 동일한 얇은 카드 + 펼치기 방식.
@@ -69,7 +74,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
 
   const [search, setSearch] = useState('')
   const [expandedId, setExpandedId] = useState<number | null>(null)
-  const [preview, setPreview] = useState<{ src: string; top: number; left: number } | null>(null)
+  const { preview, setPreview, showPreview } = useThumbHoverPreview('[data-ref-card]')
   // 크게 보기 — 썸네일·펼친 이미지를 누르면 연다 (폰에는 호버 미리보기가 없다)
   const [viewing, setViewing] = useState<{ id: number; opener: HTMLElement } | null>(null)
   const viewingItem = viewing === null ? undefined : items.find((i) => i.id === viewing.id)
@@ -105,14 +110,10 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
 
   const searching = search.trim().length > 0
   const rows = useMemo(() => {
-    const all = buildDisplayRows(folders, items as { id: number; folderId: number | null }[])
+    const all = buildDisplayRows(folders, items)
     if (!searching) return all
     const q = search.trim().toLowerCase()
-    return all.filter(
-      (r) =>
-        r.type === 'item' &&
-        (items.find((i) => i.id === r.item.id)?.name ?? '').toLowerCase().includes(q)
-    )
+    return all.filter((r) => r.type === 'item' && r.item.name.toLowerCase().includes(q))
   }, [folders, items, searching, search])
 
   const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items])
@@ -150,28 +151,16 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
     setSelected(new Set())
   }
 
-  const showPreview = (e: React.PointerEvent, thumb: string): void => {
-    // 터치의 탭도 pointerenter를 내지만 떠날 때가 없어 미리보기가 남는다 — 마우스에서만
-    if (e.pointerType !== 'mouse') return
-    const card = (e.currentTarget as HTMLElement).closest('[data-ref-card]')
-    if (!card) return
-    const rect = card.getBoundingClientRect()
-    const size = 176
-    const top = Math.max(
-      8,
-      Math.min(rect.top + rect.height / 2 - size / 2, window.innerHeight - size - 8)
-    )
-    const rightSpace = window.innerWidth - (rect.right + 10)
-    const left =
-      rightSpace >= size + 8
-        ? rect.right + 10
-        : Math.max(8, Math.min(rect.left - size - 10, window.innerWidth - size - 8))
-    setPreview({ src: thumb, top, left })
-  }
-
   const renderHeader = (row: { id: number }): React.ReactNode => {
     const item = byId.get(row.id)
     if (!item) return null
+    const badge = (
+      <span className="shrink-0 font-mono text-[10px] text-faint">
+        {kind === 'vibe'
+          ? `s${(item as VibeItem).strength.toFixed(2)}`
+          : referenceTypeBadge((item as CharRefItem).refType)}
+      </span>
+    )
     if (editMode) {
       const checked = selected.has(item.id)
       return (
@@ -179,14 +168,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
           className="flex h-10 cursor-pointer select-none items-center gap-2 px-2"
           onClick={(e) => selectItem(item.id, e)}
         >
-          <span
-            className={cn(
-              'grid size-4 shrink-0 place-items-center rounded border-2',
-              checked ? 'border-accent bg-accent text-on-accent' : 'border-line'
-            )}
-          >
-            {checked && <span className="text-[9px] leading-none">✓</span>}
-          </span>
+          <OverlayCheckMark checked={checked} />
           {item.thumbnail ? (
             <img
               src={`data:image/webp;base64,${item.thumbnail}`}
@@ -202,11 +184,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
           <span className="min-w-0 flex-1 truncate text-[13px] text-ink">
             {item.name || <span className="text-faint">{t('ui.unnamed')}</span>}
           </span>
-          <span className="shrink-0 font-mono text-[10px] text-faint">
-            {kind === 'vibe'
-              ? `s${(item as VibeItem).strength.toFixed(2)}`
-              : referenceTypeBadge((item as CharRefItem).refType)}
-          </span>
+          {badge}
         </div>
       )
     }
@@ -259,11 +237,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
             }
           />
         )}
-        <span className="shrink-0 font-mono text-[10px] text-faint">
-          {kind === 'vibe'
-            ? `s${(item as VibeItem).strength.toFixed(2)}`
-            : referenceTypeBadge((item as CharRefItem).refType)}
-        </span>
+        {badge}
       </div>
     )
   }
@@ -329,16 +303,11 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
       onDrop={onDrop}
     >
       <div className="flex items-center gap-2">
-        <Button
-          size="icon"
-          variant="ghost"
+        <OverlayCloseButton
           className="h-7 w-7 shrink-0"
           aria-label={t('ui.close')}
-          title={t('ui.close')}
-          onClick={() => setOverlayOpen(false)}
-        >
-          <X size={15} />
-        </Button>
+          onClose={() => setOverlayOpen(false)}
+        />
         <span className="min-w-0 truncate text-[13px] font-medium">
           {kind === 'vibe' ? t('ui.vibeTransfer') : t('ui.characterReference')}
         </span>
@@ -363,17 +332,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
         )}
       </div>
 
-      <div className="flex items-center gap-1.5">
-        <div className="relative flex-1">
-          <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-faint" />
-          <Input
-            className="pl-7"
-            value={search}
-            placeholder={t('ui.search')}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-      </div>
+      <OverlaySearch value={search} placeholder={t('ui.search')} onChange={setSearch} />
 
       {/* 툴바 — 왼쪽 절반은 아이콘 버튼이 1/n씩, 오른쪽 절반은 추가 버튼 */}
       <div className="grid grid-cols-2 gap-1.5">
@@ -398,48 +357,18 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
 
       {/* 편집 모드 일괄 작업 바 — 검색 아래 */}
       {editMode && (
-        <div className="flex flex-wrap items-center gap-1 border-b border-line pb-2 text-[12px]">
-          <span className="text-muted">{t('ui.valueItems', selected.size)}</span>
-          <Button size="sm" variant="ghost" onClick={() => setSelected(new Set(visibleIds))}>
-            {t('ui.all')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={selected.size === 0}
-            onClick={() => setSelected(new Set())}
-          >
-            {t('ui.clear')}
-          </Button>
-          <div className="flex-1" />
-          <Button
-            size="sm"
-            variant="ghost"
-            className="gap-1"
-            disabled={selected.size === 0}
-            onClick={() => void bulkDuplicate()}
-          >
-            <Copy size={12} /> {t('ui.duplicate')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="gap-1"
-            disabled={selected.size === 0}
-            onClick={() => setBulkParamsOpen(true)}
-          >
-            <SlidersHorizontal size={12} /> {t('ui.parameters')}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="gap-1 text-danger-ink hover:text-danger-ink"
-            disabled={selected.size === 0}
-            onClick={() => void bulkDelete()}
-          >
-            <Trash2 size={12} /> {t('ui.delete')}
-          </Button>
-        </div>
+        <OverlayBulkBar
+          count={selected.size}
+          onSelectAll={() => setSelected(new Set(visibleIds))}
+          onClear={() => setSelected(new Set())}
+          onDuplicate={() => void bulkDuplicate()}
+          action={{
+            icon: SlidersHorizontal,
+            label: t('ui.parameters'),
+            onClick: () => setBulkParamsOpen(true)
+          }}
+          onDelete={() => void bulkDelete()}
+        />
       )}
 
       <div
@@ -461,10 +390,10 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
           onMove={move}
           itemClassName={(row) =>
             cn(
-              'transition-colors hover:border-muted/60', // F2
+              'transition-colors hover:border-muted/60',
               editMode
                 ? selected.has(row.id) && 'border-accent ring-1 ring-accent/40'
-                : byId.get(row.id)?.enabled && 'border-accent/60 bg-accent-soft' // F3
+                : byId.get(row.id)?.enabled && 'border-accent/60 bg-accent-soft'
             )
           }
           renderHeader={renderHeader}
@@ -534,16 +463,7 @@ export function RefOverlay({ kind }: { kind: 'vibe' | 'charref' }): React.JSX.El
         />
       )}
 
-      {preview &&
-        createPortal(
-          <img
-            src={`data:image/webp;base64,${preview.src}`}
-            className="pointer-events-none fixed z-50 size-44 rounded-lg border border-line object-cover shadow-2xl"
-            style={{ top: preview.top, left: preview.left }}
-            alt=""
-          />,
-          document.body
-        )}
+      <ThumbHoverPreview preview={preview} />
     </div>
   )
 }

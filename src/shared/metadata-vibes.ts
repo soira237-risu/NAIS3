@@ -1,3 +1,4 @@
+import { list } from './search-extract'
 import type { ImageMetadata, MetadataVibe } from './types'
 
 /** NAI 기본 바이브 강도 — 메타데이터에 강도가 없거나 잘못된 값일 때 */
@@ -21,10 +22,6 @@ function unitNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value)
     ? Math.min(1, Math.max(0, value))
     : undefined
-}
-
-function list(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : []
 }
 
 /**

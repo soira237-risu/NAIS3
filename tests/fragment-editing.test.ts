@@ -23,7 +23,6 @@ beforeEach(() => {
   useLanguageStore.setState({ lang: 'ko' })
   useFragmentsStore.setState({
     ...useFragmentsStore.getInitialState(),
-    loaded: true,
     folders: [{ id: 10, name: '배경', collapsed: false, color: null }],
     items: [{ id: 1, name: '오피스', content: 'office, desk', folderId: 10 }]
   })

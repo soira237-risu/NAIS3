@@ -41,13 +41,8 @@ services:
     security_opt:
       - no-new-privileges:true
 
-    # Same check as the image's HEALTHCHECK: GET /healthz, 200 once the database is open
-    healthcheck:
-      test: ['CMD', 'node', '/app/healthcheck.cjs']
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 60s
+    # Health check: the image's HEALTHCHECK (deploy/Dockerfile), GET /healthz is 200 once the
+    # database is open
 
     # docker stop sends SIGTERM; the server waits up to 45 s for the image being generated (it is
     # already paid), then closes HTTP and the database within a few seconds

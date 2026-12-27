@@ -10,8 +10,6 @@ import type {
   FreeBgRemovalSpace
 } from '../../shared/types'
 
-export type { FreeBgRemovalAttempt } from '../../shared/types'
-
 interface SpaceSpec {
   role: FreeBgRemovalSpace
   id: string

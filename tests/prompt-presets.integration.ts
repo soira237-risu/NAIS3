@@ -12,14 +12,9 @@ import {
   updatePromptPreset
 } from '../src/main/prompts/repo'
 import type { PresetParams } from '../src/shared/types'
+import { environment } from './support/electron-mock'
 
-const environment = vi.hoisted(() => ({ directory: '' }))
-vi.mock('electron', () => ({
-  app: { getPath: () => environment.directory, getLocale: () => 'en-US' },
-  BrowserWindow: {},
-  dialog: {},
-  safeStorage: { isEncryptionAvailable: () => false }
-}))
+vi.mock('electron', () => import('./support/electron-mock').then((m) => m.electronMock('en-US')))
 
 const params: PresetParams = {
   model: 'nai-diffusion-4-5-full',

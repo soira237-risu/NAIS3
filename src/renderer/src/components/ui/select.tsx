@@ -55,7 +55,6 @@ export function Select({ onOpenChange, ...props }: ComponentProps<typeof SelectP
   )
 }
 
-export const SelectGroup = SelectPrimitive.Group
 export const SelectValue = SelectPrimitive.Value
 
 export function SelectTrigger({

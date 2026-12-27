@@ -5,23 +5,10 @@ export const is = {
   dev: false
 }
 
-export const platform = {
-  isWindows: process.platform === 'win32',
-  isMacOS: process.platform === 'darwin',
-  isLinux: process.platform === 'linux'
-}
-
 export const electronApp = {
-  setAppUserModelId(): void {},
-  setAutoLaunch(): boolean {
-    return false
-  },
-  skipProxy(): Promise<void> {
-    return Promise.resolve()
-  }
+  setAppUserModelId(): void {}
 }
 
 export const optimizer = {
-  watchWindowShortcuts(): void {},
-  registerFramelessWindowIpc(): void {}
+  watchWindowShortcuts(): void {}
 }

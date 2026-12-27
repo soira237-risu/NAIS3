@@ -13,24 +13,22 @@ import {
 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { cn } from '../lib/utils'
-import { hasDesktopShell, isWebRuntime } from '../lib/compact'
+import { isWebRuntime } from '../lib/compact'
+import { useGenerationEstimate } from '../lib/generation-estimate'
 import { useT } from '../lib/i18n'
 import { useGenerationStore } from '../stores/generation-store'
 import { useLayoutStore } from '../stores/layout-store'
 import { useUpdateStore } from '../stores/update-store'
-import { useVibesStore, useCharRefsStore } from '../stores/refs-store'
 import {
   displayOpusUsagePercent,
-  effectiveGenerationStrength,
   estimateAnlas,
   formatOpusUsageRefill,
   opusUsagePurchasedPercent
 } from '@shared/anlas'
-import { inpaintingModelFor, modelCapabilities } from '@shared/nai-models'
-import { sentReferenceCount } from '@shared/precise-reference'
-import { snapNaiResolution } from '@shared/nai-resolution'
+import { isV5Model } from '@shared/nai-models'
 import { PageNav } from './page-nav'
 import { ThemeToggle } from './theme-toggle'
+import { MAX_PURCHASED_PERCENT, UsageMeter } from './usage-meter'
 
 const isMac = typeof navigator !== 'undefined' && navigator.platform.toLowerCase().includes('mac')
 
@@ -47,7 +45,7 @@ function UpdateButton(): React.JSX.Element | null {
   const start = useUpdateStore((s) => s.start)
 
   // 서버·브라우저는 자동 업데이트가 없다 (서버는 컨테이너 이미지로 갱신)
-  if (!hasDesktopShell()) return null
+  if (isWebRuntime()) return null
   if (status === 'available') {
     return (
       <BarButton
@@ -116,7 +114,7 @@ function OpusUsageChip(): React.JSX.Element | null {
   const usage = useGenerationStore((s) => s.opusUsage)
   const subscriptionTier = useGenerationStore((s) => s.subscriptionTier)
   const model = useGenerationStore((s) => s.request.model)
-  if (subscriptionTier !== 'opus' || !usage || !model.startsWith('nai-diffusion-5-')) return null
+  if (subscriptionTier !== 'opus' || !usage || !isV5Model(model)) return null
   const percent = displayOpusUsagePercent(usage)
   const purchased = opusUsagePurchasedPercent(usage)
   const refill = formatOpusUsageRefill(usage, t)
@@ -164,39 +162,6 @@ function OpusUsageChip(): React.JSX.Element | null {
           <span aria-hidden>{purchased}%</span>
         </>
       )}
-    </span>
-  )
-}
-
-/** NAI 웹 `MaxPurchasedPercent` — 추가 사용량 칸의 최대치 */
-const MAX_PURCHASED_PERCENT = 400
-
-function UsageMeter({
-  fill,
-  className,
-  barClassName
-}: {
-  fill: number
-  className: string
-  barClassName: string
-}): React.JSX.Element {
-  // 빈 트랙(paper)은 칩 배경(surface-2)과 대비가 1.2:1뿐이라, 3:1이 보장된 faint 테두리로
-  // 칸 경계를 그린다 — 추가 사용량 100%일 때 남은 칸도 보이도록
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        'h-1.5 overflow-hidden rounded-full bg-paper inset-ring inset-ring-faint',
-        className
-      )}
-    >
-      <span
-        className={cn(
-          'block h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none',
-          barClassName
-        )}
-        style={{ width: `${Math.min(1, Math.max(0, fill)) * 100}%` }}
-      />
     </span>
   )
 }
@@ -294,45 +259,12 @@ export function Titlebar(): React.JSX.Element {
   const anlasBalance = useGenerationStore((s) => s.anlasBalance)
   const opusUsage = useGenerationStore((s) => s.opusUsage)
 
-  // 이번 생성에 소모될 Anlas 추정 (고해상도·캐릭터 레퍼런스·미인코딩 바이브 등)
-  const model = useGenerationStore((s) => s.request.model)
-  const width = useGenerationStore((s) => s.request.width)
-  const height = useGenerationStore((s) => s.request.height)
-  const steps = useGenerationStore((s) => s.request.steps)
-  const i2iStrength = useGenerationStore((s) => s.request.i2iStrength)
-  const source = useGenerationStore((s) => s.source)
-  const batchCount = useGenerationStore((s) => s.batchCount)
-  const tier = useGenerationStore((s) => s.subscriptionTier)
-  const unencodedVibes = useVibesStore(
-    (s) => s.items.filter((v) => v.enabled && !v.encodedModels?.includes(model)).length
-  )
-  const enabledVibes = useVibesStore((s) => s.items.filter((v) => v.enabled).length)
-  const capabilities = modelCapabilities(model)
-  const estimateModel = source?.maskBase64 ? inpaintingModelFor(model) : model
-  const sentCrefs = useCharRefsStore((s) =>
-    sentReferenceCount(
-      s.items.filter((c) => c.enabled).map((c) => c.refType),
-      estimateModel,
-      Boolean(source?.maskBase64)
-    )
-  )
-  const estimateSize = source ? snapNaiResolution(source.width, source.height) : { width, height }
+  // 이번 생성에 소모될 Anlas 추정 (고해상도·캐릭터 레퍼런스·미인코딩 바이브 등). 입력은 프롬프트 패널과
+  // 같고, 게이지 소진 판정만 예전대로 isNegative 하나로 본다 (이 정리에서는 동작을 바꾸지 않는다)
+  const { input: estimateInput } = useGenerationEstimate()
   const anlasCost = estimateAnlas({
-    model: estimateModel,
-    width: estimateSize.width,
-    height: estimateSize.height,
-    steps,
-    strength: effectiveGenerationStrength(
-      Boolean(source),
-      Boolean(source?.maskBase64),
-      i2iStrength
-    ),
-    charRefCount: sentCrefs,
-    isOpus: tier === 'opus',
-    opusUsageExhausted: opusUsage?.isNegative,
-    batchCount,
-    vibeCount: capabilities.vibes ? enabledVibes : 0,
-    unencodedVibes: capabilities.vibes ? unencodedVibes : 0
+    ...estimateInput,
+    opusUsageExhausted: opusUsage?.isNegative
   }).total
 
   // 첫 실행 온보딩 중엔 창 컨트롤(과 DEV 표시)만 — 앱 기능은 온보딩을 마친 뒤에 드러낸다.
