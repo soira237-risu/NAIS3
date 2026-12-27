@@ -14,6 +14,7 @@ import type {
   SceneReservation
 } from '../../shared/types'
 import { getDb } from '../db'
+import { hasHistoryIndex } from '../images/storage'
 import {
   dropMemoryImage,
   isMemoryPath,
@@ -172,24 +173,58 @@ type CardRow = Row & {
 // 카드 썸네일: 즐겨찾기가 있으면 최상단(최신) 즐겨찾기, 없으면 최신 이미지 (NAIS2 방식)
 // The cover row is looked up once and joined. Because favorites sort first, the cover
 // is a favorite exactly when the scene has one, so it also answers has_favorite.
-const SCENE_CARD_SELECT = `SELECT s.id, s.preset_id, s.name, s.prompt, s.negative_prompt, s.width, s.height, s.reserve_count, s.reserve_json,
-              (SELECT COUNT(*) FROM images WHERE scene_id = s.id) AS image_count,
-              cover.id AS thumb_id,
-              cover.created_at AS thumb_created_at,
-              length(cover.thumbnail) AS thumb_size,
-              cover.file_path AS thumb_path,
-              COALESCE(cover.favorite, 0) AS has_favorite
-       FROM gen_scenes s
-       LEFT JOIN images cover ON cover.id = (
-         SELECT id FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1
-       )`
+// `where` filters gen_scenes s (one preset's list, or one scene's card).
+function sceneCardSql(where: string): string {
+  return `SELECT s.id, s.preset_id, s.name, s.prompt, s.negative_prompt, s.width, s.height, s.reserve_count, s.reserve_json,
+          (SELECT COUNT(*) FROM images WHERE scene_id = s.id) AS image_count,
+          cover.id AS thumb_id,
+          cover.created_at AS thumb_created_at,
+          length(cover.thumbnail) AS thumb_size,
+          cover.file_path AS thumb_path,
+          COALESCE(cover.favorite, 0) AS has_favorite
+   FROM gen_scenes s
+   LEFT JOIN images cover ON cover.id = (
+     SELECT id FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1
+   )
+   WHERE ${where}`
+}
+
+/**
+ * The same rows without reading any images row. The cover's created_at and favorite come after its
+ * thumbnail BLOB and payload in the row, so reading them walks every overflow page of both (~70 ms
+ * warm and over a second cold for 2,000 scenes). The cover id and has_favorite come from
+ * idx_images_scene_favorite, and the cover's created_at, file_path and thumbnail length from
+ * idx_images_history (v21).
+ */
+function sceneCardSqlIndexed(where: string): string {
+  return `SELECT s.id, s.preset_id, s.name, s.prompt, s.negative_prompt, s.width, s.height, s.reserve_count, s.reserve_json,
+          s.image_count,
+          cover.id AS thumb_id,
+          cover.created_at AS thumb_created_at,
+          length(cover.thumbnail) AS thumb_size,
+          cover.file_path AS thumb_path,
+          s.has_favorite
+   FROM (
+     SELECT s.*,
+            (SELECT COUNT(*) FROM images WHERE scene_id = s.id) AS image_count,
+            (SELECT id FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1) AS cover_id,
+            EXISTS (SELECT 1 FROM images WHERE scene_id = s.id AND favorite = 1) AS has_favorite
+     FROM gen_scenes s WHERE ${where}
+   ) s
+   LEFT JOIN images cover INDEXED BY idx_images_history ON cover.id = s.cover_id`
+}
+
+const LIST_SCENES = `${sceneCardSql('s.preset_id = ?')} ORDER BY s.sort_order, s.id`
+const LIST_SCENES_INDEXED = `${sceneCardSqlIndexed('s.preset_id = ?')} ORDER BY s.sort_order, s.id`
+const SCENE_CARD = sceneCardSql('s.id = ?')
+const SCENE_CARD_INDEXED = sceneCardSqlIndexed('s.id = ?')
 
 /** 프리셋별 목록 (썸네일은 씬당 1장만 조인 — 수만 장이어도 가벼움) */
 export function listScenes(presetId: number): Scene[] {
-  const rows = getDb()
-    .prepare(`${SCENE_CARD_SELECT} WHERE s.preset_id = ? ORDER BY s.sort_order, s.id`)
-    .all(presetId) as CardRow[]
-  return rows.map(toScene)
+  const db = getDb()
+  return (
+    db.prepare(hasHistoryIndex(db) ? LIST_SCENES_INDEXED : LIST_SCENES).all(presetId) as CardRow[]
+  ).map(toScene)
 }
 
 /**
@@ -198,7 +233,9 @@ export function listScenes(presetId: number): Scene[] {
  * of reading the whole list again.
  */
 export function getSceneCard(id: number): Scene | null {
-  const row = getDb().prepare(`${SCENE_CARD_SELECT} WHERE s.id = ?`).get(id) as CardRow | undefined
+  const db = getDb()
+  const row = db.prepare(hasHistoryIndex(db) ? SCENE_CARD_INDEXED : SCENE_CARD).get(id) as
+    CardRow | undefined
   return row ? toScene(row) : null
 }
 
@@ -513,12 +550,31 @@ export function sceneImages(
       c: number
     }
   ).c
-  const rows = db
-    .prepare(
-      `SELECT id, file_path, seed, favorite, created_at, LENGTH(thumbnail) AS thumb_size FROM images
-       WHERE scene_id = ?${fav} ORDER BY id DESC LIMIT ? OFFSET ?`
-    )
-    .all(sceneId, limit, offset) as {
+  // seed and favorite come after the thumbnail BLOB (favorite after the payload too), so reading
+  // them from the table walks the overflow pages of every listed row. With idx_images_history
+  // (v21) the page's ids come from idx_images_scene, seed, file_path, created_at and the thumbnail
+  // length from the history index and
+  // favorite from idx_images_scene_favorite — no images row is read.
+  const rows = (
+    hasHistoryIndex(db)
+      ? db
+          .prepare(
+            `SELECT h.id, h.file_path, h.seed, h.created_at, length(h.thumbnail) AS thumb_size,
+                    EXISTS (SELECT 1 FROM images f INDEXED BY idx_images_scene_favorite
+                            WHERE f.scene_id = ? AND f.favorite = 1 AND f.id = p.id) AS favorite
+             FROM (SELECT id FROM images WHERE scene_id = ?${fav}
+                   ORDER BY id DESC LIMIT ? OFFSET ?) p
+             JOIN images h INDEXED BY idx_images_history ON h.id = p.id
+             ORDER BY p.id DESC`
+          )
+          .all(sceneId, sceneId, limit, offset)
+      : db
+          .prepare(
+            `SELECT id, file_path, seed, favorite, created_at, LENGTH(thumbnail) AS thumb_size FROM images
+             WHERE scene_id = ?${fav} ORDER BY id DESC LIMIT ? OFFSET ?`
+          )
+          .all(sceneId, limit, offset)
+  ) as {
     id: number
     file_path: string
     seed: number | null
