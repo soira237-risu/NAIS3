@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { QueueDigest } from '../src/shared/queue-patch'
+import type { QueueItemSummary } from '../src/shared/types'
 
 // The HTTP transport on a real port (0 = any free one), with fake handlers and a fake image
 // protocol registered in the shim's hub.
@@ -16,6 +18,8 @@ type NaisHttpServer = import('../src/server/http/server').NaisHttpServer
 const workDir = mkdtempSync(join(tmpdir(), 'nais3-http-test-'))
 const staticDir = join(workDir, 'client')
 const SECRET = 'top secret outside the client folder'
+/** The queue digest the page computes for these items */
+const digest = (items: QueueItemSummary[]): string => new QueueDigest().of(items)
 
 beforeAll(() => {
   mkdirSync(join(staticDir, 'assets'), { recursive: true })
@@ -335,6 +339,96 @@ describe('server http: events', () => {
     await server.close()
     await b.ended
     expect(server.events.size).toBe(0)
+  })
+
+  it('sends the queue as a snapshot and patches to streams that ask, the whole status to others', async () => {
+    type QueueStatus = import('../src/shared/types').QueueStatus
+    const item = (id: string, state = 'pending'): QueueStatus['items'][number] =>
+      ({ id, state, request: {} }) as QueueStatus['items'][number]
+    const first: QueueStatus = {
+      items: [item('a'), item('c'), item('d')],
+      running: false,
+      delayMs: 600
+    }
+    let now = first
+    const { hub, base, server } = await start({ queueStatus: () => now })
+    const patched = await openEvents(base, 'p&queue=patch')
+    const plain = await openEvents(base, 'q')
+    await vi.waitFor(() => expect(server.events.size).toBe(2))
+    const next: QueueStatus = {
+      items: [item('a', 'generating'), item('c'), item('d'), item('b')],
+      running: true,
+      delayMs: 600
+    }
+    now = next
+    hub.allClients.send('queue:changed', next)
+    await patched.waitFor(3)
+    await plain.waitFor(2)
+    expect(patched.frames.slice(1).map(({ event, data }) => [event, JSON.parse(data)])).toEqual([
+      ['queue:snapshot', { seq: 1, status: first, digest: digest(first.items) }],
+      [
+        'queue:patch',
+        {
+          seq: 2,
+          running: true,
+          delayMs: 600,
+          items: [item('a', 'generating'), item('b')],
+          digest: digest(next.items)
+        }
+      ]
+    ])
+    expect(plain.frames.slice(1)).toEqual([{ event: 'queue:changed', data: JSON.stringify(next) }])
+
+    // A change the server did not broadcast reaches the open stream before a new one starts
+    now = { ...next, items: next.items.slice(1) }
+    const late = await openEvents(base, 'r&queue=patch')
+    await late.waitFor(2)
+    await patched.waitFor(4)
+    expect(JSON.parse(patched.frames[3].data)).toEqual({
+      seq: 3,
+      running: true,
+      delayMs: 600,
+      removed: ['a'],
+      digest: digest(now.items)
+    })
+    expect(JSON.parse(late.frames[1].data)).toEqual({
+      seq: 3,
+      status: now,
+      digest: digest(now.items)
+    })
+    expect(plain.frames).toHaveLength(2)
+    patched.close()
+    plain.close()
+    late.close()
+  })
+
+  it('starts a patch stream with the whole status when the queue was not known yet', async () => {
+    const { hub, base, server } = await start()
+    const patched = await openEvents(base, 'p&queue=patch')
+    await vi.waitFor(() => expect(server.events.size).toBe(1))
+    const first = {
+      items: [{ id: 'a', state: 'pending', request: {} }],
+      running: false,
+      delayMs: 0
+    }
+    hub.allClients.send('queue:changed', first)
+    hub.allClients.send('queue:changed', { ...first, running: true })
+    await patched.waitFor(3)
+    expect(patched.frames.slice(1).map(({ event, data }) => [event, JSON.parse(data)])).toEqual([
+      [
+        'queue:patch',
+        {
+          seq: 1,
+          running: false,
+          delayMs: 0,
+          items: first.items,
+          replace: true,
+          digest: digest(first.items)
+        }
+      ],
+      ['queue:patch', { seq: 2, running: true, delayMs: 0, digest: digest(first.items) }]
+    ])
+    patched.close()
   })
 
   it('sends keep-alive comments', async () => {

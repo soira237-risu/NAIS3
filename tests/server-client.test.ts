@@ -8,6 +8,8 @@ import {
   ServerUnreachableError,
   type ServerApiOptions
 } from '../src/renderer/src/server-client/server-api'
+import { QueuePatches } from '../src/server/http/queue-stream'
+import type { QueueItemSummary, QueueStatus } from '../src/shared/types'
 
 // window.nais for the server's web client, with fetch and EventSource replaced by fakes.
 
@@ -209,7 +211,7 @@ describe('server client: events', () => {
   it('shares one EventSource for this client and parses payloads', async () => {
     const { api, source } = makeApi({})
     expect(FakeEventSource.instances).toHaveLength(1)
-    expect(source().url).toBe('/api/events?client=client-1&previews=pull')
+    expect(source().url).toBe('/api/events?client=client-1&queue=patch&previews=pull')
 
     const progress = vi.fn()
     const progressAgain = vi.fn()
@@ -352,6 +354,256 @@ describe('server client: events', () => {
     // events on the old source are ignored
     first.fire('error')
     expect(FakeEventSource.instances).toHaveLength(2)
+  })
+
+  it('rebuilds the queue from a snapshot and patches and hands it on as queue:changed', async () => {
+    const { api, source } = makeApi({})
+    const queue = vi.fn()
+    api.on('queue:changed', queue)
+    const first = source()
+    first.open()
+    const a = { id: 'a', state: 'pending', request: {} }
+    const b = { id: 'b', state: 'pending', request: { sceneId: 2 } }
+    // The snapshot only gives the patches something to start from: the stores read the queue
+    // themselves when the page starts or comes back
+    first.fire(
+      'queue:snapshot',
+      JSON.stringify({ seq: 4, status: { items: [a, b], running: false, delayMs: 600 } })
+    )
+    expect(queue).not.toHaveBeenCalled()
+    first.fire(
+      'queue:patch',
+      JSON.stringify({
+        seq: 5,
+        running: true,
+        delayMs: 600,
+        items: [{ ...a, state: 'generating' }]
+      })
+    )
+    expect(queue).toHaveBeenLastCalledWith({
+      items: [{ ...a, state: 'generating' }, b],
+      running: true,
+      delayMs: 600
+    })
+    first.fire(
+      'queue:patch',
+      JSON.stringify({
+        seq: 6,
+        running: true,
+        delayMs: 600,
+        removed: ['a'],
+        items: [{ id: 'c', state: 'pending', request: {} }]
+      })
+    )
+    expect(queue).toHaveBeenLastCalledWith({
+      items: [b, { id: 'c', state: 'pending', request: {} }],
+      running: true,
+      delayMs: 600
+    })
+    expect(queue).toHaveBeenCalledTimes(2)
+
+    // A patch that does not follow: nothing is handed on, a new stream starts from a snapshot
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    first.fire('queue:patch', JSON.stringify({ seq: 8, running: true, delayMs: 600 }))
+    expect(queue).toHaveBeenCalledTimes(2)
+    expect(warn).toHaveBeenCalled()
+    warn.mockRestore()
+    expect(first.closed).toBe(true)
+    const second = source()
+    expect(second).not.toBe(first)
+    // The old stream is no longer listened to
+    first.fire(
+      'queue:patch',
+      JSON.stringify({ seq: 7, running: false, delayMs: 0, items: [], replace: true })
+    )
+    expect(queue).toHaveBeenCalledTimes(2)
+    // A patch that says it all needs nothing before it
+    second.fire(
+      'queue:patch',
+      JSON.stringify({ seq: 1, running: false, delayMs: 0, items: [b], replace: true })
+    )
+    expect(queue).toHaveBeenLastCalledWith({ items: [b], running: false, delayMs: 0 })
+  })
+
+  it('starts the queue over when the browser reconnects the stream by itself', () => {
+    const { api, source } = makeApi({})
+    const queue = vi.fn()
+    api.on('queue:changed', queue)
+    const stream = source()
+    stream.open()
+    stream.fire(
+      'queue:snapshot',
+      JSON.stringify({ seq: 3, status: { items: [], running: false, delayMs: 0 } })
+    )
+    // The connection dropped; the browser retries on the same EventSource
+    stream.readyState = 0
+    stream.fire('error')
+    stream.open()
+    // The restarted server counts from 1 again: an old base must not take its patches
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    stream.fire('queue:patch', JSON.stringify({ seq: 4, running: true, delayMs: 0 }))
+    warn.mockRestore()
+    expect(queue).not.toHaveBeenCalledWith({ items: [], running: true, delayMs: 0 })
+    expect(FakeEventSource.instances).toHaveLength(2)
+  })
+
+  it('does not put the re-read status over a patch that arrived meanwhile', async () => {
+    let answer = (): void => {}
+    const { api, source } = makeApi(
+      {},
+      {
+        fetch: (() =>
+          new Promise((resolve) => {
+            answer = () => resolve(json({ result: { items: [], running: false, delayMs: 0 } })())
+          })) as unknown as typeof fetch
+      }
+    )
+    const missed = vi.fn()
+    const queue = vi.fn()
+    api.on('events:missed', missed)
+    api.on('queue:changed', queue)
+    source().open()
+    source().fire('error')
+    source().open()
+    source().fire(
+      'queue:snapshot',
+      JSON.stringify({ seq: 1, status: { items: [], running: false, delayMs: 0 } })
+    )
+    source().fire('queue:patch', JSON.stringify({ seq: 2, running: true, delayMs: 1 }))
+    answer()
+    await vi.waitFor(() => expect(missed).toHaveBeenCalledTimes(1))
+    expect(queue.mock.calls).toEqual([[{ items: [], running: true, delayMs: 1 }]])
+  })
+
+  describe('queue digest', () => {
+    const item = (id: string, state: QueueItemSummary['state'] = 'pending'): QueueItemSummary => ({
+      id,
+      state,
+      request: {}
+    })
+    const queueOf = (items: QueueItemSummary[]): QueueStatus => ({
+      items,
+      running: true,
+      delayMs: 600
+    })
+
+    /** The server's encoder (server/http/queue-stream.ts) feeding the page's current stream */
+    function serverFeed(source: () => FakeEventSource): {
+      snapshot(status: QueueStatus): void
+      change(status: QueueStatus): void
+    } {
+      const patches = new QueuePatches()
+      return {
+        snapshot(status: QueueStatus): void {
+          const { snapshot } = patches.snapshot(status, true)
+          source().fire('queue:snapshot', JSON.stringify(snapshot))
+        },
+        change(status: QueueStatus): void {
+          source().fire('queue:patch', JSON.stringify(patches.change(status, true)))
+        }
+      }
+    }
+
+    it('heals a status that went wrong in the page within one patch', async () => {
+      let truth = queueOf([item('a'), item('b'), item('c')])
+      const { api, source, calls } = makeApi({ 'queue:status': () => json({ result: truth })() })
+      const queue = vi.fn()
+      const missed = vi.fn()
+      api.on('queue:changed', queue)
+      api.on('events:missed', missed)
+      const server = serverFeed(source)
+      source().open()
+      server.snapshot(truth)
+      truth = queueOf([item('a', 'generating'), item('b'), item('c')])
+      server.change(truth)
+      expect(queue).toHaveBeenCalledTimes(1)
+      expect(queue).toHaveBeenLastCalledWith(truth)
+
+      // Tamper with the page's copy: the handed-on status is the base the next patch applies to
+      const handed = queue.mock.calls[0][0] as QueueStatus
+      handed.items[1] = item('b', 'cancelled')
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      truth = queueOf([item('a', 'done'), item('b'), item('c')])
+      server.change(truth)
+      // The wrong status is not handed on; a new stream (still with patches) starts over
+      expect(queue).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('does not match'))
+      warn.mockRestore()
+      expect(FakeEventSource.instances).toHaveLength(2)
+      expect(source().url).toContain('queue=patch')
+      // It opens, re-reads the queue as after any gap, and takes patches from its snapshot
+      source().open()
+      server.snapshot(truth)
+      await vi.waitFor(() => expect(queue).toHaveBeenCalledTimes(2))
+      expect(missed).toHaveBeenCalledTimes(1)
+      expect(queue).toHaveBeenLastCalledWith(truth)
+      expect(calls.filter((call) => call.url.endsWith('queue%3Astatus'))).toHaveLength(1)
+      truth = queueOf([item('a', 'done'), item('b', 'generating'), item('c')])
+      server.change(truth)
+      expect(queue).toHaveBeenCalledTimes(3)
+      expect(queue).toHaveBeenLastCalledWith(truth)
+    })
+
+    it('takes the whole status again when mismatches come back', () => {
+      let time = 0
+      const { api, source } = makeApi(
+        { 'queue:status': json({ result: queueOf([]) }) },
+        { now: () => time }
+      )
+      const queue = vi.fn()
+      api.on('queue:changed', queue)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      const broken = (seq: number): void => {
+        // A patch whose digest the page cannot reach (an encoder that left something out)
+        source().fire(
+          'queue:patch',
+          JSON.stringify({
+            seq,
+            running: true,
+            delayMs: 0,
+            items: [],
+            replace: true,
+            digest: '1.x'
+          })
+        )
+      }
+      source().open()
+      broken(1)
+      expect(FakeEventSource.instances).toHaveLength(2)
+      expect(source().url).toContain('queue=patch')
+      // Long after the first one: a rare fault, healed again with patches
+      time = 10 * 60_000
+      source().open()
+      broken(2)
+      expect(FakeEventSource.instances).toHaveLength(3)
+      expect(source().url).toContain('queue=patch')
+      // Soon after: patches are not trusted any more in this page
+      time += 1000
+      source().open()
+      broken(3)
+      expect(FakeEventSource.instances).toHaveLength(4)
+      expect(source().url).not.toContain('queue=patch')
+      expect(queue).not.toHaveBeenCalled()
+      // Such a stream carries 'queue:changed' as before patches
+      source().open()
+      source().fire('queue:changed', JSON.stringify(queueOf([item('z')])))
+      expect(queue).toHaveBeenLastCalledWith(queueOf([item('z')]))
+      warn.mockRestore()
+    })
+
+    it('takes the whole status when it cannot agree with the server on a snapshot', () => {
+      const { api, source } = makeApi({ 'queue:status': json({ result: queueOf([]) }) })
+      api.on('queue:changed', vi.fn())
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+      source().open()
+      source().fire(
+        'queue:snapshot',
+        JSON.stringify({ seq: 1, status: queueOf([item('a')]), digest: '1.0' })
+      )
+      warn.mockRestore()
+      expect(FakeEventSource.instances).toHaveLength(2)
+      expect(source().url).not.toContain('queue=patch')
+    })
   })
 
   it('re-reads state when the tab becomes visible, asking for the balance at most once a minute', async () => {
