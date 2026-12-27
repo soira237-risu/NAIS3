@@ -488,6 +488,8 @@ export interface SceneImage {
   filePath: string
   seed: number | null
   favorite: boolean
+  /** Stored webp thumbnail URL ('' if none — the grid falls back to the original) */
+  thumbnailUrl?: string
 }
 
 /** 라이브러리 — 사용자가 직접 모아두는 큐레이션 이미지 (원본은 앱 내부 복사본) */
