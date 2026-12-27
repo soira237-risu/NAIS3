@@ -1,4 +1,16 @@
 import type { NaisApi } from '../../../preload/index'
+import { toMediaUrl } from '@shared/media-url'
+import {
+  applyQueuePatch,
+  QUEUE_PATCH_EVENT,
+  QUEUE_PATCH_PARAM,
+  QUEUE_PATCH_VALUE,
+  QUEUE_SNAPSHOT_EVENT,
+  QueueDigest,
+  type QueueBase,
+  type QueuePatchFrame,
+  type QueueSnapshotFrame
+} from '@shared/queue-patch'
 import type { IpcEventMap, IpcInvokeMap } from '@shared/types'
 import { createFileChannels, type FileIo, type RemoteTransfer } from './file-channels'
 import type { LocalChannelTable } from './local-channels'
@@ -14,18 +26,13 @@ import {
 // /api/invoke/<channel>, on() listens on one shared EventSource (/api/events), and image URLs in
 // server answers (nais-image://local/?...) are rewritten to the same-origin /media route.
 
-export const NAIS_IMAGE_PREFIX = 'nais-image://local/'
-export const MEDIA_PATH = '/media'
-
-/**
- * `nais-image://local/?path=…` → `/media?path=…`. Only strings that start with the prefix are
- * image URLs; text that merely contains it (a prompt, a note) is left alone.
- */
-export function toMediaUrl(value: string): string {
-  return value.startsWith(NAIS_IMAGE_PREFIX)
-    ? `${MEDIA_PATH}${value.slice(NAIS_IMAGE_PREFIX.length)}`
-    : value
-}
+export { MEDIA_PATH, NAIS_IMAGE_PREFIX, toMediaUrl } from '@shared/media-url'
+/** Must match src/server/http/previews.ts */
+export const PREVIEW_PATH = '/api/preview'
+const PREVIEW_SEQ_HEADER = 'x-nais-preview-seq'
+const PREVIEW_ID_HEADER = 'x-nais-preview-id'
+/** Asks the event stream for `previewSeq` in place of inline pictures */
+const PREVIEW_PULL_QUERY = 'previews=pull'
 
 /** JSON.parse that rewrites every image URL string, at any depth. */
 export function parseServerJson(text: string): unknown {
@@ -113,6 +120,12 @@ const PROXY_DOWN_STATUS = new Set([502, 503, 504])
 const CLOSED = 2
 
 /**
+ * A second queue digest mismatch this soon after the one before means patches cannot be trusted in
+ * this page (a fault that keeps coming back): it asks for the whole status again, as before patches.
+ */
+export const QUEUE_MISMATCH_WINDOW_MS = 5 * 60_000
+
+/**
  * After this long in the background the event stream is opened anew, even one that looks open: a
  * phone that slept may hold a dead connection the browser has not noticed, or one with minutes of
  * outdated events still to be read. Quick tab switches keep their stream.
@@ -121,6 +134,14 @@ export const AWAY_MS = 5000
 const RESYNC_TIMEOUT_MS = 15_000
 /** Minimum time between balance re-reads on reconnect (each one asks NovelAI). */
 const BALANCE_INTERVAL_MS = 60_000
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  }
+  return btoa(binary)
+}
 
 /** A random id for this page (crypto.randomUUID needs a secure context; plain http may not be). */
 export function randomClientId(): string {
@@ -155,6 +176,12 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   let resyncTimer: ReturnType<typeof setTimeout> | undefined
   /** Counts 'queue:changed' from the stream: one that arrives during a re-read is the newer one */
   let queueEvents = 0
+  /** The queue as the current stream last told it, for its next patch (shared/queue-patch.ts) */
+  let queueBase: QueueBase | null = null
+  const queueDigest = new QueueDigest()
+  /** Set once patches proved untrustworthy here: streams then carry the whole status */
+  let queuePatchesOff = false
+  let lastQueueMismatchAt = Number.NEGATIVE_INFINITY
   let hiddenAt: number | null = null
   let lastBalanceAt = Number.NEGATIVE_INFINITY
 
@@ -252,6 +279,76 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
     }
   }
 
+  // Generation previews (src/server/http/previews.ts): the event says a newer one exists; it is
+  // fetched when no fetch is running, so a slow link gets fewer previews instead of a backlog.
+  // An event with the picture inline (a server from before this) is handed on as it is
+  let previewWanted = 0
+  let previewHave = 0
+  let previewFetching = false
+  /** The newest progress event per generation, so a fetched preview never moves the step back */
+  let lastProgress: { id: string; stepIx: number; totalSteps: number } | null = null
+  /** Items the newest queue event shows generating; a late preview of any other is dropped */
+  let generating = new Set<string>()
+
+  function onProgress(payload: unknown): void {
+    const progress = payload as {
+      id?: unknown
+      stepIx?: unknown
+      totalSteps?: unknown
+      previewSeq?: unknown
+    } | null
+    if (!progress || typeof progress.previewSeq !== 'number' || typeof progress.id !== 'string') {
+      emit('generation:progress', payload)
+      return
+    }
+    const { previewSeq, ...rest } = progress
+    lastProgress = {
+      id: progress.id,
+      stepIx: Number(progress.stepIx),
+      totalSteps: Number(progress.totalSteps)
+    }
+    generating.add(progress.id)
+    emit('generation:progress', rest)
+    previewWanted = Math.max(previewWanted, previewSeq)
+    if (!previewFetching) void pullPreviews()
+  }
+
+  async function pullPreviews(): Promise<void> {
+    previewFetching = true
+    try {
+      while (previewHave < previewWanted) {
+        const response = await options.fetch(PREVIEW_PATH, { cache: 'no-store' })
+        if (!response.ok) {
+          // Nothing to show any more (the generation ended); the body is empty
+          void response.body?.cancel().catch(() => {})
+          return
+        }
+        const seq = Number(response.headers.get(PREVIEW_SEQ_HEADER))
+        const id = response.headers.get(PREVIEW_ID_HEADER)
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        // The server only ever has its newest one; an older or repeated answer ends the round
+        if (!Number.isFinite(seq) || seq <= previewHave) return
+        previewHave = seq
+        if (!id || !generating.has(id) || lastProgress?.id !== id) continue
+        emit('generation:progress', { ...lastProgress, previewPng: toBase64(bytes) })
+      }
+    } catch (error) {
+      console.warn('nais preview: could not load the generation preview:', error)
+    } finally {
+      previewFetching = false
+    }
+  }
+
+  function noteQueue(payload: unknown): void {
+    const items = (payload as { items?: { id?: unknown; state?: unknown }[] } | null)?.items
+    if (!Array.isArray(items)) return
+    generating = new Set(
+      items.flatMap((item) =>
+        item?.state === 'generating' && typeof item.id === 'string' ? [item.id] : []
+      )
+    )
+  }
+
   function emit(channel: string, payload: unknown): void {
     const set = listeners.get(channel)
     if (!set) return
@@ -273,8 +370,103 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
         console.error(`nais event '${channel}' carried invalid JSON:`, error)
         return
       }
-      if (channel === 'queue:changed') queueEvents++
-      emit(channel, payload)
+      if (channel === 'queue:changed') {
+        queueEvents++
+        noteQueue(payload)
+      }
+      if (channel === 'generation:progress') onProgress(payload)
+      else emit(channel, payload)
+    }
+  }
+
+  /** Parses a queue frame of `current`, or undefined when it is not for the stream in use */
+  function queueFrame<T>(
+    current: EventSourceLike,
+    event: MessageEvent,
+    name: string
+  ): T | undefined {
+    if (source !== current) return undefined
+    try {
+      return parseServerJson(String(event.data)) as T
+    } catch (error) {
+      console.error(`nais event '${name}' carried invalid JSON:`, error)
+      return undefined
+    }
+  }
+
+  /**
+   * The queue as it is when the stream opened. Only kept: the page reads the queue itself when it
+   * starts or comes back (hydrate, resync), as it did before streams sent snapshots.
+   */
+  function onQueueSnapshot(current: EventSourceLike): (event: MessageEvent) => void {
+    return (event) => {
+      const frame = queueFrame<QueueSnapshotFrame>(current, event, QUEUE_SNAPSHOT_EVENT)
+      if (!frame) return
+      // Nothing was rebuilt yet: a snapshot that does not match means this page cannot check
+      // patches against the server, so it takes the whole status from now on
+      if (!digestMatches(frame.status, frame.digest)) {
+        console.warn(
+          `nais queue: snapshot ${frame.seq} does not match its digest; using whole statuses`
+        )
+        queuePatchesOff = true
+        connect()
+        return
+      }
+      queueBase = { seq: frame.seq, status: frame.status }
+      noteQueue(frame.status)
+    }
+  }
+
+  /** True when `digest` is absent (an older server) or matches the items of `status` */
+  function digestMatches(status: QueueBase['status'], digest: string | undefined): boolean {
+    if (digest === undefined) return true
+    try {
+      return queueDigest.of(status.items) === digest
+    } catch (error) {
+      console.warn('nais queue: computing the digest failed:', error)
+      return false
+    }
+  }
+
+  /**
+   * The rebuilt status differs from the server's: start over from a new stream, as for a missed
+   * patch. Twice within QUEUE_MISMATCH_WINDOW_MS, the new stream carries the whole status instead.
+   */
+  function queueMismatch(seq: number): void {
+    const at = now()
+    const again = at - lastQueueMismatchAt < QUEUE_MISMATCH_WINDOW_MS
+    lastQueueMismatchAt = at
+    if (again) queuePatchesOff = true
+    console.warn(
+      `nais queue: status after patch ${seq} does not match the server's; ` +
+        (again ? 'using whole statuses from now on' : 'reading it again')
+    )
+    connect()
+  }
+
+  /** A queue change, handed on as the whole status ('queue:changed') */
+  function onQueuePatch(current: EventSourceLike): (event: MessageEvent) => void {
+    return (event) => {
+      const frame = queueFrame<QueuePatchFrame>(current, event, QUEUE_PATCH_EVENT)
+      if (!frame) return
+      const next = applyQueuePatch(queueBase, frame)
+      if (!next) {
+        // A change this page did not get: a new stream starts from a fresh snapshot
+        console.warn(
+          `nais queue: patch ${frame.seq} does not follow ${queueBase?.seq ?? 'nothing'}`
+        )
+        queueBase = null
+        connect()
+        return
+      }
+      if (!digestMatches(next.status, frame.digest)) {
+        queueMismatch(frame.seq)
+        return
+      }
+      queueBase = next
+      queueEvents++
+      noteQueue(next.status)
+      emit('queue:changed', next.status)
     }
   }
 
@@ -318,7 +510,10 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
       clearTimeout(timer)
     }
     emit('events:missed', {} satisfies IpcEventMap['events:missed'])
-    if (status !== undefined && queueEvents === eventsBefore) emit('queue:changed', status)
+    if (status !== undefined && queueEvents === eventsBefore) {
+      noteQueue(status)
+      emit('queue:changed', status)
+    }
     return true
   }
 
@@ -352,7 +547,14 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
       reconnectTimer = undefined
     }
     source?.close()
-    const current = options.createEventSource(`/api/events?client=${encodeURIComponent(clientId)}`)
+    queueBase = null
+    previewWanted = 0
+    previewHave = 0
+    lastProgress = null
+    const patches = queuePatchesOff ? '' : `&${QUEUE_PATCH_PARAM}=${QUEUE_PATCH_VALUE}`
+    const current = options.createEventSource(
+      `/api/events?client=${encodeURIComponent(clientId)}${patches}&${PREVIEW_PULL_QUERY}`
+    )
     source = current
     options.onEventSource?.(current)
     current.addEventListener('open', () => {
@@ -365,6 +567,8 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
     })
     current.addEventListener('error', () => {
       if (source !== current) return
+      // The stream that comes next (the browser's own retry too) starts with its own snapshot
+      queueBase = null
       options.connection?.streamFailed()
       // CONNECTING = the browser retries by itself; CLOSED = it gave up (e.g. server restarting
       // answered with an error status), so retry here with a growing delay
@@ -372,6 +576,8 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
       current.close()
       reconnectTimer = setTimeout(connect, reconnectDelay(reconnectAttempt++))
     })
+    current.addEventListener(QUEUE_SNAPSHOT_EVENT, onQueueSnapshot(current))
+    current.addEventListener(QUEUE_PATCH_EVENT, onQueuePatch(current))
     for (const channel of listeners.keys()) current.addEventListener(channel, dispatch(channel))
   }
 

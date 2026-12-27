@@ -18,7 +18,7 @@ import {
   isUnderImagesRoot,
   saveEphemeralImage,
   thumbnailByPath,
-  thumbnailForUrl
+  thumbnailForRequest
 } from './images/storage'
 import { haltingOnStorageError, saveOrRescueImage } from './images/rescue'
 import { broadcast, refreshBalance, registerIpcHandlers } from './ipc'
@@ -35,7 +35,8 @@ import {
 } from './nai/account-router'
 import { enforceGenerationGuard } from './nai/anlas-guard'
 import { localPromptMetadata } from './nai/payload'
-import { initSearchIndex, startSearchBackfill } from './search/indexer'
+import facetIndexWorkerPath from './search/facet-index.worker?modulePath'
+import { initSearchIndex, setFacetIndexWorker, startSearchBackfill } from './search/indexer'
 import { prepareCharRefs, prepareVibes } from './refs/prepare'
 import { referencesSentFor } from '../shared/precise-reference'
 import { closeQueue, startQueue } from './queue/active-queue'
@@ -138,16 +139,17 @@ const startup = app.whenReady().then(async () => {
   if (!hasSingleInstanceLock) return
   electronApp.setAppUserModelId('com.sunanakgo.nais3')
 
-  protocol.handle('nais-image', (request) => {
+  protocol.handle('nais-image', async (request) => {
     const url = new URL(request.url)
-    // Stored webp thumbnails by row id — list IPC responses carry these URLs instead of base64
+    // Stored webp thumbnails by row id — list IPC responses carry these URLs instead of base64.
+    // `&w=` asks for a smaller copy for grid tiles (thumbnail-variants.ts)
     if (url.searchParams.has('thumb')) {
-      const thumb = thumbnailForUrl(url)
+      const thumb = await thumbnailForRequest(url)
       if (!thumb) return new Response('not found', { status: 404 })
       // URL carries a content version (created_at + size), so the bytes behind it never change
-      return new Response(new Uint8Array(thumb), {
+      return new Response(new Uint8Array(thumb.data), {
         headers: {
-          'content-type': 'image/webp',
+          'content-type': thumb.contentType,
           'cache-control': 'max-age=31536000, immutable'
         }
       })
@@ -387,6 +389,8 @@ const startup = app.whenReady().then(async () => {
     interrupted: t('ui.generationInterruptedByRestart'),
     sceneExists: (id) => getScene(id) !== null
   })
+  // 백필이 끝나면 필터 팝오버의 작가 인덱스를 워커에서 만든다 — 생성 중이면 쉴 때까지 미룬다
+  setFacetIndexWorker(facetIndexWorkerPath, { busy: () => queue.status().running })
   // 색인 없는 기록을 채운다 — 창이 뜨는 걸 막지 않게 조금씩 (진행은 search:indexProgress)
   setTimeout(startSearchBackfill, 2000)
 

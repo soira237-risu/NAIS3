@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -17,7 +18,8 @@ export function LazyRows({
   className,
   style,
   rowHeight,
-  restoreScroll
+  restoreScroll,
+  boxRef
 }: {
   children: React.ReactNode
   className?: string
@@ -26,8 +28,21 @@ export function LazyRows({
   rowHeight?: number
   /** 되돌릴 스크롤 위치. 맨 위에 있을 때만 쓴다 */
   restoreScroll?: () => number
+  /** Also receives the list's element (e.g. to measure its grid columns) */
+  boxRef?: (element: HTMLDivElement | null) => (() => void) | undefined
 }): React.JSX.Element {
   const box = useRef<HTMLDivElement>(null)
+  const setBox = useCallback(
+    (element: HTMLDivElement | null) => {
+      box.current = element
+      const cleanup = boxRef?.(element)
+      return () => {
+        box.current = null
+        cleanup?.()
+      }
+    },
+    [boxRef]
+  )
   const [registry] = useState(() => new LazyRowRegistry())
   useLayoutEffect(() => {
     if (rowHeight !== undefined) setRowHeight(box.current, rowHeight)
@@ -37,7 +52,7 @@ export function LazyRows({
   useEffect(() => () => registry.dispose(), [registry])
   return (
     <LazyRowContext.Provider value={registry}>
-      <div ref={box} className={className} style={style}>
+      <div ref={setBox} className={className} style={style}>
         {children}
       </div>
     </LazyRowContext.Provider>

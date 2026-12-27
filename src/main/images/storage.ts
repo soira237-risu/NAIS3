@@ -3,7 +3,17 @@ import { app } from 'electron'
 import { mkdirSync, readdirSync, writeFileSync } from 'fs'
 import { isAbsolute, join, relative } from 'path'
 import sharp from '../sharp'
-import { isThumbnailSource, thumbnailUrl, type ThumbnailSource } from '../../shared/thumbnail-url'
+import {
+  isThumbnailSource,
+  thumbnailUrl,
+  thumbnailWidthParam,
+  type ThumbnailSource
+} from '../../shared/thumbnail-url'
+import {
+  cachedThumbnailVariant,
+  thumbnailVariant,
+  type ThumbnailVariant
+} from './thumbnail-variants'
 import type {
   DirectorMethod,
   HistoryItem,
@@ -145,6 +155,27 @@ export function thumbnailForUrl(url: URL): Buffer | null {
     .prepare(`SELECT thumbnail FROM ${THUMBNAIL_TABLES[source]} WHERE id = ?`)
     .get(id) as { thumbnail: Buffer | null } | undefined
   return row?.thumbnail ?? null
+}
+
+/**
+ * Answers a `thumbnailUrl()` request: the stored webp, or with `&w=` a smaller copy of it (see
+ * thumbnail-variants.ts). A copy is only used for URLs that carry their content version `v`,
+ * which is part of the copy's cache key; on any problem with a copy the stored thumbnail is
+ * answered. Null when the row has no thumbnail.
+ */
+export async function thumbnailForRequest(url: URL): Promise<ThumbnailVariant | null> {
+  const width = thumbnailWidthParam(url)
+  const version = url.searchParams.get('v')
+  const key =
+    width && version
+      ? `${url.searchParams.get('thumb')}:${url.searchParams.get('id')}:${version}:${width}`
+      : null
+  const hit = key ? cachedThumbnailVariant(key) : null
+  if (hit) return hit
+  const stored = thumbnailForUrl(url)
+  if (!stored) return null
+  const variant = key && width ? await thumbnailVariant(key, stored, width) : null
+  return variant ?? { data: stored, contentType: 'image/webp' }
 }
 
 /** Protocol URL for a row's stored thumbnail, or '' when it has none (callers fall back to the original) */
@@ -400,20 +431,26 @@ const HISTORY_SOURCE = 'images i INDEXED BY idx_images_history'
 
 /**
  * INDEXED BY fails the query when the index is missing, so it is named only after checking that
- * this connection has it (once per connection). Without it the list reads the table as before.
+ * this connection has it (once per connection). Without it the queries read the table as before.
  */
-const historySources = new WeakMap<object, string>()
+const historyIndexes = new WeakMap<object, boolean>()
+
+/** Whether this connection has idx_images_history (migration v21), checked once per connection */
+export function hasHistoryIndex(db: ReturnType<typeof getDb>): boolean {
+  let hasIndex = historyIndexes.get(db)
+  if (hasIndex === undefined) {
+    hasIndex = Boolean(
+      db
+        .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_images_history'`)
+        .get()
+    )
+    historyIndexes.set(db, hasIndex)
+  }
+  return hasIndex
+}
 
 function historySource(db: ReturnType<typeof getDb>): string {
-  let source = historySources.get(db)
-  if (source === undefined) {
-    const hasIndex = db
-      .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_images_history'`)
-      .get()
-    source = hasIndex ? HISTORY_SOURCE : 'images i'
-    historySources.set(db, source)
-  }
-  return source
+  return hasHistoryIndex(db) ? HISTORY_SOURCE : 'images i'
 }
 
 function toHistoryItem(r: HistoryRow): HistoryItem {

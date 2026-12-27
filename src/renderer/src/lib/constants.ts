@@ -72,6 +72,9 @@ export function thumbnailFallback(fallbackPath: string | null | undefined): {
 } {
   return {
     onError: ({ currentTarget: img }) => {
+      // A srcset would keep choosing its own candidates over the fallback src
+      img.removeAttribute('srcset')
+      img.removeAttribute('sizes')
       const fallback = fallbackPath ? imageUrl(fallbackPath) : ''
       if (fallback && img.getAttribute('src') !== fallback) img.src = fallback
       else img.style.visibility = 'hidden'

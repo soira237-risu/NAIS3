@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { brotliDecompressSync, gunzipSync } from 'node:zlib'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { QueueDigest } from '../src/shared/queue-patch'
+import type { QueueItemSummary } from '../src/shared/types'
 
 // The HTTP transport on a real port (0 = any free one), with fake handlers and a fake image
 // protocol registered in the shim's hub.
@@ -16,6 +18,8 @@ type NaisHttpServer = import('../src/server/http/server').NaisHttpServer
 const workDir = mkdtempSync(join(tmpdir(), 'nais3-http-test-'))
 const staticDir = join(workDir, 'client')
 const SECRET = 'top secret outside the client folder'
+/** The queue digest the page computes for these items */
+const digest = (items: QueueItemSummary[]): string => new QueueDigest().of(items)
 
 beforeAll(() => {
   mkdirSync(join(staticDir, 'assets'), { recursive: true })
@@ -318,6 +322,96 @@ describe('server http: events', () => {
     expect(server.events.size).toBe(0)
   })
 
+  it('sends the queue as a snapshot and patches to streams that ask, the whole status to others', async () => {
+    type QueueStatus = import('../src/shared/types').QueueStatus
+    const item = (id: string, state = 'pending'): QueueStatus['items'][number] =>
+      ({ id, state, request: {} }) as QueueStatus['items'][number]
+    const first: QueueStatus = {
+      items: [item('a'), item('c'), item('d')],
+      running: false,
+      delayMs: 600
+    }
+    let now = first
+    const { hub, base, server } = await start({ queueStatus: () => now })
+    const patched = await openEvents(base, 'p&queue=patch')
+    const plain = await openEvents(base, 'q')
+    await vi.waitFor(() => expect(server.events.size).toBe(2))
+    const next: QueueStatus = {
+      items: [item('a', 'generating'), item('c'), item('d'), item('b')],
+      running: true,
+      delayMs: 600
+    }
+    now = next
+    hub.allClients.send('queue:changed', next)
+    await patched.waitFor(3)
+    await plain.waitFor(2)
+    expect(patched.frames.slice(1).map(({ event, data }) => [event, JSON.parse(data)])).toEqual([
+      ['queue:snapshot', { seq: 1, status: first, digest: digest(first.items) }],
+      [
+        'queue:patch',
+        {
+          seq: 2,
+          running: true,
+          delayMs: 600,
+          items: [item('a', 'generating'), item('b')],
+          digest: digest(next.items)
+        }
+      ]
+    ])
+    expect(plain.frames.slice(1)).toEqual([{ event: 'queue:changed', data: JSON.stringify(next) }])
+
+    // A change the server did not broadcast reaches the open stream before a new one starts
+    now = { ...next, items: next.items.slice(1) }
+    const late = await openEvents(base, 'r&queue=patch')
+    await late.waitFor(2)
+    await patched.waitFor(4)
+    expect(JSON.parse(patched.frames[3].data)).toEqual({
+      seq: 3,
+      running: true,
+      delayMs: 600,
+      removed: ['a'],
+      digest: digest(now.items)
+    })
+    expect(JSON.parse(late.frames[1].data)).toEqual({
+      seq: 3,
+      status: now,
+      digest: digest(now.items)
+    })
+    expect(plain.frames).toHaveLength(2)
+    patched.close()
+    plain.close()
+    late.close()
+  })
+
+  it('starts a patch stream with the whole status when the queue was not known yet', async () => {
+    const { hub, base, server } = await start()
+    const patched = await openEvents(base, 'p&queue=patch')
+    await vi.waitFor(() => expect(server.events.size).toBe(1))
+    const first = {
+      items: [{ id: 'a', state: 'pending', request: {} }],
+      running: false,
+      delayMs: 0
+    }
+    hub.allClients.send('queue:changed', first)
+    hub.allClients.send('queue:changed', { ...first, running: true })
+    await patched.waitFor(3)
+    expect(patched.frames.slice(1).map(({ event, data }) => [event, JSON.parse(data)])).toEqual([
+      [
+        'queue:patch',
+        {
+          seq: 1,
+          running: false,
+          delayMs: 0,
+          items: first.items,
+          replace: true,
+          digest: digest(first.items)
+        }
+      ],
+      ['queue:patch', { seq: 2, running: true, delayMs: 0, digest: digest(first.items) }]
+    ])
+    patched.close()
+  })
+
   it('sends keep-alive comments', async () => {
     const { base } = await start({ keepAliveMs: 30 })
     const response = await fetch(`${base}/api/events?client=k`)
@@ -331,6 +425,55 @@ describe('server http: events', () => {
     expect(text).toContain('retry: 2000')
     expect(text).toContain(': keep-alive')
     await reader.cancel()
+  })
+
+  it('sends previews inline to streams that do not ask to pull them, as before', async () => {
+    const { hub, base, port, server } = await start()
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])
+    const step = (stepIx: number, previewPng?: string): Record<string, unknown> => ({
+      id: 'item-1',
+      stepIx,
+      totalSteps: 3,
+      ...(previewPng === undefined ? {} : { previewPng })
+    })
+    // An old page (no parameter), one that asks for something else, and a new page
+    const old = await openEvents(base, 'old')
+    const other = await openEvents(base, 'other&previews=push')
+    const puller = await openEvents(base, 'new&previews=pull')
+    await vi.waitFor(() => expect(server.events.size).toBe(3))
+
+    hub.emitBroadcast('generation:progress', [step(1, png.toString('base64'))])
+    hub.emitBroadcast('generation:progress', [step(2)])
+    hub.emitBroadcast('generation:progress', [step(3, Buffer.from('second').toString('base64'))])
+    for (const stream of [old, other, puller]) await stream.waitFor(4)
+
+    // Exactly the frames the server sent before previews could be pulled
+    const inline = [
+      step(1, png.toString('base64')),
+      step(2),
+      step(3, Buffer.from('second').toString('base64'))
+    ].map((payload) => ({ event: 'generation:progress', data: JSON.stringify(payload) }))
+    expect(old.frames.slice(1)).toEqual(inline)
+    expect(other.frames.slice(1)).toEqual(inline)
+    expect(puller.frames.slice(1).map((frame) => JSON.parse(frame.data))).toEqual([
+      { id: 'item-1', stepIx: 1, totalSteps: 3, previewSeq: 1 },
+      step(2),
+      { id: 'item-1', stepIx: 3, totalSteps: 3, previewSeq: 2 }
+    ])
+
+    // The newest preview is there to pull, for as long as something generates
+    const preview = await fetch(`${base}/api/preview`)
+    expect(preview.status).toBe(200)
+    expect(preview.headers.get('content-type')).toBe('image/png')
+    expect(preview.headers.get('x-nais-preview-seq')).toBe('2')
+    expect(preview.headers.get('x-nais-preview-id')).toBe('item-1')
+    expect(Buffer.from(await preview.arrayBuffer()).toString()).toBe('second')
+    hub.emitBroadcast('queue:changed', [{ items: [{ id: 'item-1', state: 'done' }] }])
+    expect((await fetch(`${base}/api/preview`)).status).toBe(404)
+    expect((await raw(port, 'GET', '/api/preview', { origin: 'http://evil.example' })).status).toBe(
+      403
+    )
+    for (const stream of [old, other, puller]) stream.close()
   })
 })
 
