@@ -160,14 +160,19 @@ export function deletePreset(id: number): void {
 }
 
 // ── 씬 ──────────────────────────────────────────────────
-/** 프리셋별 목록 (썸네일은 씬당 1장만 조인 — 수만 장이어도 가벼움) */
-export function listScenes(presetId: number): Scene[] {
-  // 카드 썸네일: 즐겨찾기가 있으면 최상단(최신) 즐겨찾기, 없으면 최신 이미지 (NAIS2 방식)
-  // The cover row is looked up once and joined. Because favorites sort first, the cover
-  // is a favorite exactly when the scene has one, so it also answers has_favorite.
-  const rows = getDb()
-    .prepare(
-      `SELECT s.id, s.preset_id, s.name, s.prompt, s.negative_prompt, s.width, s.height, s.reserve_count, s.reserve_json,
+type CardRow = Row & {
+  image_count: number
+  thumb_id: number | null
+  thumb_created_at: string | null
+  thumb_size: number | null
+  thumb_path: string | null
+  has_favorite: number
+}
+
+// 카드 썸네일: 즐겨찾기가 있으면 최상단(최신) 즐겨찾기, 없으면 최신 이미지 (NAIS2 방식)
+// The cover row is looked up once and joined. Because favorites sort first, the cover
+// is a favorite exactly when the scene has one, so it also answers has_favorite.
+const SCENE_CARD_SELECT = `SELECT s.id, s.preset_id, s.name, s.prompt, s.negative_prompt, s.width, s.height, s.reserve_count, s.reserve_json,
               (SELECT COUNT(*) FROM images WHERE scene_id = s.id) AS image_count,
               cover.id AS thumb_id,
               cover.created_at AS thumb_created_at,
@@ -177,18 +182,24 @@ export function listScenes(presetId: number): Scene[] {
        FROM gen_scenes s
        LEFT JOIN images cover ON cover.id = (
          SELECT id FROM images WHERE scene_id = s.id ORDER BY favorite DESC, id DESC LIMIT 1
-       )
-       WHERE s.preset_id = ? ORDER BY s.sort_order, s.id`
-    )
-    .all(presetId) as (Row & {
-    image_count: number
-    thumb_id: number | null
-    thumb_created_at: string | null
-    thumb_size: number | null
-    thumb_path: string | null
-    has_favorite: number
-  })[]
+       )`
+
+/** 프리셋별 목록 (썸네일은 씬당 1장만 조인 — 수만 장이어도 가벼움) */
+export function listScenes(presetId: number): Scene[] {
+  const rows = getDb()
+    .prepare(`${SCENE_CARD_SELECT} WHERE s.preset_id = ? ORDER BY s.sort_order, s.id`)
+    .all(presetId) as CardRow[]
   return rows.map(toScene)
+}
+
+/**
+ * One scene as its card in listScenes() shows it (cover thumbnail, image count, favorite), or null
+ * when it is gone. Lets the renderer refresh the one card a new image or favorite changed instead
+ * of reading the whole list again.
+ */
+export function getSceneCard(id: number): Scene | null {
+  const row = getDb().prepare(`${SCENE_CARD_SELECT} WHERE s.id = ?`).get(id) as CardRow | undefined
+  return row ? toScene(row) : null
 }
 
 /** 씬 프리셋 순서 변경 */
