@@ -116,6 +116,23 @@ describe('server client: image URLs', () => {
     expect(id).toMatch(/^[0-9a-f]{32}$/)
     expect(randomClientId()).not.toBe(id)
   })
+
+  it('marks small settings:set and promptPresets:update writes keepalive for page unload', async () => {
+    const { api, calls } = makeApi({
+      'settings:set': json({}),
+      'promptPresets:update': json({}),
+      'settings:get': json({ result: { value: null } })
+    })
+    await api.invoke('settings:set', { key: 'main_params', value: '{"prompt":"1girl"}' })
+    await api.invoke('promptPresets:update', { id: 1, patch: { prompt: '1girl' } })
+    await api.invoke('settings:get', { key: 'main_params' })
+    await api.invoke('settings:set', { key: 'huge', value: 'x'.repeat(70_000) })
+
+    expect(calls[0].init.keepalive).toBe(true)
+    expect(calls[1].init.keepalive).toBe(true)
+    expect(calls[2].init.keepalive).toBeUndefined()
+    expect(calls[3].init.keepalive).toBeUndefined()
+  })
 })
 
 describe('server client: invoke', () => {

@@ -255,6 +255,12 @@ export function restoreBackupDatabase(
       if (typeof database.mainParams === 'string') {
         setSetting('main_params', database.mainParams)
       }
+      if (included.has('prompt_presets')) {
+        db.prepare("DELETE FROM settings WHERE key = 'prompt_preset_active'").run()
+      }
+      if (included.has('scene_presets')) {
+        db.prepare("DELETE FROM settings WHERE key = 'scene_preset_active'").run()
+      }
     })
     transaction()
     if (replacedSceneIds.length > 0) sceneEvents.emit('deleted', replacedSceneIds)

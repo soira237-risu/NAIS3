@@ -98,7 +98,7 @@ interface GenerationState {
   /** 검색 색인 백필 상태 (null = 아직 모름) */
   searchIndex: SearchIndexStatus | null
 
-  patchRequest: (patch: Partial<GenerationRequest>) => void
+  patchRequest: (patch: Partial<GenerationRequest>, options?: { flush?: boolean }) => void
   setSeedLocked: (locked: boolean) => void
   setBatchCount: (count: number) => void
   setPromptSplitEnabled: (enabled: boolean) => void
@@ -189,11 +189,13 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
   historyFilter: {},
   searchIndex: null,
 
-  patchRequest: (patch) => {
+  patchRequest: (patch, options) => {
     const request = withoutTransientSource({ ...get().request, ...patch })
     set({ request })
-    // 편집도 즉시 영속(디바운스) — 생성 안 하고 재시작해도 롤백되지 않게
-    persistParams(request)
+    // 편집도 즉시 영속(디바운스) — 생성 안 하고 재시작해도 롤백되지 않게.
+    // 프리셋 전환 등은 디바운스 없이 즉시 저장해 활성 프리셋과 main_params가 어긋나지 않게 한다.
+    if (options?.flush) persistParamsNow(request)
+    else persistParams(request)
   },
   setSeedLocked: (seedLocked) => {
     // 시드가 -1(랜덤)인 채로 잠그면 아무것도 고정되지 않음 — 잠그는 순간 시드를 확정
@@ -250,12 +252,20 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
       ...guardKeys.map(read)
     ])
     if (tier) set({ subscriptionTier: tier })
-    set({ promptSplitEnabled: split === '1' })
+    const splitEnabled = split === '1'
+    set({ promptSplitEnabled: splitEnabled })
     const guard = new Map(guardKeys.map((key, i) => [key as string, guardValues[i].value]))
     set({ anlasGuard: readAnlasGuardSettings((key) => guard.get(key)) })
     if (value) {
       try {
-        set({ request: withoutTransientSource({ ...DEFAULT_REQUEST, ...JSON.parse(value) }) })
+        const loaded = withoutTransientSource({ ...DEFAULT_REQUEST, ...JSON.parse(value) })
+        if (
+          splitEnabled &&
+          (!loaded.promptParts || mergePromptParts(loaded.promptParts) !== loaded.prompt)
+        ) {
+          loaded.promptParts = { base: loaded.prompt, additional: '', detail: '' }
+        }
+        set({ request: loaded })
       } catch {
         // 손상된 저장값은 기본값으로
       }
@@ -299,10 +309,9 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
     }
     if (!seedLocked) set({ request: baseRequest })
 
-    // 저장에 실패해도(연결 끊김) 다음 편집이나 생성 때 다시 저장된다
-    void window.nais
-      .invoke('settings:set', { key: 'main_params', value: JSON.stringify(baseRequest) })
-      .catch(() => undefined)
+    // 대기 중인 디바운스 저장을 취소하고 현재 생성 요청과 활성 프리셋 편집을 즉시 반영한다
+    persistParamsNow(baseRequest)
+    runFlushHooks()
     const viewing = get().viewingFilePath
     set((s) => ({
       previewPng: null,
@@ -440,23 +449,81 @@ export function randomSeed(): number {
 /** 파라미터를 settings('main_params')에 디바운스 저장 (편집 중 매 키 입력마다 쓰지 않도록) */
 let persistTimer: ReturnType<typeof setTimeout> | undefined
 let pendingParams: GenerationRequest | null = null
+let lastPersistFailed = false
+const flushHooks = new Set<() => void>()
+
+/** main_params와 함께 즉시 저장할 훅 등록 (예: 활성 프롬프트 프리셋 편집) */
+export function registerBeforeFlushHook(hook: () => void): () => void {
+  flushHooks.add(hook)
+  return () => {
+    flushHooks.delete(hook)
+  }
+}
+
+function runFlushHooks(): void {
+  for (const hook of [...flushHooks]) {
+    try {
+      hook()
+    } catch {
+      // 개별 훅 오류가 나머지 저장을 막지 않게
+    }
+  }
+}
+
+export function hasPendingMainParams(): boolean {
+  return pendingParams !== null || lastPersistFailed
+}
+
+function writeMainParams(request: GenerationRequest): void {
+  if (typeof window === 'undefined' || !window.nais) return
+  void window.nais
+    .invoke('settings:set', {
+      key: 'main_params',
+      value: JSON.stringify(withoutTransientSource(request))
+    })
+    .then(() => {
+      lastPersistFailed = false
+    })
+    .catch(() => {
+      lastPersistFailed = true
+    })
+}
+
 function persistParams(request: GenerationRequest): void {
   pendingParams = request
   clearTimeout(persistTimer)
   persistTimer = setTimeout(flushParams, 400)
 }
-function flushParams(): void {
+
+export function persistParamsNow(request: GenerationRequest): void {
+  clearTimeout(persistTimer)
+  pendingParams = null
+  writeMainParams(request)
+}
+
+export function flushParams(): void {
   clearTimeout(persistTimer)
   if (!pendingParams) return
-  void window.nais.invoke('settings:set', {
-    key: 'main_params',
-    value: JSON.stringify(withoutTransientSource(pendingParams))
-  })
+  const next = pendingParams
   pendingParams = null
+  writeMainParams(next)
 }
-// 프리셋 전환 직후 종료·새로고침하면 활성 프리셋(localStorage, 즉시 저장)과 main_params가 어긋나
-// 다음 시작 때 직전 프리셋 값이 새 활성 프리셋에 자동 저장된다
-if (typeof window !== 'undefined') window.addEventListener('beforeunload', flushParams)
+
+function flushAllPending(): void {
+  flushParams()
+  runFlushHooks()
+}
+
+// 프리셋 전환·편집 직후 종료·새로고침·백그라운드 전환(모바일 포함) 시 미저장 변경이 유실되지 않게 즉시 반영
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', flushAllPending)
+  window.addEventListener('pagehide', flushAllPending)
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushAllPending()
+  })
+}
 
 async function loadHistoryPage(limit: number, reset: boolean): Promise<void> {
   const store = useGenerationStore

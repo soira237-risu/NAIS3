@@ -117,6 +117,11 @@ export class ServerUnreachableError extends Error {
 /** A proxy in front of the server (tailscale serve) answers these while the server is down */
 const PROXY_DOWN_STATUS = new Set([502, 503, 504])
 
+/** Small persistence writes that must survive pagehide/beforeunload/backgrounding in browsers */
+const KEEPALIVE_CHANNELS = new Set(['settings:set', 'promptPresets:update'])
+const KEEPALIVE_MAX_BYTES = 60_000
+const textEncoder = new TextEncoder()
+
 const CLOSED = 2
 
 /**
@@ -202,6 +207,9 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   ): Promise<unknown> {
     let response: Response
     let text: string
+    const bodyText = request === undefined ? '' : JSON.stringify(request)
+    const keepalive =
+      KEEPALIVE_CHANNELS.has(channel) && textEncoder.encode(bodyText).byteLength <= KEEPALIVE_MAX_BYTES
     try {
       response = await options.fetch(`/api/invoke/${encodeURIComponent(channel)}`, {
         method: 'POST',
@@ -210,7 +218,8 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
           'content-type': 'application/json',
           'x-nais-client': clientId
         },
-        body: request === undefined ? '' : JSON.stringify(request),
+        body: bodyText,
+        ...(keepalive ? { keepalive: true } : {}),
         ...(signal ? { signal } : {})
       })
       transfer?.onResponse?.(response)

@@ -42,6 +42,7 @@ import { useDirectorStore } from './stores/director-store'
 import { useFragmentsStore } from './stores/fragments-store'
 import { useCharRefsStore, useVibesStore } from './stores/refs-store'
 import { bindGenerationEvents, useGenerationStore } from './stores/generation-store'
+import { bindPromptPresetEvents, usePromptPresetsStore } from './stores/prompt-presets-store'
 import { bindSceneEvents } from './stores/scenes-store'
 import { bindShortcuts, useShortcutsStore } from './stores/shortcuts-store'
 import { bindUpdateEvents } from './stores/update-store'
@@ -128,6 +129,7 @@ export default function App(): React.JSX.Element {
             setOnboardingView(() => View)
           }),
         useGenerationStore.getState().hydrate(),
+        usePromptPresetsStore.getState().load(),
         useCharactersStore.getState().load(),
         useFragmentsStore.getState().load(),
         useVibesStore.getState().load(),
@@ -139,6 +141,7 @@ export default function App(): React.JSX.Element {
       setTimeout(() => setReady(true), 350)
     })()
     const unbindGen = bindGenerationEvents()
+    const unbindPromptPresets = bindPromptPresetEvents()
     const unbindScene = bindSceneEvents()
     const unbindKeys = bindShortcuts()
     const unbindUpdate = bindUpdateEvents()
@@ -153,6 +156,7 @@ export default function App(): React.JSX.Element {
     window.addEventListener('keydown', onF5)
     return () => {
       unbindGen()
+      unbindPromptPresets()
       unbindScene()
       unbindKeys()
       unbindUpdate()
