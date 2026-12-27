@@ -14,7 +14,12 @@ import type {
 import { getDb } from '../db'
 import { getSetting } from '../db/settings'
 import { indexImage, isSearchAvailable } from '../search/indexer'
-import { buildSearchWhere, HISTORY_SCOPE } from '../search/query'
+import {
+  buildSearchWhere,
+  countFilteredMatches,
+  HISTORY_SCOPE,
+  recountWithoutFts
+} from '../search/query'
 import { compileSearchFilter } from '../../shared/search-query'
 
 /**
@@ -390,6 +395,31 @@ interface HistoryRow {
 const HISTORY_COLUMNS =
   'i.id, i.file_path, length(i.thumbnail) AS thumb_size, i.kind, i.seed, i.created_at'
 
+/**
+ * Every history column (length(thumbnail) included) is in idx_images_history (migration v21).
+ * Named so the rowid lookups of the filtered list also read the index rather than the table row,
+ * whose kind/seed/created_at come after the thumbnail and payload overflow pages.
+ */
+const HISTORY_SOURCE = 'images i INDEXED BY idx_images_history'
+
+/**
+ * INDEXED BY fails the query when the index is missing, so it is named only after checking that
+ * this connection has it (once per connection). Without it the list reads the table as before.
+ */
+const historySources = new WeakMap<object, string>()
+
+function historySource(db: ReturnType<typeof getDb>): string {
+  let source = historySources.get(db)
+  if (source === undefined) {
+    const hasIndex = db
+      .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_images_history'`)
+      .get()
+    source = hasIndex ? HISTORY_SOURCE : 'images i'
+    historySources.set(db, source)
+  }
+  return source
+}
+
 function toHistoryItem(r: HistoryRow): HistoryItem {
   return {
     id: r.id,
@@ -416,19 +446,22 @@ export function listImages(
   const search = isSearchAvailable() ? compileSearchFilter(filter) : null
   if (!search) {
     const rows = db
-      .prepare(`SELECT ${HISTORY_COLUMNS} FROM images i ORDER BY i.id DESC LIMIT ? OFFSET ?`)
+      .prepare(
+        `SELECT ${HISTORY_COLUMNS} FROM ${historySource(db)} ORDER BY i.id DESC LIMIT ? OFFSET ?`
+      )
       .all(limit, offset) as HistoryRow[]
     return { total: unfilteredTotal, unfilteredTotal, items: rows.map(toHistoryItem) }
   }
 
   const where = buildSearchWhere(db, HISTORY_SCOPE, search)
-  const total = db
-    .prepare(`SELECT COUNT(*) FROM image_search_meta m WHERE ${where.sql}`)
-    .pluck()
-    .get(...where.params) as number
+  // 검색어만 걸렸으면 FTS에서 바로 센다 (FTS가 meta와 문서 수까지 맞을 때만)
+  const counted = countFilteredMatches(db, HISTORY_SCOPE, where)
+  let total = counted.total
+  // 맞는 행이 없거나 그 너머의 페이지면 목록을 찾지 않는다 — 한글 검색어는 찾는 것만으로 meta 전체를 훑는다
+  if (offset >= total) return { total, unfilteredTotal, items: [] }
   const rows = db
     .prepare(
-      `SELECT ${HISTORY_COLUMNS} FROM images i
+      `SELECT ${HISTORY_COLUMNS} FROM ${historySource(db)}
        WHERE i.id IN (
          SELECT m.image_id FROM image_search_meta m WHERE ${where.sql}
          ORDER BY m.image_id DESC LIMIT ? OFFSET ?
@@ -436,6 +469,11 @@ export function listImages(
        ORDER BY i.id DESC`
     )
     .all(...where.params, limit, offset) as HistoryRow[]
+  // FTS로 센 수만큼 행이 없으면(FTS에만 남은 문서) 그 수는 틀렸다 — meta로 다시 세어 돌려준다.
+  // FTS로 센 수는 meta로 센 수보다 작을 수 없으므로(meta 쪽도 같은 FTS로 찾는다) 이 쪽만 보면 된다
+  if (counted.fromFts && rows.length < Math.min(limit, total - offset)) {
+    total = recountWithoutFts(db, HISTORY_SCOPE, where)
+  }
   return { total, unfilteredTotal, items: rows.map(toHistoryItem) }
 }
 

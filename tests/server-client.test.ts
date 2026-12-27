@@ -211,7 +211,7 @@ describe('server client: events', () => {
   it('shares one EventSource for this client and parses payloads', async () => {
     const { api, source } = makeApi({})
     expect(FakeEventSource.instances).toHaveLength(1)
-    expect(source().url).toBe('/api/events?client=client-1&queue=patch')
+    expect(source().url).toBe('/api/events?client=client-1&queue=patch&previews=pull')
 
     const progress = vi.fn()
     const progressAgain = vi.fn()
@@ -233,6 +233,69 @@ describe('server client: events', () => {
     source().fire('generation:progress', '{"id":"b","stepIx":2,"totalSteps":2}')
     expect(progress).toHaveBeenCalledTimes(1)
     expect(progressAgain).toHaveBeenCalledTimes(2)
+  })
+
+  it('pulls the newest preview once at a time and drops one that arrives after the item ended', async () => {
+    const png = new Uint8Array([137, 80, 78, 71, 1, 2, 3])
+    let seq = 0
+    let release: (() => void) | null = null
+    const previewCalls: string[] = []
+    const fetchImpl = (async (url: string) => {
+      previewCalls.push(url)
+      seq++
+      if (seq === 1) await new Promise<void>((resolve) => (release = resolve))
+      return new Response(png, {
+        headers: {
+          'x-nais-preview-seq': String(seq === 1 ? 1 : seq === 2 ? 3 : 6),
+          'x-nais-preview-id': 'a'
+        }
+      })
+    }) as unknown as typeof fetch
+    const { api, source } = makeApi({}, { fetch: fetchImpl })
+    const progress = vi.fn()
+    api.on('generation:progress', progress)
+    api.on('queue:changed', () => {})
+    source().fire('queue:changed', '{"items":[{"id":"a","state":"generating"}]}')
+    source().fire('generation:progress', '{"id":"a","stepIx":1,"totalSteps":3,"previewSeq":1}')
+    source().fire('generation:progress', '{"id":"a","stepIx":2,"totalSteps":3,"previewSeq":2}')
+    source().fire('generation:progress', '{"id":"a","stepIx":3,"totalSteps":3,"previewSeq":3}')
+    // Step counters arrive at once; only one preview fetch runs at a time
+    expect(progress.mock.calls.map((call) => call[0])).toEqual([
+      { id: 'a', stepIx: 1, totalSteps: 3 },
+      { id: 'a', stepIx: 2, totalSteps: 3 },
+      { id: 'a', stepIx: 3, totalSteps: 3 }
+    ])
+    expect(previewCalls).toEqual(['/api/preview'])
+    release!()
+    await vi.waitFor(() => expect(previewCalls).toHaveLength(2))
+    await vi.waitFor(() => expect(progress).toHaveBeenCalledTimes(5))
+    // A fetched preview carries the newest step, never an older one
+    expect(progress.mock.calls[3][0]).toEqual({
+      id: 'a',
+      stepIx: 3,
+      totalSteps: 3,
+      previewPng: btoa(String.fromCharCode(...png))
+    })
+
+    // The item is done: a preview fetched after that is not shown
+    seq = 3
+    source().fire('generation:progress', '{"id":"a","stepIx":3,"totalSteps":3,"previewSeq":5}')
+    source().fire('queue:changed', '{"items":[{"id":"a","state":"done"}]}')
+    await vi.waitFor(() => expect(previewCalls).toHaveLength(3))
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(progress).toHaveBeenCalledTimes(6)
+  })
+
+  it('hands on a preview a server sends inline (one from before pulling) without fetching', async () => {
+    const fetchImpl = vi.fn() as unknown as typeof fetch
+    const { api, source } = makeApi({}, { fetch: fetchImpl })
+    const progress = vi.fn()
+    api.on('generation:progress', progress)
+    source().fire('queue:changed', '{"items":[{"id":"a","state":"generating"}]}')
+    source().fire('generation:progress', '{"id":"a","stepIx":1,"totalSteps":3,"previewPng":"iVBO"}')
+    expect(progress).toHaveBeenCalledWith({ id: 'a', stepIx: 1, totalSteps: 3, previewPng: 'iVBO' })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 
   it('re-reads queue and balance after a reconnect, not on the first connect', async () => {

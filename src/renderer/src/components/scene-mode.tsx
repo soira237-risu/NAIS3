@@ -30,7 +30,15 @@ import {
 } from '@dnd-kit/core'
 import { arrayMove, rectSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sortable'
 import { AnimatePresence, motion } from 'motion/react'
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties
+} from 'react'
 import type { Scene, SceneCast } from '@shared/types'
 import { RESOLUTIONS, imageUrl, thumbnailFallback } from '../lib/constants'
 import { hasDesktopShell } from '../lib/compact'
@@ -61,8 +69,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip'
 
 export function SceneMode(): React.JSX.Element {
-  const scenes = useScenesStore((s) => s.scenes)
-  const selectedId = useScenesStore((s) => s.selectedId)
+  // 열린 씬만 본다 — 다른 씬 카드가 바뀌어도(생성된 이미지마다) 이 화면 전체를 다시 그리지 않는다
+  const selected = useScenesStore((s) =>
+    s.selectedId == null ? null : (s.scenes.find((x) => x.id === s.selectedId) ?? null)
+  )
   const loadPresets = useScenesStore((s) => s.loadPresets)
 
   useEffect(() => {
@@ -70,7 +80,6 @@ export function SceneMode(): React.JSX.Element {
     void loadCasts() // 출연 목록 복원 (1회)
   }, [loadPresets])
 
-  const selected = scenes.find((s) => s.id === selectedId) ?? null
   if (selected) return <SceneDetail scene={selected} />
   return <SceneGrid />
 }
@@ -352,9 +361,7 @@ function IconBtn({
 let savedGridScroll = 0
 
 function SceneGrid(): React.JSX.Element {
-  const scenes = useScenesStore((s) => s.scenes)
   const activePresetId = useScenesStore((s) => s.activePresetId)
-  const create = useScenesStore((s) => s.create)
   const editMode = useScenesStore((s) => s.editMode)
   const setEditMode = useScenesStore((s) => s.setEditMode)
   const columns = useScenesStore((s) => s.columns)
@@ -363,45 +370,7 @@ function SceneGrid(): React.JSX.Element {
   const setCardOrientation = useScenesStore((s) => s.setCardOrientation)
   const adjustReserveAll = useScenesStore((s) => s.adjustReserveAll)
   const clearReserveAll = useScenesStore((s) => s.clearReserveAll)
-  const reorder = useScenesStore((s) => s.reorder)
   const t = useT()
-  // 폰 폭은 열 수 설정(공유·저장값)을 건드리지 않고 2열로 본다
-  const compact = useCompactLayout()
-
-  // 스크롤 위치 복원 — 마운트 직후 + 씬 목록이 늦게 로드된 경우 한 번 더
-  const scrollRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = savedGridScroll
-  }, [])
-  useEffect(() => {
-    const el = scrollRef.current
-    if (el && savedGridScroll > 0 && el.scrollTop === 0) el.scrollTop = savedGridScroll
-  }, [scenes.length])
-
-  // 드래그 재정렬 (마우스는 5px 이동해야 시작 — 클릭과 구분. 손가락은 편집 모드에서만 길게 눌러서).
-  // DragOverlay 사용: 드래그 중엔 가벼운 클론이 커서를 따라가고 원본은 숨겨 프레임 저하 방지
-  const sensors = useDragSensors(5)
-  const [dragScene, setDragScene] = useState<Scene | null>(null)
-  const onDragStart = (e: DragStartEvent): void => {
-    signalTouchDragStart(e)
-    setDragScene(scenes.find((s) => `scene-${s.id}` === e.active.id) ?? null)
-  }
-  const onDragEnd = (e: DragEndEvent): void => {
-    setDragScene(null)
-    const { active, over } = e
-    if (!over || active.id === over.id) return
-    const ids = scenes.map((s) => `scene-${s.id}`)
-    const from = ids.indexOf(String(active.id))
-    const to = ids.indexOf(String(over.id))
-    if (from < 0 || to < 0) return
-    void reorder(arrayMove(scenes, from, to).map((s) => s.id))
-  }
-
-  // Streaming: only the scene being generated. The card subscribes to the preview frame itself,
-  // so per-step frames re-render that one card instead of the whole sortable grid
-  const generatingSceneId = useGenerationStore(
-    (s) => s.queue?.items.find((i) => i.state === 'generating')?.request.sceneId ?? null
-  )
 
   const [exporting, setExporting] = useState(false)
   async function exportJson(): Promise<void> {
@@ -433,7 +402,7 @@ function SceneGrid(): React.JSX.Element {
   }
   async function exportZip(): Promise<void> {
     if (exporting) return
-    if (scenes.every((s) => s.imageCount === 0)) {
+    if (useScenesStore.getState().scenes.every((s) => s.imageCount === 0)) {
       toast(t('ui.noImagesToExport'), 'info')
       return
     }
@@ -480,7 +449,7 @@ function SceneGrid(): React.JSX.Element {
           icon={<CalendarX size={16} />}
           tip={t('ui.cancelAllQueued')}
           onClick={async () => {
-            if (!scenes.some((s) => s.reserveCount > 0)) return
+            if (!useScenesStore.getState().scenes.some((s) => s.reserveCount > 0)) return
             if (
               await askConfirm(t('ui.cancelAllQueued'), {
                 confirmLabel: t('ui.clear'),
@@ -557,86 +526,145 @@ function SceneGrid(): React.JSX.Element {
         )}
       </AnimatePresence>
 
-      {/* 카드 그리드 (열 수만큼 폭에 꽉 차게). scrollbar-gutter로 스크롤바 등장 시 밀림 방지 */}
-      <div
-        ref={scrollRef}
-        onScroll={(e) => {
-          savedGridScroll = e.currentTarget.scrollTop
-        }}
-        className="min-h-0 flex-1 overflow-y-auto p-3 no-scrollbar"
-      >
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragStart={onDragStart}
-          onDragCancel={() => setDragScene(null)}
-          onDragEnd={onDragEnd}
-        >
-          <SortableContext
-            items={scenes.map((s) => `scene-${s.id}`)}
-            strategy={rectSortingStrategy}
-          >
-            <LazyRows
-              className="grid gap-3"
-              style={{ gridTemplateColumns: `repeat(${compact ? 2 : columns}, minmax(0, 1fr))` }}
-              restoreScroll={() => savedGridScroll}
-            >
-              {scenes.map((scene) => (
-                <LazyRow
-                  key={scene.id}
-                  keep={scene.id === dragScene?.id}
-                  placeholder={{ aspectRatio: CARD_ASPECT[cardOrientation] }}
-                >
-                  {() => <SceneCard scene={scene} generating={scene.id === generatingSceneId} />}
-                </LazyRow>
-              ))}
-              <button
-                onClick={() => void create(t('ui.newScene'))}
-                className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-line text-faint transition hover:text-accent-ink"
-                style={{ aspectRatio: CARD_ASPECT[cardOrientation] }}
-              >
-                <Plus size={22} />
-                <span className="text-[12px]">{t('ui.addScene')}</span>
-              </button>
-            </LazyRows>
-          </SortableContext>
-          {/* 드래그 중 커서를 따라가는 가벼운 클론 (원본은 숨김) */}
-          <DragOverlay dropAnimation={null}>
-            {dragScene && (
-              <div
-                className="relative overflow-hidden rounded-lg border border-accent bg-surface-2 shadow-2xl"
-                style={{ aspectRatio: CARD_ASPECT[cardOrientation] }}
-              >
-                {dragScene.thumbnailUrl || dragScene.thumbnailPath ? (
-                  <img
-                    src={dragScene.thumbnailUrl || imageUrl(dragScene.thumbnailPath!)}
-                    className="h-full w-full object-cover"
-                    draggable={false}
-                    alt=""
-                  />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center bg-paper text-faint">
-                    <ImageOff size={26} strokeWidth={1.3} />
-                  </div>
-                )}
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-6">
-                  <div className="truncate text-[13px] font-semibold text-white drop-shadow">
-                    {dragScene.name}
-                  </div>
-                </div>
-              </div>
-            )}
-          </DragOverlay>
-        </DndContext>
-        {scenes.length === 0 && (
-          <p className="mt-6 text-center text-[13px] text-faint">
-            {t('ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6')}
-          </p>
-        )}
-      </div>
+      <SceneCards />
     </div>
   )
 }
+
+/**
+ * 그리드의 카드 부분 (스크롤 상자, 끌어서 정렬, 칸). 씬 목록은 여기서만 구독한다 — 생성된 이미지마다 scenes가
+ * 바뀌어도 툴바(툴팁·팝오버)는 다시 그리지 않는다
+ */
+const SceneCards = memo(function SceneCards(): React.JSX.Element {
+  const scenes = useScenesStore((s) => s.scenes)
+  const create = useScenesStore((s) => s.create)
+  const columns = useScenesStore((s) => s.columns)
+  const cardOrientation = useScenesStore((s) => s.cardOrientation)
+  const reorder = useScenesStore((s) => s.reorder)
+  const t = useT()
+  // 폰 폭은 열 수 설정(공유·저장값)을 건드리지 않고 2열로 본다
+  const compact = useCompactLayout()
+
+  // 스크롤 위치 복원 — 마운트 직후 + 씬 목록이 늦게 로드된 경우 한 번 더
+  const scrollRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = savedGridScroll
+  }, [])
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el && savedGridScroll > 0 && el.scrollTop === 0) el.scrollTop = savedGridScroll
+  }, [scenes.length])
+
+  // dnd-kit은 items가 새 배열이면 끌 수 있는 카드를 전부 다시 그린다. 생성된 이미지는 scenes 배열을 바꾸지만
+  // 순서는 그대로이므로, id 순서가 바뀔 때만 새 배열을 준다
+  const idKey = scenes.map((s) => s.id).join(',')
+  const sortableIds = useMemo(
+    () => (idKey ? idKey.split(',').map((id) => `scene-${id}`) : []),
+    [idKey]
+  )
+
+  // 드래그 재정렬 (마우스는 5px 이동해야 시작 — 클릭과 구분. 손가락은 편집 모드에서만 길게 눌러서).
+  // DragOverlay 사용: 드래그 중엔 가벼운 클론이 커서를 따라가고 원본은 숨겨 프레임 저하 방지
+  const sensors = useDragSensors(5)
+  const [dragScene, setDragScene] = useState<Scene | null>(null)
+  const onDragStart = (e: DragStartEvent): void => {
+    signalTouchDragStart(e)
+    setDragScene(scenes.find((s) => `scene-${s.id}` === e.active.id) ?? null)
+  }
+  const onDragEnd = (e: DragEndEvent): void => {
+    setDragScene(null)
+    const { active, over } = e
+    if (!over || active.id === over.id) return
+    const ids = scenes.map((s) => `scene-${s.id}`)
+    const from = ids.indexOf(String(active.id))
+    const to = ids.indexOf(String(over.id))
+    if (from < 0 || to < 0) return
+    void reorder(arrayMove(scenes, from, to).map((s) => s.id))
+  }
+
+  // Streaming: only the scene being generated. The card subscribes to the preview frame itself,
+  // so per-step frames re-render that one card instead of the whole sortable grid
+  const generatingSceneId = useGenerationStore(
+    (s) => s.queue?.items.find((i) => i.state === 'generating')?.request.sceneId ?? null
+  )
+
+  // 카드 그리드 (열 수만큼 폭에 꽉 차게). scrollbar-gutter로 스크롤바 등장 시 밀림 방지
+  return (
+    <div
+      ref={scrollRef}
+      onScroll={(e) => {
+        savedGridScroll = e.currentTarget.scrollTop
+      }}
+      className="min-h-0 flex-1 overflow-y-auto p-3 no-scrollbar"
+    >
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragStart={onDragStart}
+        onDragCancel={() => setDragScene(null)}
+        onDragEnd={onDragEnd}
+      >
+        <SortableContext items={sortableIds} strategy={rectSortingStrategy}>
+          <LazyRows
+            className="grid gap-3"
+            style={{ gridTemplateColumns: `repeat(${compact ? 2 : columns}, minmax(0, 1fr))` }}
+            restoreScroll={() => savedGridScroll}
+          >
+            {groupRows(scenes).map((rows, i) => (
+              <SceneGridRows
+                key={i}
+                rows={rows}
+                keepId={idIn(rows, dragScene?.id)}
+                generatingId={idIn(rows, generatingSceneId)}
+                orientation={cardOrientation}
+              />
+            ))}
+            <button
+              onClick={() => void create(t('ui.newScene'))}
+              className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-line text-faint transition hover:text-accent-ink"
+              style={{ aspectRatio: CARD_ASPECT[cardOrientation] }}
+            >
+              <Plus size={22} />
+              <span className="text-[12px]">{t('ui.addScene')}</span>
+            </button>
+          </LazyRows>
+        </SortableContext>
+        {/* 드래그 중 커서를 따라가는 가벼운 클론 (원본은 숨김) */}
+        <DragOverlay dropAnimation={null}>
+          {dragScene && (
+            <div
+              className="relative overflow-hidden rounded-lg border border-accent bg-surface-2 shadow-2xl"
+              style={{ aspectRatio: CARD_ASPECT[cardOrientation] }}
+            >
+              {dragScene.thumbnailUrl || dragScene.thumbnailPath ? (
+                <img
+                  src={dragScene.thumbnailUrl || imageUrl(dragScene.thumbnailPath!)}
+                  className="h-full w-full object-cover"
+                  draggable={false}
+                  alt=""
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-paper text-faint">
+                  <ImageOff size={26} strokeWidth={1.3} />
+                </div>
+              )}
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2 pb-1.5 pt-6">
+                <div className="truncate text-[13px] font-semibold text-white drop-shadow">
+                  {dragScene.name}
+                </div>
+              </div>
+            </div>
+          )}
+        </DragOverlay>
+      </DndContext>
+      {scenes.length === 0 && (
+        <p className="mt-6 text-center text-[13px] text-faint">
+          {t('ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6')}
+        </p>
+      )}
+    </div>
+  )
+})
 
 /** 편집 모드 일괄 작업 바 */
 function BulkBar(): React.JSX.Element {
@@ -875,6 +903,89 @@ function reserveBadges(
   return out
 }
 
+/**
+ * React는 한 칸이 바뀌어도(스트리밍 프레임, 새 이미지) 그 칸까지 가는 길의 형제를 모두 훑는다. 칸 수천 개가
+ * 한 부모 아래 있으면 프레임마다 수천 개를 훑으므로, 칸을 묶음으로 나눠 그 수를 줄인다. 묶음은 Fragment라서
+ * DOM은 그대로 한 그리드다
+ */
+const ROW_GROUP = 100
+
+function groupRows(scenes: Scene[]): Scene[][] {
+  const groups: Scene[][] = []
+  for (let i = 0; i < scenes.length; i += ROW_GROUP) groups.push(scenes.slice(i, i + ROW_GROUP))
+  return groups
+}
+
+/** 묶음 안에 그 씬이 있으면 그 id, 없으면 null — 다른 묶음은 다시 그리지 않게 */
+function idIn(rows: Scene[], id: number | null | undefined): number | null {
+  return id != null && rows.some((s) => s.id === id) ? id : null
+}
+
+type SceneGridRowsProps = {
+  rows: Scene[]
+  keepId: number | null
+  generatingId: number | null
+  orientation: keyof typeof CARD_ASPECT
+}
+
+const SceneGridRows = memo(
+  function SceneGridRows({
+    rows,
+    keepId,
+    generatingId,
+    orientation
+  }: SceneGridRowsProps): React.JSX.Element {
+    return (
+      <>
+        {rows.map((scene) => (
+          <SceneGridRow
+            key={scene.id}
+            scene={scene}
+            keep={scene.id === keepId}
+            orientation={orientation}
+            generating={scene.id === generatingId}
+          />
+        ))}
+      </>
+    )
+  },
+  // 묶음은 그릴 때마다 새로 자르므로 배열이 아니라 안의 씬을 비교한다
+  (a: SceneGridRowsProps, b: SceneGridRowsProps) =>
+    a.keepId === b.keepId &&
+    a.generatingId === b.generatingId &&
+    a.orientation === b.orientation &&
+    a.rows.length === b.rows.length &&
+    a.rows.every((scene, i) => scene === b.rows[i])
+)
+
+/**
+ * 그리드의 한 칸. memo라서 씬 하나가 바뀌면(새 이미지, 개수, 생성 중 표시) 그 칸만 다시 그린다 — 씬이
+ * 수천 개인 프리셋에서 이미지마다 칸을 전부 다시 그리지 않는다
+ */
+const SceneGridRow = memo(function SceneGridRow({
+  scene,
+  keep,
+  orientation,
+  generating
+}: {
+  scene: Scene
+  keep: boolean
+  orientation: keyof typeof CARD_ASPECT
+  generating: boolean
+}): React.JSX.Element {
+  return (
+    <LazyRow keep={keep} placeholder={{ aspectRatio: CARD_ASPECT[orientation] }}>
+      {() => (
+        // 격자 칸 안에서는 카드를 따로 배치할 수 없다(브라우저가 격자 전체를 다시 잰다). 평범한 블록으로 한 번
+        // 감싸야 카드의 크기·레이아웃 격리(contain)가 먹는다 — 카드 안이 바뀌어도 그 카드만 다시 잰다
+        <div className="min-w-0">
+          <SceneCard scene={scene} generating={generating} />
+        </div>
+      )}
+    </LazyRow>
+  )
+})
+
 // dnd-kit useSortable은 렌더 중 ref/listener props를 JSX에 전달하는 것이 공식 사용 패턴이다.
 /* eslint-disable react-hooks/refs */
 const SceneCard = memo(function SceneCard({
@@ -940,7 +1051,9 @@ const SceneCard = memo(function SceneCard({
           // 손가락 끌기는 편집 모드에서만 — 평소엔 그리드를 스크롤하던 손가락이 카드를 옮기지 않는다
           {...(editMode ? sortable.listeners : mouseDragListeners(sortable.listeners))}
           className={cn(
-            'group relative touch-manipulation overflow-hidden rounded-lg border bg-surface-2 transition',
+            // contain: 크기는 비율(aspect-ratio)과 칸 폭으로만 정해진다 — 안의 변화(새 이미지, 배지, 스피너)가
+            // 수천 칸짜리 그리드를 다시 배치하게 하지 않는다
+            'group relative touch-manipulation overflow-hidden rounded-lg border bg-surface-2 transition [contain:size_layout]',
             editMode && checked ? 'border-accent ring-2 ring-accent/40' : 'border-line',
             sortable.isDragging && 'shadow-xl'
           )}
@@ -955,9 +1068,10 @@ const SceneCard = memo(function SceneCard({
         >
           {/* 배경 이미지 (생성 중이면 스트리밍 프리뷰) */}
           {src ? (
+            // absolute: 새 이미지가 로드돼 원본 크기가 바뀌어도 그 변화가 카드 밖(그리드)으로 번지지 않는다
             <img
               src={src}
-              className="h-full w-full cursor-pointer object-cover"
+              className="absolute inset-0 h-full w-full cursor-pointer object-cover"
               draggable={false}
               {...thumbnailFallback(scene.thumbnailPath)}
               alt=""
@@ -968,52 +1082,58 @@ const SceneCard = memo(function SceneCard({
             </div>
           )}
 
-          {/* 생성 준비 중(프리뷰 뜨기 전) 스피너 */}
-          {generating && !live && (
-            <div className="absolute inset-0 grid place-items-center bg-black/40">
+          {/* 생성 준비 중(프리뷰 뜨기 전) 스피너. 덮개는 늘 두고 보이기만 바꾼다 — 위치 지정 상자(absolute)를
+              넣고 빼면 브라우저가 수천 칸짜리 그리드 전체를 다시 배치한다 */}
+          <div
+            className={cn(
+              'absolute inset-0 grid place-items-center bg-black/40',
+              !(generating && !live) && 'invisible'
+            )}
+          >
+            {generating && !live && (
               <Loader2 size={28} className="animate-spin text-white" strokeWidth={2} />
-            </div>
-          )}
+            )}
+          </div>
 
           {/* 예약 배지 — 좌측 상단 세로 스택: 사이드바 예약(빨강) + 출연별 고유색.
               출연이 많으면 카드 아래로 뚫고 나가므로 4개까지만 보이고 나머지는 +n 요약 */}
-          {scene.reserveCount > 0 &&
-            (() => {
-              const badges = reserveBadges(scene, casts)
-              const shown = badges.slice(0, 4)
-              const rest = badges.slice(4)
-              return (
-                <div className="absolute left-1.5 top-1.5 flex flex-col items-start gap-1">
-                  {shown.map((b) => (
-                    <span
-                      key={b.key}
-                      className={cn(
-                        'grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[12px] font-bold shadow',
-                        b.deleted
-                          ? 'bg-black/60 text-white/80'
-                          : b.color === null
-                            ? 'bg-danger text-on-danger'
-                            : 'text-white'
-                      )}
-                      style={b.color ? { backgroundColor: b.color } : undefined}
-                      title={t('ui.valueValueImages', reserveBadgeLabel(b, t), b.count)}
-                    >
-                      {b.count}
-                    </span>
-                  ))}
-                  {rest.length > 0 && (
-                    <span
-                      className="grid h-6 min-w-6 place-items-center rounded-full bg-black/60 px-1.5 text-[11px] font-bold text-white shadow"
-                      title={rest
-                        .map((b) => t('ui.valueValueImages', reserveBadgeLabel(b, t), b.count))
-                        .join('\n')}
-                    >
-                      +{rest.length}
-                    </span>
-                  )}
-                </div>
-              )
-            })()}
+          {/* 상자는 예약이 없어도 둔다 (위와 같은 이유) — 예약이 0이 되면 배지만 빠진다 */}
+          {(() => {
+            const badges = scene.reserveCount > 0 ? reserveBadges(scene, casts) : []
+            const shown = badges.slice(0, 4)
+            const rest = badges.slice(4)
+            return (
+              <div className="absolute left-1.5 top-1.5 flex flex-col items-start gap-1">
+                {shown.map((b) => (
+                  <span
+                    key={b.key}
+                    className={cn(
+                      'grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-[12px] font-bold shadow',
+                      b.deleted
+                        ? 'bg-black/60 text-white/80'
+                        : b.color === null
+                          ? 'bg-danger text-on-danger'
+                          : 'text-white'
+                    )}
+                    style={b.color ? { backgroundColor: b.color } : undefined}
+                    title={t('ui.valueValueImages', reserveBadgeLabel(b, t), b.count)}
+                  >
+                    {b.count}
+                  </span>
+                ))}
+                {rest.length > 0 && (
+                  <span
+                    className="grid h-6 min-w-6 place-items-center rounded-full bg-black/60 px-1.5 text-[11px] font-bold text-white shadow"
+                    title={rest
+                      .map((b) => t('ui.valueValueImages', reserveBadgeLabel(b, t), b.count))
+                      .join('\n')}
+                  >
+                    +{rest.length}
+                  </span>
+                )}
+              </div>
+            )
+          })()}
 
           {/* 우측 상단 — 편집 모드 체크박스 / 일반 3점 메뉴 */}
           {editMode ? (

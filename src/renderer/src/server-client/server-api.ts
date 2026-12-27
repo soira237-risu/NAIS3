@@ -27,6 +27,12 @@ import {
 // server answers (nais-image://local/?...) are rewritten to the same-origin /media route.
 
 export { MEDIA_PATH, NAIS_IMAGE_PREFIX, toMediaUrl } from '@shared/media-url'
+/** Must match src/server/http/previews.ts */
+export const PREVIEW_PATH = '/api/preview'
+const PREVIEW_SEQ_HEADER = 'x-nais-preview-seq'
+const PREVIEW_ID_HEADER = 'x-nais-preview-id'
+/** Asks the event stream for `previewSeq` in place of inline pictures */
+const PREVIEW_PULL_QUERY = 'previews=pull'
 
 /** JSON.parse that rewrites every image URL string, at any depth. */
 export function parseServerJson(text: string): unknown {
@@ -132,6 +138,14 @@ export const QUEUE_MISMATCH_WINDOW_MS = 5 * 60_000
  */
 export const AWAY_MS = 5000
 const RESYNC_TIMEOUT_MS = 15_000
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  }
+  return btoa(binary)
+}
 
 /** A random id for this page (crypto.randomUUID needs a secure context; plain http may not be). */
 export function randomClientId(): string {
@@ -270,6 +284,76 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
     }
   }
 
+  // Generation previews (src/server/http/previews.ts): the event says a newer one exists; it is
+  // fetched when no fetch is running, so a slow link gets fewer previews instead of a backlog.
+  // An event with the picture inline (a server from before this) is handed on as it is
+  let previewWanted = 0
+  let previewHave = 0
+  let previewFetching = false
+  /** The newest progress event per generation, so a fetched preview never moves the step back */
+  let lastProgress: { id: string; stepIx: number; totalSteps: number } | null = null
+  /** Items the newest queue event shows generating; a late preview of any other is dropped */
+  let generating = new Set<string>()
+
+  function onProgress(payload: unknown): void {
+    const progress = payload as {
+      id?: unknown
+      stepIx?: unknown
+      totalSteps?: unknown
+      previewSeq?: unknown
+    } | null
+    if (!progress || typeof progress.previewSeq !== 'number' || typeof progress.id !== 'string') {
+      emit('generation:progress', payload)
+      return
+    }
+    const { previewSeq, ...rest } = progress
+    lastProgress = {
+      id: progress.id,
+      stepIx: Number(progress.stepIx),
+      totalSteps: Number(progress.totalSteps)
+    }
+    generating.add(progress.id)
+    emit('generation:progress', rest)
+    previewWanted = Math.max(previewWanted, previewSeq)
+    if (!previewFetching) void pullPreviews()
+  }
+
+  async function pullPreviews(): Promise<void> {
+    previewFetching = true
+    try {
+      while (previewHave < previewWanted) {
+        const response = await options.fetch(PREVIEW_PATH, { cache: 'no-store' })
+        if (!response.ok) {
+          // Nothing to show any more (the generation ended); the body is empty
+          void response.body?.cancel().catch(() => {})
+          return
+        }
+        const seq = Number(response.headers.get(PREVIEW_SEQ_HEADER))
+        const id = response.headers.get(PREVIEW_ID_HEADER)
+        const bytes = new Uint8Array(await response.arrayBuffer())
+        // The server only ever has its newest one; an older or repeated answer ends the round
+        if (!Number.isFinite(seq) || seq <= previewHave) return
+        previewHave = seq
+        if (!id || !generating.has(id) || lastProgress?.id !== id) continue
+        emit('generation:progress', { ...lastProgress, previewPng: toBase64(bytes) })
+      }
+    } catch (error) {
+      console.warn('nais preview: could not load the generation preview:', error)
+    } finally {
+      previewFetching = false
+    }
+  }
+
+  function noteQueue(payload: unknown): void {
+    const items = (payload as { items?: { id?: unknown; state?: unknown }[] } | null)?.items
+    if (!Array.isArray(items)) return
+    generating = new Set(
+      items.flatMap((item) =>
+        item?.state === 'generating' && typeof item.id === 'string' ? [item.id] : []
+      )
+    )
+  }
+
   function emit(channel: string, payload: unknown): void {
     const set = listeners.get(channel)
     if (!set) return
@@ -291,8 +375,12 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
         console.error(`nais event '${channel}' carried invalid JSON:`, error)
         return
       }
-      if (channel === 'queue:changed') queueEvents++
-      emit(channel, payload)
+      if (channel === 'queue:changed') {
+        queueEvents++
+        noteQueue(payload)
+      }
+      if (channel === 'generation:progress') onProgress(payload)
+      else emit(channel, payload)
     }
   }
 
@@ -330,6 +418,7 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
         return
       }
       queueBase = { seq: frame.seq, status: frame.status }
+      noteQueue(frame.status)
     }
   }
 
@@ -381,6 +470,7 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
       }
       queueBase = next
       queueEvents++
+      noteQueue(next.status)
       emit('queue:changed', next.status)
     }
   }
@@ -425,7 +515,10 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
       clearTimeout(timer)
     }
     emit('events:missed', {} satisfies IpcEventMap['events:missed'])
-    if (status !== undefined && queueEvents === eventsBefore) emit('queue:changed', status)
+    if (status !== undefined && queueEvents === eventsBefore) {
+      noteQueue(status)
+      emit('queue:changed', status)
+    }
     return true
   }
 
@@ -460,9 +553,12 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
     }
     source?.close()
     queueBase = null
+    previewWanted = 0
+    previewHave = 0
+    lastProgress = null
     const patches = queuePatchesOff ? '' : `&${QUEUE_PATCH_PARAM}=${QUEUE_PATCH_VALUE}`
     const current = options.createEventSource(
-      `/api/events?client=${encodeURIComponent(clientId)}${patches}`
+      `/api/events?client=${encodeURIComponent(clientId)}${patches}&${PREVIEW_PULL_QUERY}`
     )
     source = current
     options.onEventSource?.(current)
