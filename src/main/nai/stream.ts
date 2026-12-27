@@ -15,12 +15,76 @@ export interface StreamHandlers {
   onData?: () => void
 }
 
+/**
+ * Received bytes that have not been parsed yet. Chunks are kept as they came and each message is
+ * copied out once, so a message of several MB that arrives in thousands of small chunks costs one
+ * copy instead of one copy of everything buffered so far per chunk.
+ */
+class ChunkQueue {
+  private chunks: Uint8Array[] = []
+  /** Bytes of chunks[0] already taken */
+  private offset = 0
+  length = 0
+
+  push(chunk: Uint8Array): void {
+    if (chunk.length === 0) return
+    this.chunks.push(chunk)
+    this.length += chunk.length
+  }
+
+  /** Big-endian int32 at the start, without taking it. Needs length >= 4 */
+  peekInt32(): number {
+    let value = 0
+    let chunk = 0
+    let at = this.offset
+    for (let i = 0; i < 4; i++) {
+      while (at >= this.chunks[chunk].length) {
+        chunk++
+        at = 0
+      }
+      value = (value << 8) | this.chunks[chunk][at++]
+    }
+    return value
+  }
+
+  /** Takes the first n bytes (n <= length) */
+  take(n: number): Uint8Array {
+    const first = this.chunks[0]
+    if (first.length - this.offset >= n) {
+      // The whole range is in one chunk: no copy
+      const out = first.subarray(this.offset, this.offset + n)
+      this.offset += n
+      this.length -= n
+      if (this.offset === first.length) {
+        this.chunks.shift()
+        this.offset = 0
+      }
+      return out
+    }
+    const out = new Uint8Array(n)
+    let filled = 0
+    while (filled < n) {
+      const chunk = this.chunks[0]
+      const count = Math.min(chunk.length - this.offset, n - filled)
+      out.set(chunk.subarray(this.offset, this.offset + count), filled)
+      filled += count
+      this.offset += count
+      if (this.offset === chunk.length) {
+        this.chunks.shift()
+        this.offset = 0
+      }
+    }
+    this.length -= n
+    return out
+  }
+}
+
 export async function readImageStream(
   body: ReadableStream<Uint8Array>,
   handlers: StreamHandlers = {}
 ): Promise<Buffer> {
   const reader = body.getReader()
-  let buffer = new Uint8Array(0)
+  const buffer = new ChunkQueue()
   let finalImage: Buffer | null = null
 
   try {
@@ -32,20 +96,17 @@ export async function readImageStream(
       const { done, value } = await reader.read()
       if (value) {
         handlers.onData?.()
-        const merged = new Uint8Array(buffer.length + value.length)
-        merged.set(buffer)
-        merged.set(value, buffer.length)
-        buffer = merged
+        buffer.push(value)
 
         while (buffer.length >= 4) {
-          const length = (buffer[0] << 24) | (buffer[1] << 16) | (buffer[2] << 8) | buffer[3]
+          const length = buffer.peekInt32()
           if (length <= 0 || length > 50_000_000) {
             throw new NaiDeliveryError(t('ui.invalidStreamMessageLengthValue', length), 'unknown')
           }
           if (buffer.length < 4 + length) break
 
-          const message = buffer.slice(4, 4 + length)
-          buffer = buffer.slice(4 + length)
+          buffer.take(4)
+          const message = buffer.take(length)
 
           const decoded = msgpackDecode(message) as Record<string, unknown>
           const eventType = decoded.event_type ?? decoded.event

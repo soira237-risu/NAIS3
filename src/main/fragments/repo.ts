@@ -8,7 +8,8 @@ import { folderListRepo } from '../db/folders'
 import { maxSortOrder } from '../db/sql'
 import { sanitizeFileName } from '../fs-utils'
 import { t } from '../i18n'
-import { fragmentSourceFrom, type FragmentSource } from './processor'
+import { normalizeFragmentPath } from '../../shared/fragment-path'
+import { contentToLines, type FragmentSource } from './processor'
 
 const folderList = folderListRepo({ folders: 'fragment_folders', items: 'fragments' })
 
@@ -98,10 +99,56 @@ export const {
   remove: deleteFragmentFolder
 } = folderList
 
-/** 치환기에 물릴 조회 소스 — 생성 시점마다 DB에서 신선하게 읽는다 */
+/**
+ * 치환기에 물릴 조회 소스 — 생성 시점마다 DB에서 신선하게 읽는다.
+ *
+ * 토큰 카운트(입력이 멈출 때마다)와 대기열 항목마다 불리므로 조각 전체를 읽지 않는다.
+ * 첫 조회 때 이름·폴더만으로 경로 → id 표를 만들고, 실제로 참조된 조각의 내용만 읽어 줄로 나눈다.
+ * 조각을 참조하지 않는 프롬프트는 DB를 전혀 읽지 않는다. 경로 규칙과 겹치는 경로의 우선순위
+ * (목록 순서상 뒤의 것이 이김)는 예전처럼 전체를 읽던 때와 같다.
+ * 소스는 한 번의 동기 치환 안에서만 쓰이므로 그사이 조각이 바뀌지 않는다.
+ */
 export function fragmentSource(): FragmentSource {
-  const { folders, items } = listFragments()
-  return fragmentSourceFrom(folders, items)
+  let idByPath: Map<string, number> | null = null
+  const linesById = new Map<number, string[]>()
+
+  const pathIndex = (): Map<string, number> => {
+    if (idByPath) return idByPath
+    const db = getDb()
+    const folderName = new Map(
+      (
+        db.prepare('SELECT id, name FROM fragment_folders').all() as { id: number; name: string }[]
+      ).map((f) => [f.id, f.name])
+    )
+    const rows = db
+      .prepare('SELECT id, name, folder_id FROM fragments ORDER BY sort_order, id')
+      .all() as { id: number; name: string; folder_id: number | null }[]
+    idByPath = new Map()
+    for (const f of rows) {
+      // 참조 측(normalizePath)과 동일하게 trim — 이름/폴더에 공백이 섞여도 <이름>과 매칭되게
+      idByPath.set(normalizeFragmentPath(f.name), f.id)
+      const folder = f.folder_id != null ? folderName.get(f.folder_id) : null
+      if (folder) idByPath.set(normalizeFragmentPath(`${folder}/${f.name}`), f.id)
+    }
+    return idByPath
+  }
+
+  return {
+    getLines: (path) => {
+      const id = pathIndex().get(path)
+      if (id === undefined) return null
+      let lines = linesById.get(id)
+      if (!lines) {
+        const content = getDb()
+          .prepare('SELECT content FROM fragments WHERE id = ?')
+          .pluck()
+          .get(id) as string | undefined
+        lines = contentToLines(content ?? '')
+        linesById.set(id, lines)
+      }
+      return lines
+    }
+  }
 }
 
 /** txt/zip 가져오기 (다중 선택). txt=파일명이 조각 이름, zip=안의 txt들을 일괄 가져오기 */

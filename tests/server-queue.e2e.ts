@@ -194,6 +194,13 @@ describe('a server that is killed while it generates', () => {
       await until(async () => (await historyTotal(second)) === 1, 'the held scene image')
       const { scene } = await invoke<{ scene: Scene }>(second.base, 'scenes:get', { id: sceneId })
       expect(scene.name).toBe('Balcony')
+      // scenes:get answers the card as scenes:list shows it, so one card can be refreshed alone
+      expect(scene.imageCount).toBe(1)
+      expect(scene.thumbnailUrl).toMatch(/^nais-image:/)
+      const listed = await invoke<{ items: Scene[] }>(second.base, 'scenes:list', {
+        presetId: scene.presetId
+      })
+      expect(listed.items.find((item) => item.id === sceneId)).toEqual(scene)
       expect(await reserved(second)).toBe(2)
     } finally {
       await second.stop()
