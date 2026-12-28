@@ -17,14 +17,19 @@ export async function importBackup(): Promise<boolean> {
     return false
   }
   toast(r.summary, 'success')
+  try {
+    localStorage.removeItem('prompt_preset_active')
+  } catch {
+    // 스토리지 제한 환경에서는 무시
+  }
   void useCharactersStore.getState().load()
   void useFragmentsStore.getState().load()
   void useVibesStore.getState().load()
   void useCharRefsStore.getState().load()
-  void usePromptPresetsStore.getState().load()
   void useScenesStore.getState().loadPresets()
   useLibraryStore.getState().openStack(null)
-  // 메인 프롬프트가 바뀌었으면 재하이드레이트
-  if (r.needsPromptReload) void useGenerationStore.getState().hydrate()
+  // 메인 프롬프트가 바뀌었으면 먼저 복원한 뒤 프리셋을 읽어 활성 프리셋 판정이 일치하게 한다
+  if (r.needsPromptReload) await useGenerationStore.getState().hydrate()
+  void usePromptPresetsStore.getState().load()
   return true
 }

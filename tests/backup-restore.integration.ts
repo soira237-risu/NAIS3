@@ -125,4 +125,52 @@ describe('backup database restore', () => {
     const importedRoot = join(imageRoot, '_imported')
     expect(existsSync(importedRoot) ? readdirSync(importedRoot) : []).toEqual([])
   })
+
+  it('clears active preset pointers when restoring prompt or scene preset tables', () => {
+    db.exec(`
+      CREATE TABLE prompt_presets (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        negative_prompt TEXT NOT NULL,
+        params_json TEXT,
+        prompt_parts_json TEXT,
+        sort_order INTEGER NOT NULL
+      );
+      CREATE TABLE scene_presets (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        sort_order INTEGER NOT NULL
+      );
+      INSERT INTO settings VALUES ('prompt_preset_active', '99');
+      INSERT INTO settings VALUES ('scene_preset_active', '88');
+    `)
+    restoreBackupDatabase({
+      version: 1,
+      includedTables: ['prompt_presets', 'scene_presets'],
+      tables: {
+        prompt_presets: [
+          {
+            id: 1,
+            name: 'Restored',
+            prompt: '1girl',
+            negative_prompt: '',
+            params_json: null,
+            prompt_parts_json: null,
+            sort_order: 0
+          }
+        ],
+        scene_presets: [{ id: 1, name: 'Default', sort_order: 0 }]
+      },
+      mainParams: '{"prompt":"1girl"}',
+      files: []
+    })
+
+    expect(
+      db.prepare("SELECT value FROM settings WHERE key = 'prompt_preset_active'").pluck().get()
+    ).toBeUndefined()
+    expect(
+      db.prepare("SELECT value FROM settings WHERE key = 'scene_preset_active'").pluck().get()
+    ).toBeUndefined()
+  })
 })

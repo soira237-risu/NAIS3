@@ -8,7 +8,14 @@ import { t } from '../lib/i18n'
 import { useCharactersStore } from './characters-store'
 import { mergePromptParts, useGenerationStore } from './generation-store'
 import { useLayoutStore } from './layout-store'
-import { pickPresetParams, usePromptPresetsStore } from './prompt-presets-store'
+import {
+  clearPendingPresetSync,
+  normalizePresetParts,
+  pickPresetParams,
+  runWithoutPresetAutoSync,
+  syncActivePromptPreset,
+  usePromptPresetsStore
+} from './prompt-presets-store'
 import { useVibesStore } from './refs-store'
 import { toast } from './toast-store'
 
@@ -201,16 +208,26 @@ export const useMetadataStore = create<MetadataState>((set, get) => ({
     const patch = metadataRequestPatch(m, sel, gen.promptSplitEnabled)
 
     // 프롬프트를 적용하면 새 프리셋으로 담는다 — 활성 프리셋을 덮어쓰지 않게 (자동 저장 구조).
-    // 새 프리셋이 만들어지기 전에 자동 저장이 돌 수 있으니 활성 프리셋부터 해제한다
+    // 이전 활성 프리셋의 대기 중 편집을 먼저 반영하고, 새 프리셋이 만들어지기 전에 자동 저장이 돌지 않게 해제한다
     const asNewPreset = patch.prompt !== undefined || patch.negativePrompt !== undefined
-    if (asNewPreset) usePromptPresetsStore.getState().setActive(null)
-    gen.patchRequest(patch)
+    if (asNewPreset) {
+      void syncActivePromptPreset()
+      clearPendingPresetSync()
+      usePromptPresetsStore.getState().setActive(null)
+      runWithoutPresetAutoSync(() => gen.patchRequest(patch, { flush: true }))
+    } else {
+      gen.patchRequest(patch)
+    }
     if (asNewPreset) {
       const req = useGenerationStore.getState().request
+      const parts = gen.promptSplitEnabled ? normalizePresetParts(req.promptParts) : null
       void usePromptPresetsStore
         .getState()
         .create(t('ui.importedPreset'), req.prompt, req.negativePrompt, pickPresetParams(req))
-        .then((id) => usePromptPresetsStore.getState().setActive(id))
+        .then(async (id) => {
+          if (parts) await usePromptPresetsStore.getState().update(id, { promptParts: parts })
+          usePromptPresetsStore.getState().setActive(id)
+        })
     }
     if (sel.seed && m.seed != null) gen.setSeedLocked(true)
     if (sel.characters) {

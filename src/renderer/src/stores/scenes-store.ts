@@ -10,7 +10,9 @@ import { randomSeed, toCharacterPrompts, useGenerationStore } from './generation
 import { gridSelectionActions, type GridSelectionActions } from './grid-selection'
 
 const PAGE = 80 // 씬 상세 이미지 페이지 크기 (수만 장 대비: 한 번에 전부 로드 금지)
+export const ACTIVE_SCENE_PRESET_KEY = 'scene_preset_active'
 let reserving = false
+let presetSeq = 0 // loadPresets()와 setActivePreset() 사이 순서 보장용
 let loadSeq = 0 // load() 비동기 응답 순서 보장용
 const loadsInFlight = new Set<Promise<unknown>>() // 응답을 기다리는 scenes:list — refreshScenes()는 그 뒤에 카드를 읽는다
 let cardSeq = 0 // refreshScenes()의 씬별 응답 순서 보장용
@@ -173,16 +175,39 @@ export const useScenesStore = create<ScenesState>((set, get) => ({
   favoritesOnly: false,
 
   loadPresets: async () => {
-    const { items } = await window.nais.invoke('scenePresets:list', undefined)
+    const seq = presetSeq
+    const [{ items }, { value: storedActive }] = await Promise.all([
+      window.nais.invoke('scenePresets:list', undefined),
+      window.nais.invoke('settings:get', { key: ACTIVE_SCENE_PRESET_KEY })
+    ])
     set({ presets: items })
-    if (!items.some((p) => p.id === get().activePresetId) && items[0]) {
+    if (seq === presetSeq) {
+      const parsed = storedActive ? Number(storedActive) : NaN
+      const stored =
+        Number.isInteger(parsed) && parsed > 0 ? items.find((p) => p.id === parsed) : undefined
+      const nextId =
+        stored?.id ??
+        (items.some((p) => p.id === get().activePresetId) ? get().activePresetId : items[0]?.id)
+      if (nextId != null) {
+        if (nextId !== get().activePresetId) set({ activePresetId: nextId })
+        if (storedActive !== null && stored?.id !== nextId) {
+          void window.nais
+            .invoke('settings:set', { key: ACTIVE_SCENE_PRESET_KEY, value: String(nextId) })
+            .catch(() => undefined)
+        }
+      }
+    } else if (!items.some((p) => p.id === get().activePresetId) && items[0]) {
       set({ activePresetId: items[0].id })
     }
     await get().load()
   },
   setActivePreset: async (id) => {
+    presetSeq++
     selectionAnchor.current = null
     set({ activePresetId: id, selectedId: null, selection: new Set() })
+    void window.nais
+      .invoke('settings:set', { key: ACTIVE_SCENE_PRESET_KEY, value: String(id) })
+      .catch(() => undefined)
     await get().load()
   },
   createPreset: async (name) => {

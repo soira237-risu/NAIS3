@@ -19,7 +19,14 @@ const WORKSPACE_KEYS = [
   'libraryImages',
   'libraryStacks'
 ] as const satisfies readonly (keyof BrowserState)[]
-const SETTING_KEYS = ['main_params', 'scene_casts', 'prompt_split_enabled', 'ui_language']
+const SETTING_KEYS = [
+  'main_params',
+  'prompt_preset_active',
+  'scene_preset_active',
+  'scene_casts',
+  'prompt_split_enabled',
+  'ui_language'
+]
 
 type Workspace = Pick<BrowserState, (typeof WORKSPACE_KEYS)[number] | 'settings'>
 
