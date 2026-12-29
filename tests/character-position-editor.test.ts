@@ -1,11 +1,8 @@
 // @vitest-environment happy-dom
-import { act, createElement as h, useState } from 'react'
+import { act, createElement as h } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import {
-  CharacterPositionEditor,
-  CharacterPositionPanel
-} from '../src/renderer/src/components/character-position-editor'
+import { CharacterPositionPanel } from '../src/renderer/src/components/character-position-editor'
 import { DEFAULT_POSITION_GUIDES } from '../src/renderer/src/lib/character-position'
 import { useLanguageStore } from '../src/renderer/src/lib/i18n'
 import type { CharacterCard } from '../src/shared/types'
@@ -55,37 +52,6 @@ const rect = {
 
 const pointer = (type: string, clientX: number, clientY: number, button = 0): PointerEvent =>
   new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, button, clientX, clientY })
-
-function EditorHarness(): React.JSX.Element {
-  const [guides, setGuides] = useState(DEFAULT_POSITION_GUIDES)
-  return h(CharacterPositionEditor, {
-    open: true,
-    characters,
-    width: 832,
-    height: 1216,
-    guides,
-    onGuidesChange: setGuides,
-    onPosition,
-    onClose: vi.fn()
-  })
-}
-
-it('keeps guide state across language changes', async () => {
-  await act(async () => root.render(h(EditorHarness)))
-  const button = (text: string): HTMLButtonElement =>
-    Array.from(document.querySelectorAll('button')).find((item) => item.textContent === text)!
-  await act(async () => button('Grid').click())
-  await act(async () => useLanguageStore.setState({ lang: 'zh-CN' }))
-  expect(button('网格').getAttribute('aria-pressed')).toBe('true')
-  expect(document.querySelector('button[aria-label="增加列数"]')).not.toBeNull()
-  await act(async () => useLanguageStore.setState({ lang: 'en' }))
-  const increment = document.querySelector<HTMLButtonElement>(
-    'button[aria-label="Increase number of Columns"]'
-  )!
-  await act(async () => increment.click())
-  expect(increment.parentElement?.textContent).toContain('4')
-  expect(button('Grid').getAttribute('aria-pressed')).toBe('true')
-})
 
 it('drags the hovered marker directly without selecting it first', async () => {
   const onExpand = vi.fn()

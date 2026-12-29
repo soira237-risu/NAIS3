@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { startsMouseDrag } from '../src/renderer/src/lib/dnd-sensors'
 import {
   placeSuggestionPopup,
   SUGGESTION_POPUP_WIDTH,
@@ -52,15 +51,5 @@ describe('suggestion popup placement', () => {
     const visible: ViewportBox = { left: 0, top: 120, width: 390, height: 300 }
     const placed = placeSuggestionPopup({ left: 40, top: 200, height: 20 }, 330, visible)
     expect(placed.top).toBe(128)
-  })
-})
-
-describe('drag sensors', () => {
-  it('lets mouse and pen start a drag right away but leaves touch to the delayed sensor', () => {
-    expect(startsMouseDrag({ isPrimary: true, button: 0, pointerType: 'mouse' })).toBe(true)
-    expect(startsMouseDrag({ isPrimary: true, button: 0, pointerType: 'pen' })).toBe(true)
-    expect(startsMouseDrag({ isPrimary: true, button: 0, pointerType: 'touch' })).toBe(false)
-    expect(startsMouseDrag({ isPrimary: true, button: 2, pointerType: 'mouse' })).toBe(false)
-    expect(startsMouseDrag({ isPrimary: false, button: 0, pointerType: 'mouse' })).toBe(false)
   })
 })

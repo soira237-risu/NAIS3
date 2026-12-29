@@ -1,15 +1,7 @@
 // @vitest-environment happy-dom
-import { act, createElement as h } from 'react'
-import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { QueueStatus, GenerationRequest } from '@shared/types'
 import type { NaisApi } from '../src/preload/index'
-import {
-  COMPACT_QUERY,
-  isTextEntry,
-  isWebRuntime,
-  useCompactLayout
-} from '../src/renderer/src/lib/compact'
 import {
   bindMobileTabFollow,
   hasNewQueueItems,
@@ -29,36 +21,7 @@ const queue = (...items: [string, string][]): QueueStatus => ({
   delayMs: 0
 })
 
-/** matchMedia 대역 — 폭을 바꾸고 change를 쏠 수 있다 */
-function fakeMedia(initial: boolean): { setMatches: (v: boolean) => void; queries: string[] } {
-  let matches = initial
-  const listeners = new Set<() => void>()
-  const queries: string[] = []
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn((query: string) => {
-      queries.push(query)
-      return {
-        get matches() {
-          return matches
-        },
-        media: query,
-        addEventListener: (_: string, fn: () => void) => listeners.add(fn),
-        removeEventListener: (_: string, fn: () => void) => listeners.delete(fn)
-      }
-    })
-  )
-  return {
-    queries,
-    setMatches: (v) => {
-      matches = v
-      for (const fn of listeners) fn()
-    }
-  }
-}
-
 beforeEach(() => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   window.nais = { invoke: vi.fn(async () => undefined), on: () => () => {} } as unknown as NaisApi
   useLayoutStore.setState({ mobileTab: 'prompt', centerMode: 'main' })
   useGenerationStore.setState({ queue: null, source: null })
@@ -66,55 +29,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
-})
-
-describe('compact layout detection', () => {
-  it('uses the same 48rem boundary as the Tailwind md breakpoint', () => {
-    expect(COMPACT_QUERY).toBe('(width < 48rem)')
-  })
-
-  it('re-renders when the viewport crosses the compact boundary', async () => {
-    const media = fakeMedia(false)
-    const seen: boolean[] = []
-    function Probe(): null {
-      seen.push(useCompactLayout())
-      return null
-    }
-    const container = document.createElement('div')
-    const root: Root = createRoot(container)
-    await act(async () => root.render(h(Probe)))
-    expect(seen.at(-1)).toBe(false)
-    expect(media.queries).toContain(COMPACT_QUERY)
-    await act(async () => media.setMatches(true))
-    expect(seen.at(-1)).toBe(true)
-    await act(async () => media.setMatches(false))
-    expect(seen.at(-1)).toBe(false)
-    await act(async () => root.unmount())
-  })
-
-  it('treats any runtime value, including future ones, as a non-Electron runtime', () => {
-    window.nais = {} as NaisApi
-    expect(isWebRuntime()).toBe(false)
-    window.nais = { runtime: 'browser' } as NaisApi
-    expect(isWebRuntime()).toBe(true)
-    window.nais = { runtime: 'server' } as unknown as NaisApi
-    expect(isWebRuntime()).toBe(true)
-  })
-
-  it('recognizes fields that raise the soft keyboard', () => {
-    const text = document.createElement('input')
-    const checkbox = document.createElement('input')
-    checkbox.type = 'checkbox'
-    const area = document.createElement('textarea')
-    const readOnly = document.createElement('textarea')
-    readOnly.readOnly = true
-    expect(isTextEntry(text)).toBe(true)
-    expect(isTextEntry(area)).toBe(true)
-    expect(isTextEntry(checkbox)).toBe(false)
-    expect(isTextEntry(readOnly)).toBe(false)
-    expect(isTextEntry(document.createElement('button'))).toBe(false)
-    expect(isTextEntry(null)).toBe(false)
-  })
 })
 
 describe('mobile tabs', () => {

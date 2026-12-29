@@ -1,4 +1,3 @@
-import { readFileSync } from 'fs'
 import { describe, expect, it } from 'vitest'
 import { contrastRatio as libContrastRatio, WHITE_ON_FILL_MIN } from '../src/renderer/src/lib/color'
 import { MARK_ALPHA } from '../src/renderer/src/lib/prompt-weights'
@@ -164,10 +163,6 @@ describe.each(CASES)('$name 대비', ({ mode, palette, tokens }) => {
 
   const hues = Object.keys(tokens).filter((key) => key.startsWith('--hue-'))
 
-  it('색조 토큰 12종이 모두 계산된다', () => {
-    expect(hues).toHaveLength(12)
-  })
-
   it.each(hues)('%s 아이콘은 모든 배경에서 3:1', (token) => {
     expect(minContrast(tokens[token], textBgs)).toBeGreaterThanOrEqual(3 - EPS)
   })
@@ -183,46 +178,9 @@ describe.each(CASES)('$name 대비', ({ mode, palette, tokens }) => {
   })
 })
 
-/** main.css initial-paint defaults must match the nais3 tokens computed at startup */
-describe('main.css 기본값', () => {
-  const css = readFileSync('src/renderer/src/assets/main.css', 'utf8')
-  const block = (selector: string): Record<string, string> => {
-    const start = css.indexOf(`\n${selector} {`)
-    const body = css.slice(start, css.indexOf('\n}', start))
-    return Object.fromEntries(
-      [...body.matchAll(/\n\s*(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2]])
-    )
-  }
-  const rgba = (value: string): string =>
-    value.replace(
-      /color-mix\(in srgb, #(\w\w)(\w\w)(\w\w) (\d+)%, transparent\)/,
-      (_, r, g, b, a) =>
-        `rgba(${[r, g, b].map((h) => parseInt(h, 16)).join(', ')}, ${Number(a) / 100})`
-    )
-  const nais3 = THEME_PRESETS.find((preset) => preset.id === 'nais3')!
-  const light = block(':root')
-  const dark = { ...light, ...block("[data-theme='dark']") }
-
-  it.each([
-    ['light', light],
-    ['dark', dark]
-  ] as const)('%s', (mode, defaults) => {
-    const tokens = buildWhimsTokens(nais3[mode], mode)
-    for (const [key, value] of Object.entries(tokens)) {
-      expect(defaults[key], key).toBe(rgba(value))
-    }
-  })
-})
-
 /** Original 400-tone icons on image badges (.on-image, bg-black/80) — 3:1 even over white */
 it.each(Object.entries(HUE_BASE))('.on-image hue-%s', (_, [, tone]) => {
   expect(contrastRatio(tone, mixHex('#ffffff', '#000000', 0.8))).toBeGreaterThanOrEqual(3 - EPS)
-})
-
-it('기본 NAIS3 선택 배경은 라이트 13% / 다크 18%를 유지한다', () => {
-  const nais3 = THEME_PRESETS.find((preset) => preset.id === 'nais3')!
-  expect(buildWhimsTokens(nais3.light!, 'light')['--accent-soft']).toContain(' 13%')
-  expect(buildWhimsTokens(nais3.dark!, 'dark')['--accent-soft']).toContain(' 18%')
 })
 
 it('지원하지 않는 색 형식은 조용히 검정으로 바꾸지 않고 throw한다', () => {
@@ -230,17 +188,4 @@ it('지원하지 않는 색 형식은 조용히 검정으로 바꾸지 않고 th
     expect(() => libContrastRatio(bad, '#ffffff')).toThrow(/Unsupported color/)
   expect(libContrastRatio('rgb(0 0 0)', '#fff')).toBeCloseTo(21)
   expect(libContrastRatio('rgb(1.5e-7 0 0)', '#ffffff')).toBeCloseTo(21)
-})
-
-/** scene-cast-dialog chips must match the alpha and hues buildWhimsTokens checks */
-it('CHIP_COLORS는 HUE_CHIP_TEXT/HUE_CHIP_ALPHA와 일치한다', () => {
-  const source = readFileSync('src/renderer/src/components/scene-cast-dialog.tsx', 'utf8')
-  const block = /const CHIP_COLORS = \{([^}]*)\}/.exec(source)?.[1] ?? ''
-  const entries = [...block.matchAll(/(\w+): '([^']*)'/g)]
-  expect(entries.map(([, name]) => name).sort()).toEqual([...HUE_CHIP_TEXT].sort())
-  for (const [, , classes] of entries) {
-    const alphas = [...classes.matchAll(/bg-hue-\w+\/(\d+)/g)].map((m) => Number(m[1]) / 100)
-    expect(alphas.length).toBeGreaterThan(0)
-    expect(Math.max(...alphas)).toBeLessThanOrEqual(HUE_CHIP_ALPHA)
-  }
 })

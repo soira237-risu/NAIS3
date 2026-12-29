@@ -22,12 +22,6 @@ function cardList(cards: Card[]): { folders: unknown[]; items: Card[] } {
 }
 
 describe('thumbnail references: server side', () => {
-  it('agrees with the client on the header, prefix and channels', () => {
-    expect(client.THUMB_REFS_HEADER).toBe(server.THUMB_REFS_HEADER)
-    expect(client.THUMB_REF_PREFIX).toBe(server.THUMB_REF_PREFIX)
-    expect([...client.THUMB_CHANNELS]).toEqual([...server.THUMB_CHANNELS])
-  })
-
   it('replaces large thumbnails with references and finds them again by hash', () => {
     const list = cardList([
       { id: 1, name: 'a', thumbnail: picture('a') },

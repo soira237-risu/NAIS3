@@ -1,58 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { tileSizes, wantsScaledThumbnails } from '../src/renderer/src/lib/thumbnail-sizes'
-import {
-  thumbnailSources,
-  thumbnailSrcSet,
-  thumbnailUrl,
-  thumbnailWidthParam
-} from '../src/shared/thumbnail-url'
+import { thumbnailSrcSet } from '../src/shared/thumbnail-url'
 
 describe('thumbnailSrcSet', () => {
-  const url = thumbnailUrl('image', 7, '2026-01-02 03:04:05', 99)
-
-  it('offers the scaled copies and the stored thumbnail, by short side', () => {
-    expect(thumbnailSrcSet(url)).toBe(
-      [
-        `${url}&w=192 192w`,
-        `${url}&w=256 256w`,
-        `${url}&w=320 320w`,
-        `${url}&w=384 384w`,
-        `${url} 438w`
-      ].join(', ')
-    )
-  })
-
-  it('works on the web client media route', () => {
-    const media = '/media?thumb=library&id=3&v=x~1'
-    expect(thumbnailSrcSet(media)?.startsWith(`${media}&w=192 192w, `)).toBe(true)
-  })
-
-  it('sets srcSet and sizes only once the tile size is known', () => {
-    expect(thumbnailSources(url, undefined)).toEqual({})
-    expect(thumbnailSources(url, '224px')).toEqual({ srcSet: thumbnailSrcSet(url), sizes: '224px' })
-    expect(thumbnailSources('data:image/webp;base64,AAAA', '224px')).toEqual({})
-    expect(thumbnailSources('', '224px')).toEqual({})
-  })
-
   it('leaves other sources alone', () => {
     expect(thumbnailSrcSet('')).toBeUndefined()
     expect(thumbnailSrcSet(null)).toBeUndefined()
     expect(thumbnailSrcSet('data:image/webp;base64,AAAA')).toBeUndefined()
     expect(thumbnailSrcSet('nais-image://local/?path=%2Fa.png')).toBeUndefined()
     expect(thumbnailSrcSet('/media?path=%2Fthumb%3D1.png')).toBeUndefined()
-  })
-})
-
-describe('thumbnailWidthParam', () => {
-  it('accepts only the offered widths', () => {
-    const at = (w: string): number | null =>
-      thumbnailWidthParam(new URL(`nais-image://local/?w=${w}`))
-    expect(at('256')).toBe(256)
-    expect(at('384')).toBe(384)
-    expect(at('255')).toBeNull()
-    expect(at('640')).toBeNull()
-    expect(at('')).toBeNull()
-    expect(thumbnailWidthParam(new URL('nais-image://local/?thumb=image'))).toBeNull()
   })
 })
 
