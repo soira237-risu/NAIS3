@@ -1,9 +1,9 @@
 name: Docker
 
-# Server image for the NAS (deploy/Dockerfile). Every run type-checks and tests the source, builds
-# the image and starts it under the deployment's restrictions (deploy/smoke-test.sh). Only a run
-# on `web` pushes, and only the default-Node image that passed the smoke test, to
-# ghcr.io/<owner>/nais3 as `latest` and the commit SHA. `ci/**` branches build and test only.
+# Server image for the NAS (deploy/Dockerfile). Verification and image build/smoke-test run in
+# parallel to cut wall-clock time; only a run on `web` publishes the smoke-tested Node 22 image
+# to ghcr.io/<owner>/nais3 as `latest` and the commit SHA, strictly gated on all verification jobs
+# and `image` passing. `ci/**` branches verify, build, and smoke-test without publishing.
 on:
   push:
     branches: [web, 'ci/**']
@@ -126,12 +126,8 @@ jobs:
 
   image:
     name: Image (Node ${{ matrix.node }})
-    needs: [verify-typecheck, verify-unit, verify-db, verify-server]
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -140,7 +136,6 @@ jobs:
         # binary crashes (SIGSEGV) on load under Node 20.
         node: ['22', '24']
     env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/nais3
       PUBLISH: ${{ github.ref == 'refs/heads/web' && matrix.node == '22' }}
     steps:
       - uses: actions/checkout@v7
@@ -165,7 +160,10 @@ jobs:
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=nais3-node${{ matrix.node }}
+          # Node 24 shares Node 22's build-stage cache in addition to its own runtime cache
+          cache-from: |
+            type=gha,scope=nais3-node${{ matrix.node }}
+            type=gha,scope=nais3-node22
           cache-to: type=gha,scope=nais3-node${{ matrix.node }},mode=max
 
       - name: Image size
@@ -178,8 +176,41 @@ jobs:
           EXPECT_VERSION=$(node -p "require('./package.json').version") \
             deploy/smoke-test.sh nais3:test
 
-      - name: Log in to GHCR
+      - name: Export tested image for publish
         if: env.PUBLISH == 'true'
+        run: docker save nais3:test | gzip -1 > "${{ runner.temp }}/nais3-image.tar.gz"
+
+      - name: Upload tested image
+        if: env.PUBLISH == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: nais3-image
+          path: ${{ runner.temp }}/nais3-image.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: Publish to GHCR
+    needs: [verify-typecheck, verify-unit, verify-db, verify-server, image]
+    if: github.ref == 'refs/heads/web'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/nais3
+    steps:
+      - name: Download tested image
+        uses: actions/download-artifact@v8
+        with:
+          name: nais3-image
+          path: ${{ runner.temp }}
+
+      - name: Load tested image
+        run: gunzip -c "${{ runner.temp }}/nais3-image.tar.gz" | docker load
+
+      - name: Log in to GHCR
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -187,7 +218,6 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push
-        if: env.PUBLISH == 'true'
         run: |
           image=$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')
           for tag in latest "$GITHUB_SHA"; do
