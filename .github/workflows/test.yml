@@ -40,8 +40,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  typecheck-unit:
-    name: Typecheck & unit tests
+  typecheck:
+    name: Typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -51,9 +51,9 @@ jobs:
         with:
           node-version: '22'
           cache: pnpm
-      # Unit tests and tsc never launch Electron, so skip downloading the Electron binary.
+      # tsc never launches Electron, so skip downloading the Electron binary.
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Run typecheck and unit tests in parallel
+      - name: Run typecheck:node and typecheck:web in parallel
         run: |
           log_dir=$(mktemp -d)
           pids=() titles=()
@@ -66,7 +66,6 @@ jobs:
 
           start "typecheck:node" pnpm run typecheck:node
           start "typecheck:web" pnpm run typecheck:web
-          start "vitest unit" pnpm exec vitest run
 
           failed=0
           for i in "${!pids[@]}"; do
@@ -81,6 +80,21 @@ jobs:
             fi
           done
           exit "$failed"
+
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+      # Unit tests never launch Electron, so skip downloading the Electron binary.
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm exec vitest run
 
   db:
     name: SQLite integration
