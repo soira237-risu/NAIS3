@@ -21,6 +21,7 @@ import {
   ThumbRefsError,
   type ThumbCache
 } from './thumb-cache'
+import { UnsavedEdits } from './unsaved-edits'
 
 // window.nais for the web client of the NAIS3 server (src/server). invoke() is a POST to
 // /api/invoke/<channel>, on() listens on one shared EventSource (/api/events), and image URLs in
@@ -189,6 +190,8 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
   let lastQueueMismatchAt = Number.NEGATIVE_INFINITY
   let hiddenAt: number | null = null
   let lastBalanceAt = Number.NEGATIVE_INFINITY
+  /** Edits the server did not answer to; settled before the stores read their state again */
+  const unsaved = new UnsavedEdits()
 
   function unreachable(channel: string, cause: unknown): ServerUnreachableError {
     options.connection?.requestFailed()
@@ -245,6 +248,27 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
     transfer?.onBody?.(body)
     // { result: undefined } arrives as {}
     return body.result
+  }
+
+  /** An invoke of the app: its reads and writes are followed for edits that did not get through */
+  async function invokeTracked(channel: string, request: unknown): Promise<unknown> {
+    const write = unsaved.begin(channel, request)
+    try {
+      const result = await (options.thumbCache && THUMB_CHANNELS.has(channel)
+        ? invokeCardList(channel, request)
+        : invokeRemote(channel, request))
+      write?.saved()
+      unsaved.learn(channel, request, result)
+      return result
+    } catch (error) {
+      if (error instanceof ServerUnreachableError) {
+        write?.unreachable()
+        // The event stream may have survived what this request did not: then nothing else would
+        // bring the page back to the server
+        if (write && resyncTimer === undefined) retryResync()
+      } else write?.refused()
+      throw error
+    }
   }
 
   async function fetchThumbs(channel: string, hashes: string[]): Promise<Record<string, string>> {
@@ -487,6 +511,7 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
    */
   function resync(): Promise<void> {
     clearTimeout(resyncTimer)
+    resyncTimer = undefined
     if (resyncing) {
       resyncAgain = true
       return resyncing
@@ -517,6 +542,14 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
       if (error instanceof ServerUnreachableError) return false
     } finally {
       clearTimeout(timer)
+    }
+    if (unsaved.size > 0 || unsaved.pending > 0) {
+      try {
+        await unsaved.flush((channel, request) => invokeTracked(channel, request))
+      } catch (error) {
+        console.warn('nais resync: saving earlier edits failed:', error)
+        if (error instanceof ServerUnreachableError) return false
+      }
     }
     emit('events:missed', {} satisfies IpcEventMap['events:missed'])
     if (status !== undefined && queueEvents === eventsBefore) {
@@ -627,10 +660,7 @@ export function createServerApi(options: ServerApiOptions): ServerNaisApi {
         return (await viaFiles(request, remote)) as IpcInvokeMap[C]['res']
       }
       options.beforeInvoke?.(channel, request)
-      if (options.thumbCache && THUMB_CHANNELS.has(channel)) {
-        return (await invokeCardList(channel, request)) as IpcInvokeMap[C]['res']
-      }
-      return (await invokeRemote(channel, request)) as IpcInvokeMap[C]['res']
+      return (await invokeTracked(channel, request)) as IpcInvokeMap[C]['res']
     },
     on<C extends keyof IpcEventMap>(
       channel: C,

@@ -412,6 +412,34 @@ describe('server http: events', () => {
     patched.close()
   })
 
+  it('tells the other pages what one of them changed, and only that', async () => {
+    const { hub, base } = await start()
+    for (const channel of ['settings:set', 'chars:update', 'chars:list', 'scenes:exportZip']) {
+      hub.registerHandler(channel, () => undefined)
+    }
+    hub.registerHandler('frags:update', () => {
+      throw new Error('refused')
+    })
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const phone = await openEvents(base, 'phone')
+    const pc = await openEvents(base, 'pc')
+    const from = { 'x-nais-client': 'phone' }
+    await post(base, 'settings:set', { key: 'main_params', value: '{}' }, from)
+    await post(base, 'settings:set', { key: 'gen_delay_ms', value: '1' }, from)
+    await post(base, 'chars:list', undefined, from)
+    await post(base, 'scenes:exportZip', { presetId: 1 }, from)
+    await post(base, 'frags:update', { id: 1, patch: {} }, from)
+    await post(base, 'chars:update', { id: 1, patch: {} }, from)
+    const changes = (stream: EventStream): string[] =>
+      stream.frames.filter((f) => f.event === 'data:changed').map((f) => f.data)
+    await vi.waitFor(() => expect(changes(pc)).toHaveLength(2))
+    expect(changes(pc)).toEqual(['{"scope":"prompt"}', '{"scope":"chars"}'])
+    expect(changes(phone)).toEqual([])
+    quiet.mockRestore()
+    phone.close()
+    pc.close()
+  })
+
   it('sends keep-alive comments', async () => {
     const { base } = await start({ keepAliveMs: 30 })
     const response = await fetch(`${base}/api/events?client=k`)

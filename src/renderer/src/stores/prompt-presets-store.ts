@@ -9,6 +9,8 @@ import {
   useGenerationStore
 } from './generation-store'
 import { t } from '../lib/i18n'
+import { sameValue } from '../lib/list-merge'
+import { followRemote } from '../lib/remote-follow'
 
 export const ACTIVE_PROMPT_PRESET_KEY = 'prompt_preset_active'
 
@@ -213,7 +215,8 @@ let transitionSeq = 0
 let suppressAutoSyncDepth = 0
 let syncTimer: ReturnType<typeof setTimeout> | undefined
 let pendingSync = false
-let lastSyncFailed = false
+/** 응답을 기다리는 프리셋 저장 수 */
+let updatesInFlight = 0
 
 export function isPresetAutoSyncSuppressed(): boolean {
   return suppressAutoSyncDepth > 0
@@ -272,17 +275,16 @@ export async function syncActivePromptPreset(): Promise<void> {
         params,
         ...(promptParts !== undefined ? { promptParts } : {})
       })
-      lastSyncFailed = false
       // 다른 탭이 활성 프리셋을 바꿨더라도 방금 저장한 편집과 활성 프리셋을 일치시킨다
       persistActivePresetSetting(p.id)
     } catch {
-      lastSyncFailed = true
+      // 웹: 답을 못 받은 저장은 server-client/unsaved-edits가 연결이 돌아온 뒤 마무리한다
     }
   }
 }
 
 export function flushActivePromptPreset(): void {
-  if (!pendingSync && !lastSyncFailed) return
+  if (!pendingSync) return
   void syncActivePromptPreset()
 }
 
@@ -313,51 +315,71 @@ export async function applyPromptPreset(id: number): Promise<boolean> {
   return true
 }
 
-/** 백그라운드에서 돌아온 웹 클라이언트가 다른 기기/탭에서 바뀐 프리셋·프롬프트를 안전하게 따라잡는다 */
+/**
+ * 다른 기기에서 바뀐 프리셋·프롬프트를 따라잡는다 (웹) — 다른 기기가 저장했을 때('data:changed')와
+ * 백그라운드·연결 끊김에서 돌아왔을 때('events:missed'). 여기서 고치던 것은 먼저 저장된다.
+ */
 export function bindPromptPresetEvents(): () => void {
   const unhookFlush = registerBeforeFlushHook(flushActivePromptPreset)
-  const offMissed = window.nais.on('events:missed', () => {
-    const presetState = usePromptPresetsStore.getState()
-    const genState = useGenerationStore.getState()
-    if (!presetState.loaded || !genState.hydrated) return
-    if (pendingSync || lastSyncFailed || hasPendingMainParams()) return
-    const seq = activeSeq
-    void Promise.all([
-      window.nais.invoke('promptPresets:list', undefined),
-      window.nais.invoke('settings:get', { key: ACTIVE_PROMPT_PRESET_KEY }),
-      window.nais.invoke('settings:get', { key: 'main_params' }),
-      window.nais.invoke('settings:get', { key: 'prompt_split_enabled' })
-    ])
-      .then(([{ items }, { value: storedActive }, { value: mainParamsRaw }, { value: splitRaw }]) => {
-        if (seq !== activeSeq || pendingSync || lastSyncFailed || hasPendingMainParams()) return
-        const latestGen = useGenerationStore.getState()
-        const splitEnabled = splitRaw !== null ? splitRaw === '1' : latestGen.promptSplitEnabled
-        const remoteRequest = parseMainParams(mainParamsRaw, splitEnabled)
-        const requestSnapshot = remoteRequest ?? latestGen.request
-        const resolved = resolveLoadedActivePresetId(
-          items,
-          storedActive,
-          readLocalActivePreset(),
-          requestSnapshot
-        )
-        runWithoutPresetAutoSync(() => {
-          usePromptPresetsStore.setState({ presets: items, activeId: resolved.activeId })
-          if (resolved.shouldPersist) persistActivePresetSetting(resolved.activeId)
-          else writeLocalActivePreset(resolved.activeId)
-          if (
-            remoteRequest &&
-            (JSON.stringify(remoteRequest) !== JSON.stringify(latestGen.request) ||
-              splitEnabled !== latestGen.promptSplitEnabled)
-          ) {
-            useGenerationStore.setState({ request: remoteRequest, promptSplitEnabled: splitEnabled })
-          }
-        })
+  const follower = followRemote({
+    ready: () => usePromptPresetsStore.getState().loaded && useGenerationStore.getState().hydrated,
+    local: () => {
+      const { presets, activeId } = usePromptPresetsStore.getState()
+      const { request, promptSplitEnabled } = useGenerationStore.getState()
+      return [presets, activeId, request, promptSplitEnabled]
+    },
+    subscribe: (listener) => {
+      const offPresets = usePromptPresetsStore.subscribe(listener)
+      const offGeneration = useGenerationStore.subscribe(listener)
+      return () => {
+        offPresets()
+        offGeneration()
+      }
+    },
+    busy: () => pendingSync || updatesInFlight > 0 || hasPendingMainParams(),
+    read: () =>
+      Promise.all([
+        window.nais.invoke('promptPresets:list', undefined),
+        window.nais.invoke('settings:get', { key: ACTIVE_PROMPT_PRESET_KEY }),
+        window.nais.invoke('settings:get', { key: 'main_params' }),
+        window.nais.invoke('settings:get', { key: 'prompt_split_enabled' })
+      ]),
+    apply: ([{ items }, { value: storedActive }, { value: mainParamsRaw }, { value: splitRaw }]) => {
+      const gen = useGenerationStore.getState()
+      const splitEnabled = splitRaw !== null ? splitRaw === '1' : gen.promptSplitEnabled
+      const remote = parseMainParams(mainParamsRaw, splitEnabled)
+      // 열어 둔 i2i·인페인트의 세기는 이 화면의 것이다
+      if (remote && gen.source) {
+        remote.i2iStrength = gen.request.i2iStrength
+        remote.i2iNoise = gen.request.i2iNoise
+      }
+      // 여기서는 저장하지 않는다 — 저쪽이 아직 저장하는 중이면 반쯤 바뀐 상태를 읽었을 수 있다
+      const { activeId } = resolveLoadedActivePresetId(
+        items,
+        storedActive,
+        readLocalActivePreset(),
+        remote ?? gen.request
+      )
+      runWithoutPresetAutoSync(() => {
+        usePromptPresetsStore.setState({ presets: items, activeId })
+        writeLocalActivePreset(activeId)
+        if (!remote) return
+        if (!sameValue(remote, gen.request) || splitEnabled !== gen.promptSplitEnabled) {
+          useGenerationStore.setState({ request: remote, promptSplitEnabled: splitEnabled })
+        }
       })
-      .catch(() => undefined)
+    }
   })
+  const offChanged = window.nais.on('data:changed', ({ scope }) => {
+    // 가려진 화면은 돌아올 때 'events:missed'로 한꺼번에 읽는다
+    if (scope === 'prompt' && document.visibilityState !== 'hidden') follower.follow()
+  })
+  const offMissed = window.nais.on('events:missed', () => follower.follow(true))
   return () => {
     unhookFlush()
+    offChanged()
     offMissed()
+    follower.stop()
   }
 }
 
@@ -442,7 +464,12 @@ export const usePromptPresetsStore = create<PromptPresetsState>((set, get) => ({
   },
   update: async (id, patch) => {
     set({ presets: get().presets.map((p) => (p.id === id ? { ...p, ...patch } : p)) })
-    await window.nais.invoke('promptPresets:update', { id, patch })
+    updatesInFlight++
+    try {
+      await window.nais.invoke('promptPresets:update', { id, patch })
+    } finally {
+      updatesInFlight--
+    }
   },
   reorder: async (ids) => {
     const byId = new Map(get().presets.map((p) => [p.id, p]))

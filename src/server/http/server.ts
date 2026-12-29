@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { DATA_CHANGED_EVENT } from '../../shared/data-changes'
 import { QUEUE_PATCH_PARAM, QUEUE_PATCH_VALUE } from '../../shared/queue-patch'
 import { HELLO_EVENT, RESTARTING_EVENT } from '../../shared/server-protocol'
 import type { QueueStatus } from '../../shared/types'
 import { invoke, onBroadcast } from '../electron-shim/hub'
+import { changedScope } from './data-changes'
 import { FileTransfer } from './file-transfer'
 import { DEFAULT_BODY_LIMIT, handleInvoke, handleThumbs, sendJson } from './invoke'
 import { serveMedia } from './media'
@@ -152,7 +154,11 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
         bodyLimit,
         senderFor: (clientId) =>
           isValidClientId(clientId) ? events.senderFor(clientId) : undefined,
-        files: files ?? undefined
+        files: files ?? undefined,
+        onInvoked: (channel, request, clientId) => {
+          const scope = changedScope(channel, request)
+          if (scope) events.broadcastToOthers(clientId, DATA_CHANGED_EVENT, { scope })
+        }
       })
       return
     }

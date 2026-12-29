@@ -156,6 +156,16 @@ export class EventStreams {
     for (const res of streams) this.write(res, frame)
   }
 
+  /** Sends an event to every stream except those of `clientId`, whose request caused it. */
+  broadcastToOthers(clientId: string | undefined, channel: string, payload: unknown): void {
+    if (!CHANNEL.test(channel)) return
+    const frame = eventFrame(channel, payload)
+    for (const [id, streams] of this.clients) {
+      if (id === clientId) continue
+      for (const res of streams) this.write(res, frame)
+    }
+  }
+
   /** `event.sender` for a request from `clientId`: reaches only that client's streams. */
   senderFor(clientId: string): IpcSender {
     return {
