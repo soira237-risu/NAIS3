@@ -449,7 +449,8 @@ export function randomSeed(): number {
 /** 파라미터를 settings('main_params')에 디바운스 저장 (편집 중 매 키 입력마다 쓰지 않도록) */
 let persistTimer: ReturnType<typeof setTimeout> | undefined
 let pendingParams: GenerationRequest | null = null
-let lastPersistFailed = false
+/** 응답을 기다리는 main_params 저장 수 */
+let writesInFlight = 0
 const flushHooks = new Set<() => void>()
 
 /** main_params와 함께 즉시 저장할 훅 등록 (예: 활성 프롬프트 프리셋 편집) */
@@ -471,21 +472,21 @@ function runFlushHooks(): void {
 }
 
 export function hasPendingMainParams(): boolean {
-  return pendingParams !== null || lastPersistFailed
+  return pendingParams !== null || writesInFlight > 0
 }
 
 function writeMainParams(request: GenerationRequest): void {
   if (typeof window === 'undefined' || !window.nais) return
+  writesInFlight++
+  // 웹: 답을 못 받은 저장은 server-client/unsaved-edits가 연결이 돌아온 뒤 마무리한다
   void window.nais
     .invoke('settings:set', {
       key: 'main_params',
       value: JSON.stringify(withoutTransientSource(request))
     })
-    .then(() => {
-      lastPersistFailed = false
-    })
-    .catch(() => {
-      lastPersistFailed = true
+    .catch(() => undefined)
+    .finally(() => {
+      writesInFlight--
     })
 }
 

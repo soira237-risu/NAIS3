@@ -4,6 +4,7 @@ import { toast } from './toast-store'
 import { t } from '../lib/i18n'
 import { keepUnchanged } from '../lib/list-merge'
 import { recordNav } from '../lib/nav-history'
+import { followRemote, type RemoteFollower } from '../lib/remote-follow'
 import type { GenerationRequest, Scene, SceneCast, SceneImage, ScenePreset } from '@shared/types'
 import { enabledCharacters, useCharactersStore } from './characters-store'
 import { randomSeed, toCharacterPrompts, useGenerationStore } from './generation-store'
@@ -637,6 +638,7 @@ let castsSaveTimer: ReturnType<typeof setTimeout> | undefined
 function persistCasts(): void {
   clearTimeout(castsSaveTimer)
   castsSaveTimer = setTimeout(() => {
+    castsSaveTimer = undefined
     void window.nais.invoke('settings:set', {
       key: 'scene_casts',
       value: JSON.stringify(useScenesStore.getState().casts)
@@ -650,7 +652,33 @@ export async function loadCasts(): Promise<void> {
   if (castsLoaded) return
   castsLoaded = true
   const { value } = await window.nais.invoke('settings:get', { key: 'scene_casts' })
-  if (!value) return
+  if (value) applyCasts(value)
+}
+
+/** 다른 기기에서 바뀐 출연 목록을 따라간다 — 목록을 통째로 저장하므로 옛 목록으로 저장하면 저쪽 출연이 지워진다 */
+export function followCasts(): RemoteFollower {
+  return followRemote({
+    ready: () => castsLoaded,
+    local: () => [useScenesStore.getState().casts],
+    subscribe: useScenesStore.subscribe,
+    busy: () => castsSaveTimer !== undefined,
+    read: () => window.nais.invoke('settings:get', { key: 'scene_casts' }),
+    apply: ({ value }) => {
+      if (value) applyCasts(value)
+    }
+  })
+}
+
+/** 씬 프리셋 목록만 다시 읽는다 — 보고 있는 프리셋은 그대로 두고, 저쪽에서 지워졌을 때만 옮긴다 */
+export async function refreshScenePresets(): Promise<void> {
+  const { items } = await window.nais.invoke('scenePresets:list', undefined)
+  if (!items.some((p) => p.id === useScenesStore.getState().activePresetId)) {
+    return useScenesStore.getState().loadPresets()
+  }
+  useScenesStore.setState({ presets: keepUnchanged(useScenesStore.getState().presets, items) })
+}
+
+function applyCasts(value: string): void {
   try {
     const casts = JSON.parse(value) as SceneCast[]
     if (Array.isArray(casts)) {

@@ -91,6 +91,8 @@ export async function handleInvoke(
     bodyLimit: number
     senderFor: (clientId: string) => IpcSender | undefined
     files?: FileTransfer
+    /** The handler finished without an error */
+    onInvoked?: (channel: string, request: unknown, clientId: string | undefined) => void
   }
 ): Promise<void> {
   let channel: string
@@ -153,6 +155,7 @@ export async function handleInvoke(
     sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
     return
   }
+  options.onInvoked?.(channel, request, typeof clientId === 'string' ? clientId : undefined)
 
   let downloads: DownloadInfo[] = []
   if (session) {

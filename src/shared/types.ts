@@ -1,6 +1,7 @@
 // 메인 프로세스와 렌더러가 공유하는 타입.
 // 규칙: 렌더러는 이 타입들로만 메인과 대화한다 (IPC 계약).
 
+import type { DataScope } from './data-changes'
 import type { TagEntry } from './tag-search'
 import type { ZoomCommand } from './zoom'
 
@@ -1058,6 +1059,8 @@ export interface IpcEventMap {
    * 'queue:changed' follows.
    */
   'events:missed': Record<string, never>
+  /** Another device changed this (NAIS3 server only) — read it again, see shared/data-changes.ts */
+  'data:changed': { scope: DataScope }
   'queue:halted': QueueHalt
   /** 생성 완료 등으로 잔액이 갱신될 때 */
   'anlas:balance': {

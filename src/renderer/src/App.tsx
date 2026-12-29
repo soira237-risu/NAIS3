@@ -46,6 +46,7 @@ import { bindPromptPresetEvents, usePromptPresetsStore } from './stores/prompt-p
 import { bindSceneEvents } from './stores/scenes-store'
 import { bindShortcuts, useShortcutsStore } from './stores/shortcuts-store'
 import { bindUpdateEvents } from './stores/update-store'
+import { bindDeviceSync } from './lib/device-sync'
 import { bindNavMouse } from './lib/nav-history'
 import { useLanguageStore, useT } from './lib/i18n'
 import {
@@ -143,6 +144,7 @@ export default function App(): React.JSX.Element {
     const unbindGen = bindGenerationEvents()
     const unbindPromptPresets = bindPromptPresetEvents()
     const unbindScene = bindSceneEvents()
+    const unbindDeviceSync = bindDeviceSync()
     const unbindKeys = bindShortcuts()
     const unbindUpdate = bindUpdateEvents()
     const unbindNav = bindNavMouse() // 마우스 4/5번 버튼 뒤로/앞으로
@@ -158,6 +160,7 @@ export default function App(): React.JSX.Element {
       unbindGen()
       unbindPromptPresets()
       unbindScene()
+      unbindDeviceSync()
       unbindKeys()
       unbindUpdate()
       unbindNav()
