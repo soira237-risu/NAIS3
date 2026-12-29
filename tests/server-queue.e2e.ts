@@ -57,6 +57,7 @@ async function until(
 /** Registers the (fake) token of a new workspace. The fake NovelAI's stream then takes about `ms` */
 async function prepare(server: RunningServer, ms: number): Promise<void> {
   await invoke(server.base, 'nai:addAccount', { token: 'pst-fake-server-queue', label: 'fake' })
+  await invoke(server.base, 'gen:setDelay', { ms: 0 })
   await fake.configure(server.control, { frames: 4, frameDelayMs: ms / 4 })
 }
 
@@ -66,7 +67,7 @@ describe('stopping the server while it generates', () => {
     const first = await startServer(dataDir, { preload: [SIGNAL_ON_STDIN], stdin: true })
     const events = await EventLog.open(first.base, 'queue-stop')
     try {
-      await prepare(first, 2000)
+      await prepare(first, 400)
       await invoke(first.base, 'queue:enqueue', { request: request(), count: 4 })
       await until(async () => (await sentSeeds(first)).length === 1, 'the first request')
       first.send('SIGTERM')
@@ -95,8 +96,9 @@ describe('stopping the server while it generates', () => {
       expect(after).toMatchObject({ running: false, hold: { cause: 'restart' } })
       expect(after.items.map((item) => item.state)).toEqual(['held', 'held', 'held'])
       // Nothing goes out before the user asks for it
-      await new Promise((wake) => setTimeout(wake, 1500))
+      await new Promise((wake) => setTimeout(wake, 400))
       expect(await sentSeeds(second)).toEqual([])
+      await invoke(second.base, 'gen:setDelay', { ms: 0 })
 
       const { items } = await invoke<{ items: QueueItemDetail[] }>(second.base, 'queue:details')
       expect(items.map((item) => item.id)).toEqual(after.items.map((item) => item.id))

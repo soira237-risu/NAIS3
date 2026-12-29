@@ -44,7 +44,7 @@ const BLOCKED_DOMAIN = /(^|\.)novelai\.net$/i
 const DEFAULT_CONFIG = {
   /** Intermediate frames before `final` ('all' = one per step, as the real service does). */
   frames: 4,
-  frameDelayMs: 150,
+  frameDelayMs: 10,
   tier: 3,
   anlasFixed: 10000,
   anlasPurchased: 500,
@@ -150,7 +150,7 @@ export function makePng(width, height, seed, { noise = 0, text = {} } = {}) {
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', ihdr),
     ...texts,
-    chunk('IDAT', deflateSync(raw, { level: 6 })),
+    chunk('IDAT', deflateSync(raw, { level: 1 })),
     chunk('IEND', Buffer.alloc(0))
   ])
 }
