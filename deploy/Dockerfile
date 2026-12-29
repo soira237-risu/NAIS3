@@ -32,11 +32,19 @@ RUN npm install --global --no-audit --no-fund \
 # --ignore-scripts skips the root postinstall (Electron download and the Electron-ABI rebuild of
 # better-sqlite3) and every package's install script. The server needs none of them: native
 # code comes prebuilt (see above) and Vite's own native parts are platform packages.
-RUN pnpm install --frozen-lockfile --ignore-scripts
+# BuildKit cache mount reuses the pnpm store across lockfile updates.
+RUN --mount=type=cache,id=nais3-pnpm-store,target=/pnpm-store \
+    pnpm install --frozen-lockfile --ignore-scripts --store-dir /pnpm-store
+
+# Collect runtime native deps before copying source so code-only edits reuse this layer
+COPY deploy/collect-runtime-deps.mjs ./deploy/collect-runtime-deps.mjs
+RUN node deploy/collect-runtime-deps.mjs /src /runtime
 
 COPY . .
-RUN pnpm run build:server-all \
- && node deploy/collect-runtime-deps.mjs /src /runtime
+RUN set -e; \
+    pnpm run build:server & p1=$!; \
+    pnpm run build:server-client & p2=$!; \
+    wait "$p1"; wait "$p2"
 
 # --- runtime ----------------------------------------------------------------------------------
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime
@@ -46,13 +54,9 @@ LABEL org.opencontainers.image.title="NAIS3 server" \
       org.opencontainers.image.licenses="GPL-3.0"
 
 WORKDIR /app
-# Files stay root-owned and world-readable, so any uid can run them and none can change them
-COPY --from=build /src/package.json ./package.json
-COPY --from=build /src/resources ./resources
-COPY --from=build /src/out/server ./out/server
-COPY --from=build /src/out/server-client ./out/server-client
+# Place lockfile-only native deps and static resources before app bundles so code-only edits
+# reuse the heavy layers in BuildKit cache, GHCR pushes, and NAS pulls.
 COPY --from=build /runtime/node_modules ./node_modules
-COPY deploy/healthcheck.cjs ./healthcheck.cjs
 
 # Fail the build if a native module does not load on this Node (sharp must be the native build:
 # the image has no WebAssembly fallback). /data is only a mount point; a bind mount owned by the
@@ -68,6 +72,13 @@ RUN node -e " \
       console.log('node', process.version, 'sharp ok', sharp.versions.sharp, 'vips', sharp.versions.vips); \
     " \
  && install -d -o node -g node -m 0755 /data
+
+COPY --from=build /src/resources ./resources
+COPY deploy/healthcheck.cjs ./healthcheck.cjs
+# Files stay root-owned and world-readable, so any uid can run them and none can change them
+COPY --from=build /src/package.json ./package.json
+COPY --from=build /src/out/server ./out/server
+COPY --from=build /src/out/server-client ./out/server-client
 
 # MALLOC_ARENA_MAX: glibc gives each thread (tag-search and tokenizer workers, libvips) its own
 # malloc arena and rarely returns their freed memory. Two arenas keep the process smaller under the

@@ -84,7 +84,7 @@ invoke() {
 wait_ready() {
   local start code health state
   start=$(now)
-  for _ in $(seq 1 120); do
+  for _ in $(seq 1 480); do
     state=$(docker inspect -f '{{.State.Status}}' "$NAME")
     if [ "$state" != running ]; then
       echo "container is $state:"
@@ -98,7 +98,7 @@ wait_ready() {
       echo "$1: ready after $(elapsed "$start" "$(now)")s (healthz 200, docker health $health)"
       return 0
     fi
-    sleep 1
+    sleep 0.25 2>/dev/null || sleep 1
   done
   echo "$1: not ready after 120s (healthz $code, docker health $health)"
   docker logs "$NAME" 2>&1 | tail -n 50
@@ -115,7 +115,7 @@ docker run -d --name "$NAME" \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m \
   --cap-drop ALL --security-opt no-new-privileges \
   --memory "$MEMORY" \
-  --health-interval 2s \
+  --health-interval 1s \
   -e NAIS_ALLOWED_HOSTS="$ALLOWED_HOSTS" \
   -e NODE_OPTIONS="$NODE_OPTIONS_VALUE" \
   -e TZ=UTC \
