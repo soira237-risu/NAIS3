@@ -24,10 +24,10 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/web' }}
 
 jobs:
-  verify:
-    name: Typecheck and test
+  verify-unit:
+    name: Typecheck & unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -35,17 +35,85 @@ jobs:
         with:
           node-version: '22'
           cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run typecheck and unit tests in parallel
+        run: |
+          log_dir=$(mktemp -d)
+          pids=() titles=()
+          start() {
+            titles+=("$1")
+            shift
+            "$@" > "$log_dir/${#pids[@]}" 2>&1 &
+            pids+=($!)
+          }
+
+          start "typecheck:node" pnpm run typecheck:node
+          start "typecheck:web" pnpm run typecheck:web
+          start "vitest unit" pnpm exec vitest run
+
+          failed=0
+          for i in "${!pids[@]}"; do
+            status=0
+            wait "${pids[$i]}" || status=$?
+            echo "::group::${titles[$i]} (exit $status)"
+            cat "$log_dir/$i"
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::${titles[$i]} failed with exit code $status"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+  verify-db:
+    name: SQLite integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Resolve Electron version
+        id: electron
+        run: echo "version=$(node -p "require('./package.json').devDependencies.electron")" >> "$GITHUB_OUTPUT"
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.electron.outputs.version }}
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run typecheck
-      # Vitest, then the SQLite integration suite in Electron's Node mode
-      - run: pnpm test
+      - run: pnpm run test:db
+
+  verify-server:
+    name: Server E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Resolve Electron version
+        id: electron
+        run: echo "version=$(node -p "require('./package.json').devDependencies.electron")" >> "$GITHUB_OUTPUT"
+      - name: Cache Electron binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.electron.outputs.version }}
+      - run: pnpm install --frozen-lockfile
       # The generation flow over HTTP against the built server bundle, with a fake NovelAI
       # preloaded into the server process (tests/support/fake-nai.mjs). Nothing reaches NovelAI.
       - run: pnpm run test:server
 
   image:
     name: Image (Node ${{ matrix.node }})
-    needs: verify
+    needs: [verify-unit, verify-db, verify-server]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
