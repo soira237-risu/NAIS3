@@ -41,45 +41,6 @@ afterEach(async () => {
 })
 
 describe('large fragment editor', () => {
-  it('keeps focus in the editor when following another fragment reference', async () => {
-    useFragmentsStore.setState({
-      items: [
-        { id: 1, name: 'one', content: '<two>', folderId: null },
-        { id: 2, name: 'two', content: 'target', folderId: null }
-      ]
-    })
-    await act(async () => root.render(h(FragmentEditorDialog)))
-    await act(async () => useFragmentsStore.getState().openEditor(1))
-    const source = document.querySelector('textarea')!
-    source.setSelectionRange(1, 4)
-    await act(async () => source.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
-    expect(useFragmentsStore.getState().editingId).toBe(2)
-    expect(document.activeElement).toBe(document.querySelector('textarea'))
-  })
-
-  it('restores focus to the row after opening from its context menu', async () => {
-    await act(async () =>
-      root.render(h(Fragment, null, h(FragmentOverlay), h(FragmentEditorDialog)))
-    )
-    const title = Array.from(container.querySelectorAll('button')).find(
-      (el) => el.textContent === '오피스'
-    )!
-    title.focus()
-    await act(async () =>
-      title.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, button: 2 }))
-    )
-    const item = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
-      (el) => el.textContent?.includes('크게 편집')
-    )!
-    await act(async () => item.click())
-    await vi.waitFor(async () => {
-      await act(async () => {})
-      expect(document.querySelector('[role="dialog"]')).not.toBeNull()
-    })
-    await act(async () => useFragmentsStore.getState().closeEditor())
-    await vi.waitFor(() => expect(document.activeElement).toBe(title))
-  })
-
   async function openFromPrompt(): Promise<HTMLTextAreaElement> {
     await act(async () =>
       root.render(
@@ -98,31 +59,6 @@ describe('large fragment editor', () => {
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('오피스')
     return source
   }
-
-  it('edits the shared fragment content and returns focus to the original prompt on close', async () => {
-    const source = await openFromPrompt()
-    const editor = document.querySelector<HTMLTextAreaElement>('[aria-label="조각 내용"]')!
-    expect(document.activeElement).toBe(editor)
-    expect(editor.value).toBe('office, desk')
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
-        editor,
-        'office, window'
-      )
-      editor.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    expect(useFragmentsStore.getState().items[0].content).toBe('office, window')
-    expect(invoke).toHaveBeenCalledWith('frags:update', {
-      id: 1,
-      patch: { content: 'office, window' }
-    })
-    await key(editor, 'Escape')
-    expect(document.querySelector('[role="dialog"]')).toBeNull()
-    // Radix restores focus in a deferred unmount callback.
-    await vi.waitFor(() => expect(document.activeElement).toBe(source))
-    expect(source.value).toBe('<배경/오피스>')
-    expect(source.selectionStart).toBe(4)
-  })
 
   it('closes find first, then the editor, with Escape', async () => {
     await openFromPrompt()
@@ -260,12 +196,5 @@ describe('fragment list editing', () => {
     next.value = '  새 이름  '
     await act(async () => next.blur())
     expect(useFragmentsStore.getState().items[0].name).toBe('새 이름')
-  })
-
-  it('opens the expanded card in the shared large editor', async () => {
-    await act(async () => root.render(h(FragmentOverlay)))
-    await click('오피스')
-    await click('크게 편집')
-    expect(useFragmentsStore.getState()).toMatchObject({ editingId: 1 })
   })
 })

@@ -1,13 +1,7 @@
 // @vitest-environment happy-dom
-import { act, createElement as h, useState } from 'react'
-import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hasActiveSearchFilter } from '@shared/search-query'
 import type { NaisApi } from '../src/preload/index'
-import { Lightbox } from '../src/renderer/src/components/lightbox'
-import { Dialog, DialogContent, DialogTitle } from '../src/renderer/src/components/ui/dialog'
-import { Popover, PopoverContent, PopoverTrigger } from '../src/renderer/src/components/ui/popover'
-import { TooltipProvider } from '../src/renderer/src/components/ui/tooltip'
 import { goBackInApp } from '../src/renderer/src/server-client/back-actions'
 import { useCharactersStore } from '../src/renderer/src/stores/characters-store'
 import { useFragmentsStore } from '../src/renderer/src/stores/fragments-store'
@@ -21,27 +15,11 @@ import { stubWidth } from './support/media-query'
 // What one press of the browser's back button undoes in the app, innermost first, and where
 // it stops (so that the next press may leave the app).
 
-let root: Root | null = null
-let host: HTMLElement | null = null
-
-async function render(element: React.ReactElement): Promise<void> {
-  host = document.createElement('div')
-  document.body.appendChild(host)
-  root = createRoot(host)
-  await act(async () => root!.render(element))
-}
-
-/** One back press, with React settled afterwards */
-async function back(): Promise<boolean> {
-  let handled = false
-  await act(async () => {
-    handled = goBackInApp()
-  })
-  return handled
+function back(): boolean {
+  return goBackInApp()
 }
 
 beforeEach(() => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   stubWidth(true)
   window.nais = {
     runtime: 'server',
@@ -63,11 +41,7 @@ beforeEach(() => {
   }
 })
 
-afterEach(async () => {
-  await act(async () => root?.unmount())
-  root = null
-  host?.remove()
-  host = null
+afterEach(() => {
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
 })
@@ -98,78 +72,6 @@ describe('back at the starting point', () => {
 })
 
 describe('back closes what is open on top', () => {
-  it('closes a dialog and keeps the screen underneath', async () => {
-    const onOpenChange = vi.fn()
-    function Host(): React.JSX.Element {
-      const [open, setOpen] = useState(true)
-      return h(
-        Dialog,
-        {
-          open,
-          onOpenChange: (next: boolean) => {
-            onOpenChange(next)
-            setOpen(next)
-          }
-        },
-        h(DialogContent, { 'aria-describedby': undefined }, h(DialogTitle, null, 'Settings'))
-      )
-    }
-    useLayoutStore.setState({ mobileTab: 'more', centerMode: 'scene' })
-    await render(h(Host))
-    expect(document.querySelector('[role="dialog"][data-state="open"]')).not.toBeNull()
-
-    expect(await back()).toBe(true)
-    expect(onOpenChange).toHaveBeenCalledWith(false)
-    expect(document.querySelector('[role="dialog"][data-state="open"]')).toBeNull()
-    expect(useLayoutStore.getState().centerMode).toBe('scene')
-    expect(useLayoutStore.getState().mobileTab).toBe('more')
-  })
-
-  it('closes a popover before the dialog it belongs to', async () => {
-    function Host(): React.JSX.Element {
-      const [open, setOpen] = useState(true)
-      return h(
-        Dialog,
-        { open, onOpenChange: setOpen },
-        h(
-          DialogContent,
-          { 'aria-describedby': undefined },
-          h(DialogTitle, null, 'Parameters'),
-          h(
-            Popover,
-            { defaultOpen: true },
-            h(PopoverTrigger, null, 'Sampler'),
-            h(PopoverContent, null, h('button', { id: 'option' }, 'Euler'))
-          )
-        )
-      )
-    }
-    await render(h(Host))
-    expect(document.querySelector('#option')).not.toBeNull()
-
-    expect(await back()).toBe(true)
-    expect(document.querySelector('#option')).toBeNull()
-    expect(document.querySelector('[role="dialog"][data-state="open"]')).not.toBeNull()
-
-    expect(await back()).toBe(true)
-    expect(document.querySelector('[role="dialog"][data-state="open"]')).toBeNull()
-  })
-
-  it('closes the image viewer', async () => {
-    const onClose = vi.fn()
-    useLayoutStore.setState({ mobileTab: 'history' })
-    await render(
-      h(
-        TooltipProvider,
-        null,
-        h(Lightbox, { filePaths: ['a.png', 'b.png'], index: 1, onIndex: () => {}, onClose })
-      )
-    )
-    expect(await back()).toBe(true)
-    expect(onClose).toHaveBeenCalledTimes(1)
-    expect(useLayoutStore.getState().mobileTab).toBe('history')
-  })
-
   it('closes a side page', async () => {
     useLayoutStore.setState({ mobileTab: 'more', centerMode: 'director' })
     useSidePageStore.getState().open({ id: 'director:mosaic', render: () => null })

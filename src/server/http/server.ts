@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import type { AddressInfo, Socket } from 'node:net'
 import { DATA_CHANGED_EVENT } from '../../shared/data-changes'
 import { QUEUE_PATCH_PARAM, QUEUE_PATCH_VALUE } from '../../shared/queue-patch'
 import { HELLO_EVENT, RESTARTING_EVENT } from '../../shared/server-protocol'
@@ -229,12 +229,30 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
     return serveStatic(req, res, options.staticDir, path)
   }
 
+  let closing = false
+  // Track idle sockets, including preconnected keep-alive sockets that never sent a request yet
+  // (Node's closeIdleConnections() only closes sockets that already completed a request).
+  const idleSockets = new Set<Socket>()
   const server = createServer((req, res) => {
+    const { socket } = req
+    idleSockets.delete(socket)
+    res.once('finish', () => {
+      if (closing) socket.end()
+      else if (!socket.destroyed) idleSockets.add(socket)
+    })
     route(req, res).catch((error: unknown) => {
       console.error('NAIS3 server: request failed:', error)
       if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' })
       else res.destroy()
     })
+  })
+  server.on('connection', (socket) => {
+    if (closing) {
+      socket.destroy()
+      return
+    }
+    idleSockets.add(socket)
+    socket.once('close', () => idleSockets.delete(socket))
   })
 
   return {
@@ -256,6 +274,7 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
       })
     },
     close() {
+      closing = true
       stopBroadcasts()
       stopPreviews()
       events.closeAll()
@@ -266,6 +285,7 @@ export function createNaisHttpServer(options: NaisHttpOptions): NaisHttpServer {
           return
         }
         server.close(() => resolve())
+        for (const socket of idleSockets) socket.destroy()
         server.closeIdleConnections()
       })
     }

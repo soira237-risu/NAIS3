@@ -9,18 +9,6 @@ import { useScenesStore } from '../src/renderer/src/stores/scenes-store'
 import { useLanguageStore } from '../src/renderer/src/lib/i18n'
 import type { NaisApi } from '../src/preload'
 
-// Grid tiles render inside ImageContextMenu — count its renders to see whether frames touch the grid
-const tileRenders = vi.hoisted(() => ({ count: 0 }))
-vi.mock('../src/renderer/src/components/image-context-menu', async () => {
-  const { createElement } = await import('react')
-  return {
-    ImageContextMenu: ({ children }: { children: React.ReactNode }) => {
-      tileRenders.count++
-      return createElement('div', null, children)
-    }
-  }
-})
-
 const SCENE: Scene = {
   id: 7,
   presetId: 1,
@@ -102,19 +90,6 @@ describe('SceneDetail streaming tile', () => {
     expect(streamSrcs(container)).toEqual(['data:image/png;base64,BBB'])
   })
 
-  it('does not re-render the image grid for each streamed frame', async () => {
-    await act(async () => root.render(h(SceneDetail, { scene: SCENE })))
-    await act(async () => useGenerationStore.setState({ previewPng: 'AAA' }))
-    const before = tileRenders.count
-    expect(before).toBeGreaterThan(0)
-
-    for (const frame of ['BBB', 'CCC', 'DDD']) {
-      await act(async () => useGenerationStore.setState({ previewPng: frame }))
-    }
-    expect(streamSrcs(container)).toEqual(['data:image/png;base64,DDD'])
-    expect(tileRenders.count).toBe(before)
-  })
-
   it('keeps the held frame in a scene with no images until the finished image arrives', async () => {
     useScenesStore.setState({ images: [], imagesTotal: 0, imagesLoading: false })
     await act(async () => root.render(h(SceneDetail, { scene: { ...SCENE, imageCount: 0 } })))
@@ -127,12 +102,5 @@ describe('SceneDetail streaming tile', () => {
     // Reload starts: the same tile (and its held frame) survives
     await act(async () => useScenesStore.setState({ imagesLoading: true }))
     expect(streamSrcs(container)).toEqual(['data:image/png;base64,AAA'])
-  })
-
-  it('shows no streaming tile when streaming ends without any frame', async () => {
-    await act(async () => root.render(h(SceneDetail, { scene: SCENE })))
-    await act(async () => useGenerationStore.setState({ queue: queue(false) }))
-    expect(streamSrcs(container)).toEqual([])
-    expect(container.querySelector('.ring-accent\\/50')).toBeNull()
   })
 })

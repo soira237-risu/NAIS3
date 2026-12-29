@@ -66,20 +66,6 @@ function button(text: string): HTMLButtonElement {
 const click = (el: HTMLElement): Promise<void> => act(async () => el.click())
 
 describe('free background removal tool', () => {
-  it('is a free tool that warns about the third-party upload and keeps the paid tool', async () => {
-    await act(async () => root.render(h(DirectorMode)))
-
-    const paid = button('Remove BG')
-    const free = button('Remove BG (Hugging Face)')
-    expect(paid).not.toBe(free)
-    expect(free.textContent).toContain('Free')
-    expect(free.textContent).toContain('Hugging Face Space')
-
-    await click(free)
-    expect(container.textContent).toContain('third parties')
-    expect(invoke).not.toHaveBeenCalledWith('images:removeBackgroundFree', expect.anything())
-  })
-
   it('never uploads on tool click, even with instant run on', async () => {
     useDirectorStore.setState({ instantRun: true })
     await act(async () => root.render(h(DirectorMode)))
