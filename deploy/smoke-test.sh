@@ -109,13 +109,20 @@ section "image $IMAGE"
 docker image inspect -f 'size {{.Size}} bytes, created {{.Created}}' "$IMAGE"
 
 section "start (user $RUN_UID:$RUN_GID, read-only, tmpfs /tmp, cap-drop ALL, no-new-privileges, memory $MEMORY)"
-# --health-interval only shortens the wait; the check itself is the image's HEALTHCHECK
+# --health-interval / --health-start-interval only shorten the wait; the check itself is the image's HEALTHCHECK.
+# Docker 25+ defaults start-interval to 5s during start-period even when --health-interval is 1s.
+DOCKER_RUN_HELP=$(docker run --help 2>&1 || true)
+HEALTH_START_ARGS=()
+case "$DOCKER_RUN_HELP" in
+  *--health-start-interval*) HEALTH_START_ARGS=(--health-start-interval 1s) ;;
+esac
 docker run -d --name "$NAME" \
   --user "$RUN_UID:$RUN_GID" \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m \
   --cap-drop ALL --security-opt no-new-privileges \
   --memory "$MEMORY" \
   --health-interval 1s \
+  "${HEALTH_START_ARGS[@]+"${HEALTH_START_ARGS[@]}"}" \
   -e NAIS_ALLOWED_HOSTS="$ALLOWED_HOSTS" \
   -e NODE_OPTIONS="$NODE_OPTIONS_VALUE" \
   -e TZ=UTC \
