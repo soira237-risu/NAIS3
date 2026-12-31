@@ -5,6 +5,7 @@ import type { HistoryItem } from '@shared/types'
 import { thumbnailSources } from '@shared/thumbnail-url'
 import { thumbnailFallback } from '../lib/constants'
 import { useGridThumbnailSizes } from '../lib/thumbnail-sizes'
+import { isAndroid } from '../lib/platform'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
 import { KindBadge } from '../lib/kind-icon'
@@ -74,7 +75,7 @@ export function HistoryPanel(): React.JSX.Element {
   }
 
   return (
-    <aside className="flex h-full w-[240px] flex-col rounded-xl border border-line bg-surface max-md:w-full">
+    <aside className="flex h-full w-full flex-col rounded-xl border border-line bg-surface">
       {/* 헤더는 창 드래그 영역 */}
       <div className="drag flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
         <History size={14} className="text-muted" />
@@ -159,7 +160,14 @@ export function HistoryPanel(): React.JSX.Element {
 }
 
 async function deleteOne(id: number, filePath: string): Promise<void> {
-  await window.nais.invoke('images:delete', { id })
+  try {
+    await window.nais.invoke('images:delete', { id })
+  } catch (error) {
+    // A declined trash prompt (Android) keeps the image without a message
+    if (!(error instanceof Error && error.name === 'AbortError'))
+      toast(error instanceof Error ? error.message : String(error), 'error')
+    return
+  }
   const { viewingFilePath, view, refreshHistory } = useGenerationStore.getState()
   if (viewingFilePath === filePath) view(null)
   void refreshHistory()
@@ -193,6 +201,7 @@ const HistoryThumb = memo(function HistoryThumb({
           useGenerationStore.getState().view(item.filePath)
           layout.setCenterMode('main') // 씬/디렉터 페이지에서도 클릭 시 메인으로 이동해 원본 표시
           layout.setMobileTab('result') // 폰 폭: 히스토리 탭에서 결과 탭으로 넘겨 원본 표시
+          layout.setCompactPane('view') // 안드로이드 앱: 고른 이미지가 보이는 칸으로
         }}
       >
         {item.thumbnailUrl && (
@@ -201,9 +210,10 @@ const HistoryThumb = memo(function HistoryThumb({
             src={item.thumbnailUrl}
             className="size-full object-cover"
             loading="lazy"
+            decoding="async"
             {...thumbnailFallback(item.filePath)}
-            // 프리뷰로 드래그해서 메타데이터 열기
-            draggable
+            // 프리뷰로 드래그해서 메타데이터 열기. 안드로이드는 끈다: 터치 끌기가 길게 눌러 여는 메뉴를 가로챈다
+            draggable={!isAndroid}
             onDragStart={(e) => {
               e.dataTransfer.setData('nais/file-path', item.filePath)
               e.dataTransfer.effectAllowed = 'copy'
@@ -218,7 +228,7 @@ const HistoryThumb = memo(function HistoryThumb({
             썸네일 탭(이미지 열기)으로 넘긴다 */}
         <span
           role="button"
-          className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100 max-md:hidden [@media(hover:none)]:hidden"
+          className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/45 text-white opacity-0 backdrop-blur transition hover:bg-danger hover:text-on-danger group-hover:opacity-100 max-md:hidden touch:hidden"
           title={t('ui.removeFromHistoryFilePreserved')}
           onClick={(e) => {
             if (isTouchClick(e)) return

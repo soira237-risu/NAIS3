@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from './electron-shim/app'
 import {
@@ -40,9 +40,12 @@ async function attempt(
 
 /** Number of `handle('<channel>', ...)` registrations in the main-process source, if present. */
 function sourceHandleCount(): number | null {
-  const ipcSource = join(app.getAppPath(), 'src', 'main', 'ipc.ts')
-  if (!existsSync(ipcSource)) return null
-  return [...readFileSync(ipcSource, 'utf-8').matchAll(/^\s*handle\('[^']+'/gm)].length
+  const ipcSources = join(app.getAppPath(), 'src', 'main', 'ipc')
+  if (!existsSync(ipcSources)) return null
+  return readdirSync(ipcSources)
+    .filter((name) => name.endsWith('.ts'))
+    .map((name) => readFileSync(join(ipcSources, name), 'utf-8'))
+    .reduce((count, source) => count + [...source.matchAll(/^\s*handle\(\s*'[^']+'/gm)].length, 0)
 }
 
 /** Call synchronously from the entry module, before the main process's startup turn runs. */

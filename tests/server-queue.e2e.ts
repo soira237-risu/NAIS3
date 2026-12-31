@@ -210,6 +210,35 @@ describe('a server that is killed while it generates', () => {
   }, 60_000)
 })
 
+describe('pausing the queue from one page', () => {
+  it('is shown to the other pages, sends nothing meanwhile, and goes on where it stopped', async () => {
+    const server = await startServer(newDataDir())
+    const events = await EventLog.open(server.base, 'queue-pause')
+    try {
+      await prepare(server, 400)
+      await invoke(server.base, 'queue:enqueue', { request: request(), count: 3 })
+      await until(async () => (await sentSeeds(server)).length === 1, 'the first request')
+      await invoke(server.base, 'queue:setPaused', { paused: true })
+      const paused = await events.waitFor<QueueStatus>(
+        'queue:changed',
+        (s) => s.paused && !s.running,
+        10_000
+      )
+      expect(paused.items.map((item) => item.state)).toEqual(['done', 'pending', 'pending'])
+      await new Promise((wake) => setTimeout(wake, 600))
+      expect(await sentSeeds(server)).toEqual([100])
+
+      await invoke(server.base, 'queue:setPaused', { paused: false })
+      await until(async () => (await historyTotal(server)) === 3, 'the paused images')
+      expect(await sentSeeds(server)).toEqual([100, 101, 102])
+      expect((await status(server)).paused).toBe(false)
+    } finally {
+      await events.close()
+      await server.stop()
+    }
+  }, 60_000)
+})
+
 /** No signal handler runs: a crash or a power cut */
 async function kill(server: RunningServer): Promise<void> {
   if (!server.exited()) process.kill(server.pid, 'SIGKILL')

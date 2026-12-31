@@ -3,6 +3,8 @@ import type { MobileTab } from '../lib/mobile-tabs'
 import { recordNav } from '../lib/nav-history'
 
 export type CenterMode = 'main' | 'scene' | 'director' | 'library' | 'websearch'
+/** The one panel a phone shows at a time (lib/platform isCompact) */
+export type CompactPane = 'prompt' | 'view' | 'history'
 
 interface LayoutState {
   leftOpen: boolean
@@ -24,11 +26,13 @@ interface LayoutState {
   /** 폰 폭(compact)에서 보고 있는 하단 탭. 넓은 화면에선 쓰지 않는다 */
   mobileTab: MobileTab
   setMobileTab: (tab: MobileTab) => void
+  compactPane: CompactPane
   toggleLeft: () => void
   toggleRight: () => void
   setSettingsOpen: (open: boolean) => void
   setParamsOpen: (open: boolean) => void
   setCenterMode: (mode: CenterMode) => void
+  setCompactPane: (pane: CompactPane) => void
   setSidebarWidth: (w: number, save?: boolean) => void
   setSidebarResizing: (resizing: boolean) => void
   setPageHidden: (page: CenterMode, hidden: boolean) => void
@@ -101,6 +105,8 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
   mobileTab: 'prompt',
   setMobileTab: (mobileTab) => set({ mobileTab }),
   setParamsOpen: (paramsOpen) => set({ paramsOpen }),
+  compactPane: 'prompt',
+  setCompactPane: (compactPane) => set({ compactPane }),
   onboardingOpen: false,
   onboardingFinished: false,
   finishOnboarding: () => {

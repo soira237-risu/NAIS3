@@ -27,6 +27,7 @@ import { CARD_ASPECT, imageUrl, thumbnailFallback } from '../lib/constants'
 import { useGridThumbnailSizes } from '../lib/thumbnail-sizes'
 import { t, useT } from '../lib/i18n'
 import { readFileAsDataUrl } from '../lib/read-file'
+import { isAndroid } from '../lib/platform'
 import { cn } from '../lib/utils'
 import { useCompactLayout } from '../lib/compact'
 import {
@@ -388,11 +389,18 @@ export function LibraryMode(): React.JSX.Element {
               </Button>
             </div>
           ) : empty ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-faint">
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-balance break-keep text-faint">
               <ImagePlus size={44} strokeWidth={1.2} className="opacity-40" />
-              <p className="text-[14px] font-medium">{t('ui.addOrDragImagesHere')}</p>
+              {/* 휴대폰엔 끌어다 놓기가 없다: 히스토리의 길게 누르기 메뉴로 넣는다 */}
+              <p className="text-[14px] font-medium">
+                {t(isAndroid ? 'ui.addImagesHere' : 'ui.addOrDragImagesHere')}
+              </p>
               <p className="text-[12px] opacity-60">
-                {t('ui.youCanAlsoDropHistoryThumbnailsHere')}
+                {t(
+                  isAndroid
+                    ? 'ui.longPressAHistoryImageToAddItToTheLibrary'
+                    : 'ui.youCanAlsoDropHistoryThumbnailsHere'
+                )}
               </p>
             </div>
           ) : (
@@ -667,6 +675,8 @@ const ImageCard = memo(function ImageCard({
       onDelete={() => void confirmDeleteImages(targetIdsFor(img.id))}
       hideLibraryAdd
       extra={<ImageMenuExtra img={img} />}
+      // 안드로이드 앱의 편집 모드에선 길게 누르기가 카드를 집는다. 일괄 작업은 아래 막대에 있다
+      disabled={isAndroid && editMode}
     >
       <div
         ref={sortable.setNodeRef}
@@ -693,6 +703,7 @@ const ImageCard = memo(function ImageCard({
           className="h-full w-full object-cover"
           draggable={false}
           loading="lazy"
+          decoding="async"
           {...thumbnailFallback(img.filePath)}
           alt=""
         />
@@ -773,6 +784,7 @@ function StackCard({
                 className="h-full w-full object-cover"
                 draggable={false}
                 loading="lazy"
+                decoding="async"
                 {...thumbnailFallback(null)}
                 alt=""
               />

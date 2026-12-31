@@ -9,6 +9,15 @@ import { useScenesStore } from '../src/renderer/src/stores/scenes-store'
 import { useLanguageStore } from '../src/renderer/src/lib/i18n'
 import type { NaisApi } from '../src/preload'
 
+const platform = vi.hoisted(() => ({ isAndroid: false, compact: false }))
+vi.mock('../src/renderer/src/lib/platform', () => ({
+  get isAndroid() {
+    return platform.isAndroid
+  },
+  isCompact: () => platform.compact,
+  subscribeCompact: () => () => {}
+}))
+
 const SCENE: Scene = {
   id: 7,
   presetId: 1,
@@ -19,16 +28,16 @@ const SCENE: Scene = {
   height: 1216,
   reserveCount: 0,
   reserves: {},
-  thumbnail: '',
+  thumbnailUrl: '',
   thumbnailPath: '',
   imageCount: 1,
   hasFavorite: false
 }
 
-const image = (id: number): SceneImage => ({
+const image = (id: number, thumbnailUrl = ''): SceneImage => ({
   id,
   filePath: `/scene/${id}.png`,
-  thumbnail: '',
+  thumbnailUrl,
   seed: null,
   favorite: false
 })
@@ -43,6 +52,7 @@ function queue(generating: boolean): QueueStatus {
       }
     ],
     running: generating,
+    paused: false,
     delayMs: 0
   }
 }
@@ -57,6 +67,8 @@ describe('SceneDetail streaming tile', () => {
   let container: HTMLDivElement
 
   beforeEach(() => {
+    platform.isAndroid = false
+    platform.compact = false
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     window.nais = {
       invoke: vi.fn(async () => ({ counts: [], items: [], total: 0 }))
@@ -102,5 +114,117 @@ describe('SceneDetail streaming tile', () => {
     // Reload starts: the same tile (and its held frame) survives
     await act(async () => useScenesStore.setState({ imagesLoading: true }))
     expect(streamSrcs(container)).toEqual(['data:image/png;base64,AAA'])
+  })
+
+  it('omits srcset while gridWidth is 0 and emits srcset/sizes once measured', async () => {
+    const observed = new Map<Element, ResizeObserverCallback>()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private cb: ResizeObserverCallback) {}
+        observe = (el: Element): void => {
+          observed.set(el, this.cb)
+        }
+        disconnect = vi.fn()
+      }
+    )
+
+    const thumb = 'nais-image://local/?thumb=image&id=1&v=2026-01-02%2003%3A04%3A05~10'
+    useGenerationStore.setState({ queue: queue(false), previewPng: null })
+    useScenesStore.setState({
+      images: [image(1, thumb), image(2, '')],
+      imagesTotal: 2,
+      imagesLoading: false
+    })
+    await act(async () => root.render(h(SceneDetail, { scene: SCENE })))
+    const imgs = [...container.querySelectorAll('img')]
+    const grid = imgs[0].closest('.grid.gap-2')!
+    expect(imgs).toHaveLength(2)
+    expect(imgs[0].getAttribute('src')).toBe(thumb)
+    // Before layout measurement (gridWidth === 0), omit srcset/sizes so originals are not fetched eagerly
+    expect(imgs[0].hasAttribute('srcset')).toBe(false)
+    expect(imgs[0].hasAttribute('sizes')).toBe(false)
+    expect(imgs[0].getAttribute('loading')).toBe('lazy')
+    expect(imgs[0].getAttribute('decoding')).toBe('async')
+    expect(imgs[1].getAttribute('src')).toBe('nais-image://local/?path=%2Fscene%2F2.png')
+    expect(imgs[1].hasAttribute('srcset')).toBe(false)
+    expect(imgs[1].hasAttribute('sizes')).toBe(false)
+    expect(imgs[1].getAttribute('loading')).toBe('lazy')
+    expect(imgs[1].getAttribute('decoding')).toBe('async')
+    expect(observed.has(grid)).toBe(true)
+
+    // Once ResizeObserver reports the grid width, srcset and px sizes are emitted
+    await act(async () => {
+      observed.get(grid)?.(
+        [{ contentRect: { width: 900 } } as ResizeObserverEntry],
+        {} as ResizeObserver
+      )
+    })
+    // 900 quantized to 32px -> 928; 3 cols with 8px gap -> ceil((928 - 16) / 3) = 304px
+    expect(imgs[0].getAttribute('srcset')).toBe(
+      `${thumb} 438w, nais-image://local/?path=%2Fscene%2F1.png 832w`
+    )
+    expect(imgs[0].getAttribute('sizes')).toBe('304px')
+    expect(imgs[1].hasAttribute('srcset')).toBe(false)
+    expect(imgs[1].hasAttribute('sizes')).toBe(false)
+  })
+
+  it('measures clientWidth synchronously on desktop mount to emit srcset/sizes immediately', async () => {
+    const clientWidthSpy = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(900)
+    try {
+      const thumb = 'nais-image://local/?thumb=image&id=1&v=2026-01-02%2003%3A04%3A05~10'
+      useGenerationStore.setState({ queue: queue(false), previewPng: null })
+      useScenesStore.setState({
+        images: [image(1, thumb)],
+        imagesTotal: 1,
+        imagesLoading: false
+      })
+      await act(async () => root.render(h(SceneDetail, { scene: SCENE })))
+      const img = container.querySelector('img')!
+      expect(img.getAttribute('srcset')).toBe(
+        `${thumb} 438w, nais-image://local/?path=%2Fscene%2F1.png 832w`
+      )
+      expect(img.getAttribute('sizes')).toBe('304px')
+    } finally {
+      clientWidthSpy.mockRestore()
+    }
+  })
+
+  it('disables srcset, sizes, and ResizeObserver on Android', async () => {
+    platform.isAndroid = true
+    const observed = new Set<Element>()
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = (el: Element): void => {
+          observed.add(el)
+        }
+        disconnect = vi.fn()
+      }
+    )
+    const clientWidthSpy = vi
+      .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      .mockReturnValue(900)
+    try {
+      const thumb = 'https://localhost/_capacitor_file_/thumbs/1.webp'
+      useGenerationStore.setState({ queue: queue(false), previewPng: null })
+      useScenesStore.setState({
+        images: [image(1, thumb)],
+        imagesTotal: 1,
+        imagesLoading: false
+      })
+      await act(async () => root.render(h(SceneDetail, { scene: SCENE })))
+      const img = container.querySelector('img')!
+      const grid = img.closest('.grid.gap-2')!
+      expect(img.getAttribute('src')).toBe(thumb)
+      expect(img.hasAttribute('srcset')).toBe(false)
+      expect(img.hasAttribute('sizes')).toBe(false)
+      expect(img.getAttribute('draggable')).toBe('false')
+      expect(observed.has(grid)).toBe(false)
+    } finally {
+      clientWidthSpy.mockRestore()
+    }
   })
 })

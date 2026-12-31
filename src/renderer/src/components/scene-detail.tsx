@@ -1,8 +1,8 @@
 import { ArrowLeft, Loader2, Minus, Play, Plus, Star, Trash2 } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Scene, SceneImage } from '@shared/types'
 import { isMediumEffortModel, promptTokenLimit } from '@shared/nai-models'
-import { imageUrl, thumbnailFallback } from '../lib/constants'
+import { imageUrl, thumbnailFallback, thumbnailSrcSet } from '../lib/constants'
 import { ResolutionPicker } from './resolution-picker'
 import { useGenerationStore } from '../stores/generation-store'
 import { useScenesStore } from '../stores/scenes-store'
@@ -11,7 +11,8 @@ import { useCharactersStore } from '../stores/characters-store'
 import { askConfirm } from '../stores/dialog-store'
 import { toast } from '../stores/toast-store'
 import { cn } from '../lib/utils'
-import { useCompactLayout } from '../lib/compact'
+import { isServerRuntime, useCompactLayout } from '../lib/compact'
+import { isAndroid } from '../lib/platform'
 import { ImageContextMenu } from './image-context-menu'
 import { LazyRow, LazyRows } from './lazy-row'
 import { Lightbox } from './lightbox'
@@ -63,6 +64,34 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   }
   // 폰 폭은 2열로 본다 (열 버튼은 숨김)
   const compact = useCompactLayout()
+  const shownCols = compact ? 2 : cols
+  // 카드 너비 → <img sizes>. 큰 카드(2열·고배율)는 srcset에서 원본을 골라 흐려지지 않게 한다.
+  // 창 크기를 끄는 동안 매 프레임 그리드가 다시 그려지지 않도록 32px 단위로 올려 잡는다.
+  // 안드로이드 고배율 화면에서는 srcset이 원본 PNG를 디코드해 메모리 부담이 크므로 썸네일만 쓴다.
+  const [gridWidth, setGridWidth] = useState(0)
+  // 웹 클라이언트도 썸네일만 쓴다: 원본 PNG는 장당 1~2MB라 폰에서 목록을 넘길 때마다 내려받게 된다.
+  const offersOriginals = !isAndroid && !isServerRuntime()
+  const gridRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el || !offersOriginals) return
+      const quantize = (width: number): number => (width > 0 ? Math.ceil(width / 32) * 32 : 0)
+      setGridWidth(quantize(el.clientWidth))
+      if (typeof ResizeObserver === 'undefined') return
+      const observer = new ResizeObserver(([entry]) =>
+        setGridWidth(quantize(entry.contentRect.width))
+      )
+      observer.observe(el)
+      return () => observer.disconnect()
+    },
+    [offersOriginals]
+  )
+  const GRID_GAP = 8
+  const cardSizes =
+    offersOriginals && gridWidth > 0
+      ? `${Math.max(1, Math.ceil((gridWidth - GRID_GAP * (shownCols - 1)) / shownCols))}px`
+      : undefined
+  const cardSrcSet = (thumbnailUrl: string, filePath: string): string | undefined =>
+    cardSizes ? thumbnailSrcSet(thumbnailUrl, filePath, scene.width, scene.height) : undefined
   // 인덱스가 아닌 경로로 추적해 실시간 생성 재로드 시 보고 있던 이미지가 밀리지 않게 한다
   const [lightboxPath, setLightboxPath] = useState<string | null>(null)
   const lightboxIdx = lightboxPath ? images.findIndex((i) => i.filePath === lightboxPath) : -1
@@ -96,6 +125,7 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
   // 스트리밍이 끝났는데 아직 새 이미지가 안 들어왔으면 프레임 유지, 들어와 로드되면 해제
   const newTop =
     !streaming && holding && images[0] && images[0].id !== baselineTopId.current ? images[0] : null
+  const newTopSrcSet = newTop ? cardSrcSet(newTop.thumbnailUrl, newTop.filePath) : undefined
   const showTile = streaming || holding
 
   // F9: 씬 에디터 토큰 수를 base(메인)+씬 합산으로 표시 — 실제 전송은 base 뒤에 씬을 붙이므로
@@ -320,12 +350,15 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
           <p className="py-10 text-center text-[13px] text-faint">
             {favoritesOnly
               ? t('ui.noFavoritedImages')
-              : t('ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft')}
+              : compact
+                ? t('ui.noImagesYetGenerateFromThePromptTab')
+                : t('ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft')}
           </p>
         ) : (
           <LazyRows
+            boxRef={gridRef}
             className="grid gap-2"
-            style={{ gridTemplateColumns: `repeat(${compact ? 2 : cols}, minmax(0, 1fr))` }}
+            style={{ gridTemplateColumns: `repeat(${shownCols}, minmax(0, 1fr))` }}
           >
             {/* F1: 스트리밍 타일 — 완성본이 로드될 때까지 마지막 프레임을 붙든다 (튐 방지) */}
             {showTile && (
@@ -344,8 +377,12 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                   <img
                     // Same URL as the grid card below, so the frame is released only once it is decoded
                     src={newTop.thumbnailUrl || imageUrl(newTop.filePath)}
+                    // 그리드 카드와 같은 후보를 미리 디코드
+                    srcSet={newTopSrcSet}
+                    sizes={newTopSrcSet ? cardSizes : undefined}
                     className="hidden"
                     onLoad={() => setHolding(false)}
+                    onError={() => setHolding(false)}
                     alt=""
                   />
                 )}
@@ -361,6 +398,8 @@ export function SceneDetail({ scene }: { scene: Scene }): React.JSX.Element {
                   <SceneImageCard
                     img={img}
                     aspectRatio={aspectRatio}
+                    srcSet={cardSrcSet(img.thumbnailUrl, img.filePath)}
+                    sizes={cardSizes}
                     onOpen={setLightboxPath}
                     onToggleFavorite={toggleFavoriteImage}
                     onDelete={confirmDeleteImage}
@@ -406,12 +445,18 @@ function confirmDeleteImage(id: number): void {
 const SceneImageCard = memo(function SceneImageCard({
   img,
   aspectRatio,
+  srcSet,
+  sizes,
   onOpen,
   onToggleFavorite,
   onDelete
 }: {
   img: SceneImage
   aspectRatio: string
+  /** The thumbnail and the original, so large cards stay sharp (thumbnailSrcSet) */
+  srcSet: string | undefined
+  /** The card's width; only used together with srcSet */
+  sizes: string | undefined
   onOpen: (filePath: string) => void
   onToggleFavorite: (id: number) => void
   onDelete: (id: number) => void
@@ -425,13 +470,16 @@ const SceneImageCard = memo(function SceneImageCard({
       >
         <img
           // The grid shows the stored 640px webp thumbnail (as history, scene cards and the
-          // library do), not the full-size original — the lightbox still opens the original
+          // library do); srcSet adds the original for cards drawn larger than that
           src={img.thumbnailUrl || imageUrl(img.filePath)}
+          srcSet={srcSet}
+          sizes={srcSet ? sizes : undefined}
           {...thumbnailFallback(img.filePath)}
           className="h-full w-full cursor-pointer object-cover"
           loading="lazy"
-          // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일)
-          draggable
+          decoding="async"
+          // 라이브러리/프리뷰로 드래그해서 추가 (히스토리 썸네일과 동일, 안드로이드는 끈다)
+          draggable={!isAndroid}
           onDragStart={(e) => {
             e.dataTransfer.setData('nais/file-path', img.filePath)
             e.dataTransfer.effectAllowed = 'copy'
@@ -447,7 +495,7 @@ const SceneImageCard = memo(function SceneImageCard({
             'absolute left-1 top-1 grid size-6 place-items-center rounded-full outline-none backdrop-blur transition focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60',
             img.favorite
               ? 'bg-favorite/90 text-black'
-              : 'bg-black/40 text-white opacity-0 group-hover:opacity-100 max-md:opacity-100'
+              : 'bg-black/40 text-white opacity-0 group-hover:opacity-100 max-md:opacity-100 touch:opacity-100'
           )}
           onClick={() => onToggleFavorite(img.id)}
           title={t('ui.favorites')}
@@ -458,7 +506,7 @@ const SceneImageCard = memo(function SceneImageCard({
           // 폰 폭에서는 숨긴다 — 보이지 않는 채 눌려 바로 지워지지 않게. 길게 누르기 메뉴에서 지운다
           type="button"
           aria-label={t('ui.delete')}
-          className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 outline-none backdrop-blur transition hover:bg-danger hover:text-on-danger focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60 group-hover:opacity-100 max-md:hidden"
+          className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/40 text-white opacity-0 outline-none backdrop-blur transition hover:bg-danger hover:text-on-danger focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/60 group-hover:opacity-100 max-md:hidden touch:hidden"
           onClick={() => onDelete(img.id)}
           title={t('ui.delete')}
         >

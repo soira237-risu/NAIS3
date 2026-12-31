@@ -6,11 +6,13 @@ import sharp from './sharp'
 import icon from '../../resources/icon.png?asset'
 import { closeDb, initDb, migrateInWorker } from './db'
 import migrationWorkerPath from './db/migrate.worker?modulePath'
+import { isNewerDatabaseError } from './db/migrate'
+import { findDowngradeBackup, restoreBackupBeforeOpening } from './backup/recovery'
 import { getSetting, markOnboardingPending } from './db/settings'
 import { preprocessRequest } from './fragments/request'
 import { effectiveSteps, inpaintingModelFor, modelCapabilities } from '../shared/nai-models'
 import { snapNaiResolution } from '../shared/nai-resolution'
-import { stripDataUrl } from '../shared/data-url'
+import { normalizeInpaintMask } from './images/inpaint-mask'
 import { fragmentSource } from './fragments/repo'
 import {
   getMemoryImage,
@@ -130,6 +132,52 @@ function createWindow(): void {
   }
 }
 
+/**
+ * 이 앱보다 새 버전(예: 나이틀리)이 올린 DB를 만났을 때 이 앱이 열 수 있는 가장 최근 백업으로 되돌릴지 묻는다.
+ * 되돌렸으면 true — 호출한 쪽이 다시 시작한다. 고를 백업이 없거나 사용자가 종료를 고르면 false.
+ * 되돌리기에 실패하면 오류를 알리고 false (지금 DB는 그대로다)
+ */
+async function offerDowngradeRestore(
+  language: Lang | undefined,
+  message: (id: MessageId, ...args: (string | number)[]) => string
+): Promise<boolean> {
+  let backup: ReturnType<typeof findDowngradeBackup>
+  try {
+    backup = findDowngradeBackup()
+  } catch {
+    return false
+  }
+  if (!backup) return false
+  const date = new Intl.DateTimeFormat(language ?? 'ko', {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  }).format(backup.createdAt)
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    title: message('ui.nais3DatabaseError'),
+    message: message('ui.downgradeRestoreMessage'),
+    detail: message('ui.downgradeRestoreDetailValue', date, backup.schemaVersion),
+    buttons: [message('ui.downgradeRestoreButton'), message('ui.downgradeRestoreQuit')],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true
+  })
+  if (response !== 0) return false
+  try {
+    restoreBackupBeforeOpening(backup.id)
+    return true
+  } catch (error) {
+    dialog.showErrorBox(
+      message('ui.nais3DatabaseError'),
+      message(
+        'ui.downgradeRestoreFailedValue',
+        error instanceof Error ? error.message : String(error)
+      )
+    )
+    return false
+  }
+}
+
 // 업그레이드 중 띄우는 진행 창
 let migrationProgress: MigrationProgress | undefined
 
@@ -189,8 +237,8 @@ const startup = app.whenReady().then(async () => {
     if (initialized.isNewDatabase) markOnboardingPending()
   } catch (e) {
     // DB를 못 열면 조용히 빈 상태로 시작하지 않는다 — 세이브 유실로 오인되는 최악의 UX
-    const message = (id: MessageId): string =>
-      workspaceLanguage ? translate(workspaceLanguage, id, []) : t(id)
+    const message = (id: MessageId, ...args: (string | number)[]): string =>
+      workspaceLanguage ? translate(workspaceLanguage, id, args) : t(id, ...args)
     const raw = e instanceof Error ? e.message : String(e)
     const body = raw.includes('NAIS3를 최신 버전으로 업데이트하세요.')
       ? raw.replace(
@@ -201,6 +249,12 @@ const startup = app.whenReady().then(async () => {
     // 오류 창 뒤에 "끝나면 열립니다" 진행 창이 남지 않게 숨긴다. 닫으면 마지막 창이라
     // window-all-closed로 종료가 시작돼 오류 창이 바로 사라진다
     migrationProgress?.hide()
+    // 나이틀리에서 정식으로 돌아오는 등 더 새 버전이 올린 DB — 열 수 있는 백업이 있으면 되돌리기를 권한다
+    if (isNewerDatabaseError(e) && (await offerDowngradeRestore(workspaceLanguage, message))) {
+      app.relaunch()
+      app.exit(0)
+      return
+    }
     dialog.showErrorBox(message('ui.nais3DatabaseError'), body)
     migrationProgress?.close()
     app.quit()
@@ -270,7 +324,7 @@ const startup = app.whenReady().then(async () => {
       }
     }
     const normalizedMaskBase64 = source?.maskBase64
-      ? await normalizeInpaintMask(source.maskBase64, request.width, request.height)
+      ? await normalizeInpaintMask(sharp, source.maskBase64, request.width, request.height)
       : undefined
     if (source?.maskBase64) {
       // 웹 enum의 -inpainting 모델로 바꿔 보낸다 (인페인트 실캡처로는 아직 확인하지 못함)
@@ -393,6 +447,8 @@ const startup = app.whenReady().then(async () => {
   setFacetIndexWorker(facetIndexWorkerPath, { busy: () => queue.status().running })
   // 색인 없는 기록을 채운다 — 창이 뜨는 걸 막지 않게 조금씩 (진행은 search:indexProgress)
   setTimeout(startSearchBackfill, 2000)
+  // 저장된 큐는 다음 실행에서 이어지고, 저장하지 못하는 큐는 DB가 닫히기 전에(quit) 씬 예약을 돌려준다
+  app.on('before-quit', () => queue.shutdown())
 
   app.on('browser-window-created', (_, window) => {
     // zoom: false(기본값)는 Cmd/Ctrl+'-'를 막는다. 확대·축소 단축키는 watchZoomShortcuts가 처리한다
@@ -404,7 +460,8 @@ const startup = app.whenReady().then(async () => {
   if (process.platform === 'darwin' && !app.isPackaged && app.dock) app.dock.setIcon(icon)
 
   createWindow()
-  setupUpdater() // GitHub release 자동 업데이트 확인 (패키징된 앱에서만 실제 동작)
+  // macOS 업데이터는 app.exit(0)으로 재시작해 before-quit를 건너뛰므로 직전에 큐를 정리한다
+  setupUpdater({ onBeforeExit: () => queue.shutdown() }) // GitHub release 자동 업데이트 확인 (패키징된 앱에서만 실제 동작)
 
   app.on('activate', function () {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -423,46 +480,3 @@ app.on('quit', () => {
   closeQueue()
   closeDb()
 })
-
-/**
- * NAI 인페인트 마스크 정규화 (NAIS2 검증):
- * 원본(소스 이미지) 해상도로 순수 이진화(흰=재생성). 서버가 이 마스크로 깨끗이 합성한다.
- * 클라이언트 합성/erode/blur 불필요 — 오히려 경계 심을 만든다.
- */
-async function normalizeInpaintMask(
-  maskBase64: string,
-  width: number,
-  height: number
-): Promise<string> {
-  // 마스크를 1/8로 축소 후 8배 확대(nearest) → 8×8 잠재 블록에 정렬.
-  // 1px 경계는 latent 다운스케일 시 애매한 픽셀을 만들어 seam/노이즈를 유발하므로 8px로 스냅한다.
-  const mw = Math.max(1, Math.round(width / 8))
-  const mh = Math.max(1, Math.round(height / 8))
-
-  // 원본 마스크를 이진화 → 1/8 축소 (블록에 흰색이 조금이라도 있으면 흰색으로: 평균 후 낮은 threshold)
-  const small = await sharp(Buffer.from(stripDataUrl(maskBase64), 'base64'))
-    .flatten({ background: '#000000' })
-    .greyscale()
-    .resize(mw, mh, { fit: 'fill' }) // 평균 다운스케일
-    .raw()
-    .toBuffer()
-
-  // 8배 확대 + RGB 흑백 (NAI는 RGB 마스크 기대). 블록 평균 > 25면 흰색
-  const rgb = Buffer.alloc(width * height * 3)
-  for (let y = 0; y < height; y++) {
-    const sy = Math.min(mh - 1, Math.floor(y / 8))
-    for (let x = 0; x < width; x++) {
-      const sx = Math.min(mw - 1, Math.floor(x / 8))
-      const v = small[sy * mw + sx] > 25 ? 255 : 0
-      const dst = (y * width + x) * 3
-      rgb[dst] = v
-      rgb[dst + 1] = v
-      rgb[dst + 2] = v
-    }
-  }
-
-  const png = await sharp(rgb, { raw: { width, height, channels: 3 } })
-    .png({ compressionLevel: 0 })
-    .toBuffer()
-  return png.toString('base64')
-}

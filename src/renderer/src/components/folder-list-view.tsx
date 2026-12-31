@@ -152,7 +152,7 @@ function FolderRowInner({
           {/* 폰 폭: 마우스 올림이 없으므로 늘 보이고 손가락 크기. 추가는 ⋯ 안으로 들어간다 */}
           <div
             className={cn(
-              'flex items-center gap-0.5 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100',
+              'flex items-center gap-0.5 transition-opacity focus-within:opacity-100 group-hover:opacity-100 max-md:opacity-100 touch:opacity-100',
               menuOpen ? 'opacity-100' : 'opacity-0'
             )}
           >

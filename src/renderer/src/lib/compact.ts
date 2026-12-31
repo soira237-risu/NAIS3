@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { isAndroid, isCompact, subscribeCompact } from './platform'
 
 /**
  * 폰 폭 판정 — Tailwind 기본 분기 `md`(48rem = 768px)와 같은 경계다.
@@ -22,6 +23,8 @@ function media(query: string): MediaQueryList | null {
 }
 
 function layoutKind(): LayoutKind {
+  // 안드로이드 앱의 셸은 업스트림 기준(lib/platform)으로 갈린다 — 안쪽 화면도 같은 순간에 폰 모양이 되게 따른다
+  if (isAndroid) return isCompact() ? 'phone' : 'wide'
   if (media(COMPACT_QUERY)?.matches) return 'phone'
   return isWebRuntime() && media(TABLET_QUERY)?.matches ? 'tablet' : 'wide'
 }
@@ -36,6 +39,7 @@ export function isTabletViewport(): boolean {
 }
 
 function subscribe(onChange: () => void): () => void {
+  if (isAndroid) return subscribeCompact(onChange)
   const queries = [media(COMPACT_QUERY), media(TABLET_QUERY)]
   for (const query of queries) query?.addEventListener('change', onChange)
   return () => {

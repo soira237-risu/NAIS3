@@ -27,7 +27,7 @@ import {
   tabletTab,
   type MobileTab
 } from '../lib/mobile-tabs'
-import { isGenerationActive } from '../lib/queue-view'
+import { isGenerationActive, isPausedIdle } from '../lib/queue-view'
 import { useSoftKeyboard } from '../lib/soft-keyboard'
 import { cn } from '../lib/utils'
 import { useGenerationStore } from '../stores/generation-store'
@@ -65,6 +65,8 @@ const THEMES: { mode: Theme; icon: LucideIcon; label: MessageId }[] = [
 
 const isGenerating = (s: ReturnType<typeof useGenerationStore.getState>): boolean =>
   isGenerationActive(s.queue)
+/** 일시정지로 멈춘 동안에는 깜빡임을 멈춘다 */
+const isIdle = (s: ReturnType<typeof useGenerationStore.getState>): boolean => isPausedIdle(s.queue)
 
 /**
  * 폰 폭(compact) 상단 바 — 넓은 화면의 타이틀 바 대신. 창 컨트롤·드래그 영역 없이 지금 화면 이름과
@@ -75,7 +77,7 @@ export function MobileTopBar(): React.JSX.Element {
   const t = useT()
   const tab = useLayoutStore((s) => s.mobileTab)
   const centerMode = useLayoutStore((s) => s.centerMode)
-  const generating = useGenerationStore(isGenerating)
+  const generating = useGenerationStore((s) => isGenerating(s) && !isIdle(s))
   const progress = useGenerationStore((s) => s.progress)
   const mode = tab === 'more' ? MODES.find((m) => m.id === centerMode) : undefined
   const tablet = useTabletLayout()
@@ -190,6 +192,7 @@ export function MobileTabBar({
 }): React.JSX.Element {
   const t = useT()
   const generating = useGenerationStore(isGenerating)
+  const idle = useGenerationStore(isIdle)
   const refs = useRef(new Map<MobileTab, HTMLButtonElement>())
 
   const select = (next: MobileTab): void => {
@@ -243,7 +246,10 @@ export function MobileTabBar({
             {id === 'result' && generating && !active && (
               <span
                 aria-hidden
-                className="absolute right-[calc(50%-18px)] top-1.5 size-2 rounded-full bg-accent motion-safe:animate-pulse"
+                className={cn(
+                  'absolute right-[calc(50%-18px)] top-1.5 size-2 rounded-full bg-accent',
+                  !idle && 'motion-safe:animate-pulse'
+                )}
               />
             )}
           </button>
