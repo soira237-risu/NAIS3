@@ -1,15 +1,22 @@
 import Database from 'better-sqlite3'
 import { app } from 'electron'
-import { existsSync, mkdirSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'fs'
+import { mkdir, readdir, rm } from 'fs/promises'
 import { join } from 'path'
 import { Worker } from 'worker_threads'
+import { isPrereleaseVersion } from '../../shared/app-version'
 import { isLang, type Lang } from '../../shared/i18n'
 import {
+  databaseChangeMarker,
   migrate,
+  NewerDatabaseError,
   openDatabase,
   pruneBackups,
+  pruneBackupsAsync,
   removeSnapshotTemps,
+  removeSnapshotTempsAsync,
   writeSnapshot,
+  writeSnapshotAsync,
   type MigrationWorkerData,
   type MigrationWorkerMessage
 } from './migrate'
@@ -96,7 +103,12 @@ export function migrateInWorker(
         const language = isLang(message.uiLanguage) ? message.uiLanguage : 'ko'
         onOpened?.({ language, pending: message.pending })
       } else if (message.type === 'done') resolve(true)
-      else reject(new Error(message.message))
+      else
+        reject(
+          message.code === 'newer-database'
+            ? new NewerDatabaseError(message.message)
+            : new Error(message.message)
+        )
     })
     worker.once('error', (error) => {
       console.error('DB migration worker failed:', error)
@@ -117,33 +129,153 @@ const IMPORT_SNAPSHOTS_KEPT = 3
  */
 export function snapshotBeforeImport(): string {
   return writeTimestampedSnapshot(
+    getDb(),
     join(getBackupDir(), 'pre-import'),
     'pre-import',
     IMPORT_SNAPSHOTS_KEPT
   )
 }
 
+/**
+ * Non-blocking version of snapshotBeforeImport so large databases do not freeze the main thread.
+ *
+ * The import replaces its tables right after this resolves, with only microtasks in between, so
+ * the snapshot must hold every row that replace wipes. The rename and prune after the copy yield
+ * to the event loop, and another handler may write in that gap; such a row would be in neither
+ * the snapshot nor the backup. Verify the change marker immediately after the rename before
+ * pruning old snapshots, and fall back to a blocking snapshot if anything changed.
+ */
+export async function snapshotBeforeImportAsync(): Promise<string> {
+  const dir = join(getBackupDir(), 'pre-import')
+  const { dest, marker } = await writeTimestampedSnapshotAsync(dir, 'pre-import')
+  if (databaseChangeMarker(getDb()) !== marker) {
+    try {
+      rmSync(dest, { force: true })
+    } catch {
+      /* transient lock — stale file is cleaned on the next snapshot */
+    }
+    return snapshotBeforeImport()
+  }
+  await pruneBackupsAsync(dir, IMPORT_SNAPSHOTS_KEPT)
+  if (databaseChangeMarker(getDb()) !== marker) {
+    try {
+      rmSync(dest, { force: true })
+    } catch {
+      /* transient lock — stale file is cleaned on the next snapshot */
+    }
+    return snapshotBeforeImport()
+  }
+  return dest
+}
+
 /** 백업으로 되돌리기 직전 스냅샷 보관 수 — 복원을 되돌릴 수 있게 남긴다 */
 const RESTORE_SNAPSHOTS_KEPT = 3
 
 /** 앱 내부 백업으로 되돌리기 직전 상태를 backups/pre-restore/에 남긴다 (복원 목록에도 나온다) */
-export function snapshotBeforeRestore(): string {
+export function snapshotBeforeRestore(database: Database.Database = getDb()): string {
   return writeTimestampedSnapshot(
+    database,
     join(getBackupDir(), 'pre-restore'),
     'pre-restore',
     RESTORE_SNAPSHOTS_KEPT
   )
 }
 
-function writeTimestampedSnapshot(dir: string, prefix: string, keep: number): string {
+function writeTimestampedSnapshot(
+  database: Database.Database,
+  dir: string,
+  prefix: string,
+  keep: number
+): string {
   mkdirSync(dir, { recursive: true })
   removeSnapshotTemps(dir)
   // ISO 시각이라 이름순 정렬이 시간순 — pruneBackups가 가장 오래된 것부터 지운다
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const dest = join(dir, `${prefix}-${stamp}.db`)
-  writeSnapshot(getDb(), dest)
+  writeSnapshot(database, dest)
   pruneBackups(dir, keep)
   return dest
+}
+
+async function writeTimestampedSnapshotAsync(
+  dir: string,
+  prefix: string
+): Promise<{ dest: string; marker: string }> {
+  await mkdir(dir, { recursive: true })
+  await removeSnapshotTempsAsync(dir)
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const dest = join(dir, `${prefix}-${stamp}.db`)
+  const marker = await writeSnapshotAsync(getDb(), dest)
+  return { dest, marker }
+}
+
+/** pre-nightly-<ISO 시각, : . 대신 ->-v<버전>.db — 시각에는 v가 없다 */
+const NIGHTLY_SNAPSHOT_NAME = /^pre-nightly-[0-9TZ-]+-v(.+)\.db$/
+
+/** 나이틀리 업데이트 직전 스냅샷 보관 수 — 정식판에서 넘어간 마지막 것은 따로 늘 남긴다 */
+const NIGHTLY_SNAPSHOTS_KEPT = 3
+
+/**
+ * 나이틀리로 업데이트하기 직전 상태를 backups/pre-nightly/에 남긴다. 정식과 나이틀리는 같은 작업 공간을 쓴다 —
+ * 나이틀리가 스키마를 올리면 정식판으로 돌아왔을 때 이 백업으로 되돌린다 (backup/recovery.ts).
+ * 이름은 pre-nightly-<시각>-v<지금 버전>.db라 이름순이 시간순이다
+ */
+export function snapshotBeforeNightly(fromVersion: string): string {
+  const dir = join(getBackupDir(), 'pre-nightly')
+  mkdirSync(dir, { recursive: true })
+  removeSnapshotTemps(dir)
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const dest = join(dir, `pre-nightly-${stamp}-v${fromVersion}.db`)
+  writeSnapshot(getDb(), dest)
+  pruneNightlySnapshots(dir)
+  return dest
+}
+
+/**
+ * Non-blocking version of snapshotBeforeNightly so large databases do not freeze the main thread
+ * before downloading an update.
+ */
+export async function snapshotBeforeNightlyAsync(fromVersion: string): Promise<string> {
+  const dir = join(getBackupDir(), 'pre-nightly')
+  await mkdir(dir, { recursive: true })
+  await removeSnapshotTempsAsync(dir)
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const dest = join(dir, `pre-nightly-${stamp}-v${fromVersion}.db`)
+  await writeSnapshotAsync(getDb(), dest)
+  await pruneNightlySnapshotsAsync(dir)
+  return dest
+}
+
+function nightlySnapshotsToDelete(entries: string[]): string[] {
+  const files = entries.filter((f) => NIGHTLY_SNAPSHOT_NAME.test(f)).sort()
+  const keep = new Set(files.slice(-NIGHTLY_SNAPSHOTS_KEPT))
+  const fromStable = files
+    .filter((f) => !isPrereleaseVersion(NIGHTLY_SNAPSHOT_NAME.exec(f)?.[1] ?? ''))
+    .at(-1)
+  if (fromStable) keep.add(fromStable)
+  return files.filter((f) => !keep.has(f))
+}
+
+/**
+ * 최근 NIGHTLY_SNAPSHOTS_KEPT개와, 정식 버전에서 나이틀리로 넘어갈 때 남긴 것 중 가장 최근 하나를 남긴다.
+ * 나이틀리끼리 여러 번 업데이트해도 정식판 데이터로 돌아갈 백업은 밀려나지 않는다
+ */
+export function pruneNightlySnapshots(dir: string): void {
+  for (const f of nightlySnapshotsToDelete(readdirSync(dir))) {
+    rmSync(join(dir, f), { force: true })
+  }
+}
+
+async function pruneNightlySnapshotsAsync(dir: string): Promise<void> {
+  let entries: string[]
+  try {
+    entries = await readdir(dir)
+  } catch {
+    return
+  }
+  for (const f of nightlySnapshotsToDelete(entries)) {
+    await rm(join(dir, f), { force: true }).catch(() => {})
+  }
 }
 
 export function closeDb(): void {

@@ -14,6 +14,11 @@ export function activeQueueCount(queue: QueueStatus | null): number {
   return queue?.items.filter((i) => isActiveState(i.state)).length ?? 0
 }
 
+/** 일시정지로 멈춰 있는지 — 생성 중이던 장까지 끝난 뒤 */
+export function isPausedIdle(queue: QueueStatus | null): boolean {
+  return (queue?.paused ?? false) && !queue?.items.some((i) => i.state === 'generating')
+}
+
 /** 지금 생성 중인 씬 — 씬 생성이 아니면 null */
 export function sceneInGeneration(queue: QueueStatus | null): number | null {
   return queue?.items.find((i) => i.state === 'generating')?.request.sceneId ?? null

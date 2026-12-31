@@ -564,9 +564,9 @@ export function sceneImages(
     items: rows.map((r) => ({
       id: r.id,
       filePath: r.file_path,
+      thumbnailUrl: storedThumbnailUrl('image', r.id, r.created_at, r.thumb_size),
       seed: r.seed,
-      favorite: r.favorite === 1,
-      thumbnailUrl: storedThumbnailUrl('image', r.id, r.created_at, r.thumb_size)
+      favorite: r.favorite === 1
     }))
   }
 }

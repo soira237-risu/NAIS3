@@ -1,5 +1,5 @@
 /** 파일 → data: URL 전체 (`data:image/png;base64,…`). 읽기 실패·중단이면 거부한다 */
-export function readFileAsDataUrl(file: File): Promise<string> {
+export function readFileAsDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result ?? ''))

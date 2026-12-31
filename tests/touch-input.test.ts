@@ -54,7 +54,7 @@ describe('history thumbnail delete button', () => {
 
   it('is hidden on phone widths and on hover-less screens', () => {
     expect(block).toContain('max-md:hidden')
-    expect(block).toContain('[@media(hover:none)]:hidden')
+    expect(block).toContain(' touch:hidden')
   })
 
   it('ignores finger taps before deleting', () => {

@@ -373,3 +373,58 @@ describe('queue: before the process ends', () => {
     await queue.drain(45_000)
   })
 })
+
+describe('queue: paused with a saved queue', () => {
+  const slow: Generate = async (request) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    return `/${request.seed}.png`
+  }
+
+  it('keeps the paused images saved, and holds them for the user after a restart', async () => {
+    const { queue, store } = setup(slow)
+    queue.enqueue(REQ, 3)
+    await vi.advanceTimersByTimeAsync(500)
+    queue.setPaused(true)
+    await vi.runAllTimersAsync()
+    expect(states(queue)).toEqual(['done', 'pending', 'pending'])
+    expect(queue.summary()).toMatchObject({ running: false, paused: true })
+    expect(store.states()).toEqual(['pending', 'pending'])
+
+    const next = setup(slow, store)
+    expect(states(next.queue)).toEqual(['held', 'held'])
+    expect(next.queue.summary()).toMatchObject({ paused: false, hold: { cause: 'restart' } })
+    next.queue.resume()
+    await vi.runAllTimersAsync()
+    expect(states(next.queue)).toEqual(['done', 'done'])
+    expect(store.rows.size).toBe(0)
+  })
+
+  it('sends held images when they are resumed during a pause', async () => {
+    const store = new MemoryStore()
+    setup(never, store).queue.enqueue(REQ, 3)
+    const { queue } = setup(slow, store)
+    expect(states(queue)).toEqual(['failed', 'held', 'held'])
+    queue.enqueue({ ...REQ, seed: 50 }, 2)
+    await vi.advanceTimersByTimeAsync(500)
+    queue.setPaused(true)
+    await vi.runAllTimersAsync()
+    expect(states(queue).sort()).toEqual(['done', 'failed', 'held', 'held', 'pending'])
+
+    queue.resume()
+    await vi.runAllTimersAsync()
+    expect(queue.summary().paused).toBe(false)
+    expect(states(queue).sort()).toEqual(['done', 'done', 'done', 'done', 'failed'])
+  })
+
+  it('stops for the end of the process while paused without losing what waits', async () => {
+    const { queue, store, returned } = setup(slow)
+    reserve(queue, 2)
+    await vi.advanceTimersByTimeAsync(500)
+    queue.setPaused(true)
+    await vi.runAllTimersAsync()
+    await queue.drain(45_000)
+    queue.shutdown()
+    expect(store.states()).toEqual(['pending'])
+    expect(returned).toEqual([])
+  })
+})

@@ -26,6 +26,7 @@ export const EN = {
   'ui.fragmentContent': 'Fragment content',
   'ui.expandFragmentEditor': 'Expand editor',
   'ui.fragmentQuickEditHint': 'Double-click <fragment name> in any prompt to edit it directly.',
+  'ui.fragmentQuickEditHintTouch': 'Double-tap <fragment name> in any prompt to edit it directly.',
   'ui.fragmentEditorAutoSave': 'Changes are saved automatically.',
   'ui.naisBackup': 'NAIS backup',
   'ui.exportLegacyJson': 'Export legacy JSON',
@@ -47,6 +48,7 @@ export const EN = {
   'ui.recoveryKindImport': 'Before import',
   'ui.recoveryKindRestore': 'Before restore',
   'ui.recoveryKindAuto': 'Automatic backup',
+  'ui.recoveryKindNightly': 'Before nightly update',
   'ui.recoveryNoticeTitle': 'Found a backup with your earlier data',
   'ui.recoveryNoticeBody':
     'Your workspace is empty, but a backup NAIS3 made on {0} ({1}) still has data. You can restore it.',
@@ -65,7 +67,11 @@ export const EN = {
   'ui.recoveryBackupUnsupported': 'This version of NAIS3 cannot open this backup.',
   'ui.recoveryDatabaseBusy':
     'The current database is still in use, so nothing was changed. Restart NAIS3 and try again.',
-  'ui.recoveryQueueRunning': 'Generation is in progress. Restore after it finishes or is stopped.',
+  'ui.recoveryQueueRunning':
+    'Generation is in progress or paused. Restore after it finishes or is cancelled.',
+  'ui.recoveryImportRunning': 'A backup is being imported. Restore after it finishes.',
+  'ui.importQueueRunning':
+    'Generation is in progress or paused. Import after it finishes or is cancelled.',
   'ui.onboardingRecoveryFound': 'Found your earlier data',
   'ui.recoverableBackups': 'Restorable backups',
   'ui.recoverableBackupsHint':
@@ -80,9 +86,15 @@ export const EN = {
   'ui.backupExportError': 'Export error: {0}',
   'ui.backupMissingSourcesSkipped': ' ({0} images with missing source files skipped)',
   'ui.naisArchiveExported': '.nais export complete{0}',
+  'ui.backupSavedTo': 'Backup saved to {0}',
   'ui.legacyJsonExported': 'Legacy JSON export complete',
   'ui.exportNaisArchive': 'Export .nais',
   'ui.legacyJson': 'Legacy JSON',
+  'ui.backupImporting': 'Importing…',
+  'ui.backupImportReading': 'Reading backup file…',
+  'ui.backupImportExtracting': 'Restoring image files ({0}/{1})…',
+  'ui.backupImportSnapshotting': 'Saving a backup before importing…',
+  'ui.backupImportApplying': 'Applying data…',
 
   'ui.decreasePositionGridCount': 'Decrease number of {0}',
   'ui.increasePositionGridCount': 'Increase number of {0}',
@@ -93,6 +105,7 @@ export const EN = {
   'ui.v5CharacterPositionEditor': 'V5 character position editor',
   'ui.characterPositionInstructions':
     'Hover a numbered marker and drag it into place. Focus a marker and use the arrow keys to move by 0.1%, or 1% with Shift.',
+  'ui.characterPositionInstructionsTouch': 'Press and drag a numbered marker into place.',
   'ui.characterPositionCanvas': 'Character position canvas',
   'ui.characterPositionMarker': '{0} position: X {1}, Y {2}',
   'ui.expandPositionEditor': 'Expand position editor',
@@ -122,8 +135,22 @@ export const EN = {
   'ui.increaseSceneQueue': 'Increase queue for "{0}"',
   'ui.upscaleV5Description': 'Sharpen and upscale 2x with V5 Curated',
   'ui.browserWorkspaceBackup': 'Browser workspace JSON (API tokens excluded)',
+  'ui.androidWorkspaceBackup': 'App workspace JSON (API tokens and images excluded)',
+  'ui.androidHistoryDeleteFileHint':
+    'When on, gallery images move to the trash after you confirm (Android 11+). When off, only the history entry is removed and files are kept',
+  'ui.androidGeneratingImages': 'Generating images',
+  'ui.androidGenerationProgress': 'Image {0} of {1}',
+  'ui.androidStopGeneration': 'Stop',
+  'ui.androidProgressChannel': 'Generation progress',
+  'ui.androidDoneChannel': 'Generation finished',
+  'ui.androidCompletionNotificationHint':
+    'Notify when the queue finishes while NAIS3 is in the background',
+  'ui.androidNotificationsBlocked':
+    'Notifications are off for NAIS3. Allow them in Android settings.',
   'ui.browserAccountStorage':
     'Tokens are stored in the development browser profile. Generation uses the selected account.',
+  'ui.androidAccountStorage':
+    'Tokens are stored only on this device. Generation uses the selected account.',
   'ui.castValue': 'Cast {0}',
   'ui.newFragment': 'New Fragment',
   'ui.importedCharacterValue': 'Imported Character {0}',
@@ -155,6 +182,10 @@ export const EN = {
   'ui.editMode': 'Edit mode',
   'ui.queue1ForAll': 'Queue +1 for all',
   'ui.cancelAllQueued': 'Cancel all queued',
+  'ui.pauseQueueAfterCurrentImage': 'Pause after the current image',
+  'ui.resumeQueue': 'Resume generation',
+  'ui.queuePausingAfterCurrentImage': 'Pausing after the current image',
+  'ui.queuePausedValueWaiting': 'Paused · {0} waiting',
   'ui.portraitCardsClickLandscape': 'Portrait cards (click: landscape)',
   'ui.landscapeCardsClickSquare': 'Landscape cards (click: square)',
   'ui.squareCardsClickPortrait': 'Square cards (click: portrait)',
@@ -162,6 +193,8 @@ export const EN = {
   'ui.addScene': 'Add scene',
   'ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6':
     'Add a scene to save its prompt and resolution, queue it with +, then generate with the button on the left.',
+  'ui.addASceneThenGenerateFromThePromptTab':
+    'Add a scene to save its prompt and resolution, queue it with +, then generate with the button in the Prompt tab.',
   'ui.valueSelected': '{0} selected',
   'ui.selectAll': 'Select all',
   'ui.clear': 'Clear',
@@ -355,6 +388,19 @@ export const EN = {
   'ui.downloadingUpdateValue': 'Downloading update {0}%…',
   'ui.installingUpdateRestartingSoon': 'Installing update — restarting soon',
   'ui.youReOnTheLatestVersion': "You're on the latest version",
+  'ui.updateChannel': 'Update channel',
+  'ui.updateChannelHint':
+    'Nightly builds are published daily. Your data is backed up before each nightly update. If you switch back to stable, NAIS3 keeps the installed build until a newer stable version is released.',
+  'ui.updateChannelStable': 'Stable',
+  'ui.updateChannelNightly': 'Nightly',
+  'ui.updateChannelNightlyConfirmTitle': 'Receive nightly updates?',
+  'ui.updateChannelNightlyConfirmMessage':
+    'Nightly builds contain changes that are still being tested and may be unstable. The database is backed up before every nightly update. NAIS3 never installs an older version, so if you switch back to stable, it keeps the nightly build until a stable version newer than it is released. That release can open the data the nightly build changed.',
+  'ui.updateChannelStableConfirmTitle': 'Switch to stable updates?',
+  'ui.updateChannelStableConfirmMessage':
+    'NAIS3 will stop downloading nightly builds. It never installs an older version, so it keeps this build ({0}) and offers the next stable version newer than it as soon as it is released.',
+  'ui.nightlyUpdateBackupFailedValue':
+    'The update was not downloaded because your data could not be backed up first ({0})',
   'ui.generateGenerateScenes': 'Generate / Generate scenes',
   'ui.togglePromptPanel': 'Toggle prompt panel',
   'ui.toggleHistoryPanel': 'Toggle history panel',
@@ -469,6 +515,9 @@ export const EN = {
   'ui.addImages': 'Add images',
   'ui.addOrDragImagesHere': 'Add or drag images here',
   'ui.youCanAlsoDropHistoryThumbnailsHere': 'You can also drop history thumbnails here',
+  'ui.addImagesHere': 'Add images here',
+  'ui.longPressAHistoryImageToAddItToTheLibrary':
+    'You can also press and hold a history image to add it to the library',
   'ui.unstack': 'Unstack',
   'ui.unstackValueTheImagesAreNotDeletedAndReturnToUncategorized':
     'Unstack "{0}". The images are not deleted and return to uncategorized.',
@@ -511,6 +560,8 @@ export const EN = {
   'ui.noFavoritedImages': 'No favorited images.',
   'ui.noImagesGeneratedYetQueueAboveAndPressTheGenerateButtonOnTheLeft':
     'No images generated yet. Queue (+) above and press the Generate button on the left.',
+  'ui.noImagesYetGenerateFromThePromptTab':
+    'No images generated yet. Queue (+) above and press the Generate button in the Prompt tab.',
   'ui.generating': 'Generating…',
   'ui.loading': 'Loading…',
   'ui.manageCasts.5271e10': 'Manage Casts',
@@ -605,6 +656,9 @@ export const EN = {
   'ui.openOrDragAnImageHere': 'Open or drag an image here',
   'ui.youCanAlsoRightClickAHistoryImageToSendItHere':
     'You can also right-click a history image to send it here',
+  'ui.openAnImageHere': 'Tap to open an image',
+  'ui.longPressAHistoryImageToSendItHere':
+    'You can also press and hold a history image to send it here',
   'ui.processing': 'Processing…',
   'ui.dropHereToReplaceThisImage': 'Drop here to replace this image',
   'ui.openANewImageInDirectorTools': 'Open a new image in Director Tools',
@@ -691,12 +745,13 @@ export const EN = {
   'ui.directorOpenEditor': 'Open editor',
   'ui.directorAnalyze': 'Analyze',
   'ui.directorSelectTool': 'Pick a tool (double-click to run it right away)',
+  'ui.directorSelectToolTouch': 'Pick a tool (double-tap to run it right away)',
   'ui.directorOpenImageFirst': 'Open an image first',
   'ui.directorResultSavedToHistoryOnly':
     'The image changed while processing, so the result was saved to History only',
   'ui.directorInstantRun': 'Run director tools instantly',
   'ui.directorInstantRunHint':
-    'A single click runs the tool (off: pick a tool, then press the button)',
+    'A single tap or click runs the tool (off: pick a tool, then press the button)',
   'ui.back': 'Back',
   'ui.forward': 'Forward',
   'ui.reload': 'Reload',
@@ -899,6 +954,13 @@ export const EN = {
   'ui.emotion': 'Emotion',
   'ui.declutter.85446fc': 'Declutter+',
   'ui.nais3DatabaseError': 'NAIS3 Database Error',
+  'ui.downgradeRestoreMessage':
+    'This version cannot open your database because a newer version, such as a nightly build, has changed it. Restore the most recent backup this version can open?',
+  'ui.downgradeRestoreDetailValue':
+    'Backup from {0} (DB v{1})\nThe current database is not deleted; it is kept in backups/pre-restore.',
+  'ui.downgradeRestoreButton': 'Restore backup',
+  'ui.downgradeRestoreQuit': "Don't restore",
+  'ui.downgradeRestoreFailedValue': 'Could not restore the backup: {0}',
   'ui.updatingTheDatabase': 'Updating the database…',
   'ui.thisCanTakeAFewMinutesWithManyImagesNais3OpensWhenItIsDone':
     'This can take a few minutes with many images. NAIS3 opens when it is done.',
@@ -906,6 +968,10 @@ export const EN = {
   'ui.downloadFailedValue': 'Download failed {0}',
   'ui.automaticInstallFailedOpeningTheReleasePageValue':
     'Automatic install failed — opening the release page ({0})',
+  'ui.updateNetworkDisconnectedTryAgain':
+    'The network connection was lost while downloading the update. Please try again.',
+  'ui.updateInstallFailedDownloadFromTheReleasePageValue':
+    'Automatic install failed — please download and install it from the release page ({0})',
   'ui.exportData': 'Export Data',
   'ui.valuePresets': '{0} {0|preset|presets}',
   'ui.valueFragments': '{0} {0|fragment|fragments}',
@@ -985,6 +1051,15 @@ export const EN = {
   'ui.onboardingImportDone': 'Data imported.',
   'ui.onboardingImportOptional':
     'New to NAIS? Just skip this. You can import any time in Settings → Storage.',
+  'ui.onboardingNotificationsTitle': 'Notifications',
+  'ui.onboardingNotificationsBody':
+    'NAIS3 keeps generating while you use other apps or the screen is off. Notifications show the progress and tell you when the queue finishes.',
+  'ui.onboardingNotificationsAllow': 'Allow notifications',
+  'ui.onboardingNotificationsOn': 'Notifications are on.',
+  'ui.onboardingNotificationsBlocked':
+    'Notifications are off for NAIS3. Turn them on in Android settings, then come back here.',
+  'ui.onboardingNotificationsOptional':
+    'Generation keeps going without them. You can change this any time in Settings → Generate.',
   'ui.onboardingTipsTitle': 'Good to know',
   'ui.onboardingTipCommentTitle': 'Prompt comments',
   'ui.onboardingTipComment':
@@ -997,7 +1072,10 @@ export const EN = {
   'ui.onboardingTipTabsTitle': 'Top tabs',
   'ui.onboardingTipTabs':
     'Switch to Scene, Director, Library and Web. Hide unused tabs in Settings → Appearance → Visible Tabs.',
+  'ui.onboardingTipTabsAndroid':
+    'Switch to Scene, Director and Library. Hide unused tabs in Settings → Appearance → Visible Tabs.',
   'ui.onboardingTipGenerate': 'Press {0} to generate right away.',
+  'ui.onboardingTipLongPress': 'Press and hold an image to send, copy or delete it.',
   'ui.onboardingAppearanceTitle': 'Choose your look',
   'ui.onboardingPromptTitle': 'Prompt Layout',
   'ui.onboardingPromptSingle': 'One box',
@@ -1102,5 +1180,44 @@ export const EN = {
     'These images were left when NAIS3 last stopped. They are generated only after you press Resume.',
   'ui.queueHeldAfterStopValue': 'The queue stopped: {0}',
   'ui.queueEmpty': 'The queue is empty.',
-  'ui.queueReturnedToScene': 'Its scene reservation was given back.'
+  'ui.queueReturnedToScene': 'Its scene reservation was given back.',
+  'ui.workspacePanes': 'Workspace',
+  'ui.danbooruSection': 'Danbooru',
+  'ui.danbooruAccount': 'Danbooru account',
+  'ui.danbooruAccountHint':
+    "Hover a tag in a prompt to see its Danbooru wiki summary. Your numeric user ID and API key are required to avoid Danbooru's bot checks; the key is encrypted with the OS keychain.",
+  'ui.danbooruApiKeyLink': 'Get an API key (Settings > Advanced > API keys)',
+  'ui.danbooruApiKeyScopeHint':
+    'If you limit permissions, the key needs users:profile, tags:index and tag_aliases:index',
+  'ui.danbooruUserIdInput': 'User ID',
+  'ui.danbooruUserIdInputHint':
+    'The number in your profile URL /users/<number>. Danbooru requires it on every request',
+  'ui.danbooruApiKey': 'API key',
+  'ui.danbooruConnect': 'Connect',
+  'ui.danbooruDisconnect': 'Disconnect',
+  'ui.danbooruUserId': 'User #{0}',
+  'ui.danbooruConnectErrorUnauthorized':
+    'The API key does not belong to this account, or it lacks the users:profile permission',
+  'ui.danbooruConnectErrorUserNotFound': 'No Danbooru user has this ID',
+  'ui.danbooruWikiTooltip': 'Tag wiki tooltip',
+  'ui.danbooruWikiTooltipHint': 'Danbooru requests are limited to one per second',
+  'ui.danbooruWikiLanguage': 'Translation language',
+  'ui.danbooruWikiLanguageHint':
+    'Language for wiki summaries, translated with unofficial Google Translate. With an English app language, the original text is shown',
+  'ui.danbooruWikiLanguageApp': 'Follow app language',
+  'ui.danbooruWikiLanguageOff': "Don't translate (original)",
+  'ui.danbooruWikiLoading': 'Loading wiki…',
+  'ui.danbooruWikiEmpty': 'No wiki page',
+  'ui.danbooruWikiAliasedFrom': 'Aliased from {0}',
+  'ui.danbooruWikiShowOriginal': 'Show original',
+  'ui.danbooruWikiRefresh': 'Reload',
+  'ui.danbooruWikiOpen': 'Open on Danbooru',
+  'ui.danbooruWikiTranslateFailed': 'Translation failed; showing the original',
+  'ui.danbooruWikiErrorNoAccount': 'Connect an account in Settings > Danbooru',
+  'ui.danbooruWikiErrorUnauthorized':
+    'Danbooru rejected the account. Check the API key and its permissions',
+  'ui.danbooruWikiErrorChallenge': "Blocked by Danbooru's bot check (Cloudflare). Try again later",
+  'ui.danbooruWikiErrorRateLimited': 'Too many requests. Try again later',
+  'ui.danbooruWikiErrorNetwork': 'Could not reach Danbooru',
+  'ui.danbooruWikiErrorHttp': 'Danbooru error (HTTP {0})'
 } as const satisfies MessageCatalog

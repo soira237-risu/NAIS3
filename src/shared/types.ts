@@ -1,6 +1,9 @@
+import type { DanbooruAccountInfo, DanbooruFailure, DanbooruWikiResult } from './danbooru-wiki'
+
 // 메인 프로세스와 렌더러가 공유하는 타입.
 // 규칙: 렌더러는 이 타입들로만 메인과 대화한다 (IPC 계약).
 
+import type { UpdateChannel } from './app-version'
 import type { DataScope } from './data-changes'
 import type { TagEntry } from './tag-search'
 import type { ZoomCommand } from './zoom'
@@ -167,10 +170,15 @@ export interface QueueHold {
 export interface QueueStatus {
   items: QueueItemSummary[]
   running: boolean
+  /** 일시정지 — 생성 중인 장은 끝까지 가고 다음 장을 시작하지 않는다. 남은 일이 없으면 풀린다 */
+  paused: boolean
   delayMs: number
   /** Set while there are held items */
   hold?: QueueHold
 }
+
+/** prompt: the system can still ask; denied: only its settings can allow notifications */
+export type NotifyPermission = 'granted' | 'prompt' | 'denied'
 
 /** What the queue window shows about an item besides its state */
 export interface QueueItemDetail {
@@ -489,10 +497,10 @@ export interface Scene {
 export interface SceneImage {
   id: number
   filePath: string
+  /** Stored webp / Android thumbnail URL ('' if none) */
+  thumbnailUrl: string
   seed: number | null
   favorite: boolean
-  /** Stored webp thumbnail URL ('' if none — the grid falls back to the original) */
-  thumbnailUrl?: string
 }
 
 /** 라이브러리 — 사용자가 직접 모아두는 큐레이션 이미지 (원본은 앱 내부 복사본) */
@@ -566,7 +574,8 @@ export interface SearchIndexStatus {
  * upgrade-original = 업데이트 직전 원본 복사본(upgrade-backups/), upgrade = 업데이트 직전 스냅샷,
  * import = 백업 가져오기 직전, restore = 백업으로 되돌리기 직전, auto = 주기 스냅샷
  */
-export type RecoverableBackupKind = 'upgrade-original' | 'upgrade' | 'import' | 'restore' | 'auto'
+export type RecoverableBackupKind =
+  'upgrade-original' | 'upgrade' | 'import' | 'restore' | 'auto' | 'nightly'
 
 /** 사용자가 만든 데이터 수. 새 DB가 미리 넣는 폴더·씬 프리셋·손대지 않은 기본 조각은 세지 않는다 */
 export interface WorkspaceCounts {
@@ -696,6 +705,7 @@ export interface IpcInvokeMap {
     res: { ids: string[]; blocked?: string }
   }
   'queue:cancel': { req: { ids: string[] }; res: void }
+  'queue:setPaused': { req: { paused: boolean }; res: void }
   'queue:status': { req: void; res: QueueStatus }
   /** Prompts and sizes of the unfinished and failed items, for the queue window */
   'queue:details': { req: void; res: { items: QueueItemDetail[] } }
@@ -759,9 +769,21 @@ export interface IpcInvokeMap {
   'frags:folderColor': { req: { id: number; color: string | null }; res: void }
   'frags:folderDelete': { req: { id: number }; res: void }
   'tags:search': {
-    req: { query: string; limit?: number }
+    req: { query: string; limit?: number; exact?: boolean }
     res: { items: TagEntry[] }
   }
+  /** 단부루 계정 (태그 위키 툴팁) — API 키는 렌더러로 돌려주지 않는다 */
+  'danbooru:getAccount': { req: void; res: { account: DanbooruAccountInfo | null } }
+  /** 숫자 ID(사용자가 넣은 문자열 그대로)로 이름을 받아 /profile.json으로 확인한 뒤에만 저장 */
+  'danbooru:setAccount': {
+    req: { userId: string; apiKey: string }
+    res: { account: DanbooruAccountInfo } | DanbooruFailure
+  }
+  'danbooru:clearAccount': { req: void; res: void }
+  /** 태그 하나의 위키 요약 (+ 앱 언어 번역) */
+  'danbooru:wiki': { req: { tag: string; refresh?: boolean }; res: DanbooruWikiResult }
+  /** 대기 중인(또는 지정한 태그의) 위키 조회를 취소 */
+  'danbooru:cancelWiki': { req: { tag?: string } | void; res: void }
   /** 모델별 토큰 카운트 (V5=Qwen 3.5, 이전 모델=T5) */
   'tokens:count': { req: { texts: string[]; model: string }; res: { counts: number[] } }
   /** 히스토리 이미지를 i2i/인페인트 소스로 읽기 */
@@ -793,6 +815,12 @@ export interface IpcInvokeMap {
     req: { done: number; failed: number; stopped?: string }
     res: void
   }
+  /** Whether the completion notification can appear; denied: only the system settings allow it */
+  'notify:permission': { req: void; res: { state: NotifyPermission } }
+  /** Asks to allow notifications where the system can still ask (Android 13+) */
+  'notify:requestPermission': { req: void; res: { state: NotifyPermission } }
+  /** Opens the system's notification settings for the app (Android) */
+  'notify:openSettings': { req: void; res: void }
   /** 디렉터 툴 실행 — 결과를 히스토리에 저장하고 파일 경로 + 결과 base64 반환 */
   'director:run': {
     req: { method: DirectorMethod; imageBase64: string; prompt?: string; defry?: number }
@@ -859,12 +887,17 @@ export interface IpcInvokeMap {
   'promptPresets:delete': { req: { id: number }; res: void }
   /** 프리셋 복제 — 내용 전체 복사, 이름에 복제 표시, 목록 끝에 추가. 원본이 없으면 id 0 */
   'promptPresets:duplicate': { req: { id: number }; res: { id: number } }
-  /** 업데이트 다운로드 시작 (완료 시 자동 설치/재시작) */
+  /** 업데이트 다운로드 시작 (완료 시 자동 설치/재시작). 나이틀리면 먼저 DB를 백업한다 */
   'update:start': { req: void; res: void }
+  /** 업데이트 채널 — 저장값이 없으면 실행 중인 빌드가 정식인지 나이틀리인지로 정한다 */
+  'update:getChannel': { req: void; res: { channel: UpdateChannel } }
+  /** 채널을 저장하고 그 채널로 바로 다시 확인한다 */
+  'update:setChannel': { req: { channel: UpdateChannel }; res: void }
   /** 전체 데이터 .nais 내보내기 (저장 다이얼로그) */
   'backup:export': {
     req: void
-    res: { saved: boolean; skippedFiles?: number; error?: string }
+    /** path: 앱이 위치를 정해 저장했을 때(Android) 파일 관리자에 보이는 그 파일의 위치 */
+    res: { saved: boolean; skippedFiles?: number; error?: string; path?: string }
   }
   /** 이전 NAIS3 버전에서 읽을 수 있는 JSON 내보내기 */
   'backup:exportLegacy': {
@@ -1100,5 +1133,17 @@ export interface IpcEventMap {
     version?: string
     percent?: number
     message?: string
+    /** error: network = connection lost mid-download (retry), backup = pre-update DB snapshot failed, install = anything else */
+    reason?: 'network' | 'install' | 'backup'
+    /** error/install: the release page was opened in the background */
+    releasePageOpened?: boolean
   }
+  /** 백업 불러오기 진행 상태 (아카이브 추출·안전 스냅샷·DB 반영) */
+  'backup:importProgress': BackupImportProgress
+}
+
+export interface BackupImportProgress {
+  phase: 'reading' | 'extracting' | 'snapshotting' | 'applying'
+  completed?: number
+  total?: number
 }

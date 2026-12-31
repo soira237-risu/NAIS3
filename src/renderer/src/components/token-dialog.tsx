@@ -1,5 +1,6 @@
 import {
   BatteryCharging,
+  BookOpen,
   Coins,
   Copy,
   Download,
@@ -20,6 +21,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { create } from 'zustand'
 import {
   displayOpusUsagePercent,
   formatOpusUsageRefill,
@@ -28,17 +30,20 @@ import {
   opusUsagePurchasedPercent
 } from '@shared/anlas'
 import { normalizeDailyAnlasCap } from '@shared/anlas-guard'
+import { isPrereleaseVersion, type UpdateChannel } from '@shared/app-version'
 import { isLang, LANGUAGES, SUPPORTED_LANGUAGES, type MessageId } from '@shared/i18n'
-import type { NaiAccountInfo, NaiTokenStoreLockReason } from '@shared/types'
+import type { BackupImportProgress, NaiAccountInfo, NaiTokenStoreLockReason } from '@shared/types'
 import { ZOOM_FACTORS } from '@shared/zoom'
 import discordSvg from '../assets/discord.svg'
 import nais3Logo from '../assets/nais3-logo.svg'
-import { importBackup } from '../lib/backup-import'
+import { formatImportProgress, importBackup } from '../lib/backup-import'
 import { useBoolSetting, useSaveDir, useSetting } from '../lib/setting-hooks'
 import { playChime } from '../lib/completion-alert'
-import { isServerRuntime, isWebRuntime, useCompactLayout } from '../lib/compact'
+import { isServerRuntime, isWebRuntime, useCompactLayout, useTabletLayout } from '../lib/compact'
 import { useLanguageStore, useT } from '../lib/i18n'
+import { useNotifyPermission } from '../lib/notify-permission'
 import { cn } from '../lib/utils'
+import { isAndroid } from '../lib/platform'
 import { THEME_PRESETS } from '../lib/theme-presets'
 import { useDirectorStore } from '../stores/director-store'
 import { useGenerationStore } from '../stores/generation-store'
@@ -54,6 +59,7 @@ import {
   useShortcutsStore,
   type ShortcutAction
 } from '../stores/shortcuts-store'
+import { DanbooruSection } from './danbooru-settings'
 import { NaiTokenStoreLockNotice } from './nai-token-store-lock-notice'
 import { RecoverableBackups } from './recoverable-backups'
 import { ThemeToggle } from './theme-toggle'
@@ -65,7 +71,8 @@ import { Slider } from './ui/slider'
 import { Switch } from './ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs'
 
-type SectionId = 'appearance' | 'generation' | 'storage' | 'shortcuts' | 'account' | 'about'
+type SectionId =
+  'appearance' | 'generation' | 'storage' | 'shortcuts' | 'account' | 'danbooru' | 'about'
 
 const NAV: { id: SectionId; label: MessageId; icon: typeof Info }[] = [
   { id: 'appearance', label: 'ui.appearance', icon: Palette },
@@ -73,6 +80,7 @@ const NAV: { id: SectionId; label: MessageId; icon: typeof Info }[] = [
   { id: 'storage', label: 'ui.storage', icon: FolderOpen },
   { id: 'shortcuts', label: 'ui.shortcuts', icon: Keyboard },
   { id: 'account', label: 'ui.naiAccount', icon: KeyRound },
+  { id: 'danbooru', label: 'ui.danbooruSection', icon: BookOpen },
   { id: 'about', label: 'ui.about', icon: Info }
 ]
 
@@ -89,7 +97,9 @@ function Row({
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5">
       <div className="min-w-0 flex-1 basis-32">
         <p className="text-[13px] text-ink">{label}</p>
-        {hint && <p className="mt-0.5 text-[11.5px] text-faint">{hint}</p>}
+        {hint && (
+          <p className="mt-0.5 break-keep wrap-break-word text-[11.5px] text-faint">{hint}</p>
+        )}
       </div>
       <div className="ml-auto max-w-full shrink-0 [&>*]:max-w-full">{children}</div>
     </div>
@@ -256,7 +266,8 @@ const TOGGLABLE_PAGES: { id: CenterMode; label: MessageId }[] = [
   { id: 'scene', label: 'ui.scene' },
   { id: 'director', label: 'ui.director' },
   { id: 'library', label: 'ui.library' },
-  { id: 'websearch', label: 'ui.web' }
+  // 안드로이드 앱엔 웹 탭이 없다 (page-nav PAGES)
+  ...(isAndroid ? [] : [{ id: 'websearch' as const, label: 'ui.web' as const }])
 ]
 
 function PageToggles(): React.JSX.Element {
@@ -297,6 +308,10 @@ function GenerationSection(): React.JSX.Element {
   const [delayPlus, setDelayPlus] = useState(0)
   const [alertSound, setAlertSound] = useState(false)
   const [alertNative, setAlertNative] = useState(false)
+  const saveAlertNative = (on: boolean): void => {
+    setAlertNative(on)
+    void window.nais.invoke('settings:set', { key: 'alert_native', value: on ? '1' : '0' })
+  }
   const promptSplitEnabled = useGenerationStore((s) => s.promptSplitEnabled)
   const setPromptSplitEnabled = useGenerationStore((s) => s.setPromptSplitEnabled)
   const quickGenerationControlsEnabled = useLayoutStore((s) => s.quickGenerationControlsEnabled)
@@ -434,18 +449,55 @@ function GenerationSection(): React.JSX.Element {
       </Row>
       <Row
         label={t('ui.completionNotificationSystem')}
-        hint={t('ui.showAMacosWindowsNotificationWhenAnotherWindowIsFocused')}
+        hint={t(
+          isAndroid
+            ? 'ui.androidCompletionNotificationHint'
+            : 'ui.showAMacosWindowsNotificationWhenAnotherWindowIsFocused'
+        )}
       >
-        <Switch
-          aria-label={t('ui.completionNotificationSystem')}
-          checked={alertNative}
-          onCheckedChange={(v) => {
-            setAlertNative(v)
-            void window.nais.invoke('settings:set', { key: 'alert_native', value: v ? '1' : '0' })
-          }}
-        />
+        {isAndroid ? (
+          <AndroidNotificationSwitch on={alertNative} onChange={saveAlertNative} />
+        ) : (
+          <Switch
+            aria-label={t('ui.completionNotificationSystem')}
+            checked={alertNative}
+            onCheckedChange={saveAlertNative}
+          />
+        )}
       </Row>
     </div>
+  )
+}
+
+/**
+ * The Android app needs the notification permission first: turning the switch on asks for it, and
+ * the switch shows off while it is missing. Once Android stops asking, only its settings can allow it
+ */
+function AndroidNotificationSwitch({
+  on,
+  onChange
+}: {
+  on: boolean
+  onChange: (on: boolean) => void
+}): React.JSX.Element {
+  const t = useT()
+  const { state, request } = useNotifyPermission()
+  return (
+    <Switch
+      aria-label={t('ui.completionNotificationSystem')}
+      checked={on && state === 'granted'}
+      onCheckedChange={async (v) => {
+        if (v && state === 'denied') {
+          // Shows on as soon as the user allows it there and comes back
+          onChange(true)
+          toast(t('ui.androidNotificationsBlocked'), 'info')
+          void window.nais.invoke('notify:openSettings', undefined).catch(() => {})
+          return
+        }
+        if (v && state !== 'granted' && (await request().catch(() => state)) !== 'granted') return
+        onChange(v)
+      }}
+    />
   )
 }
 
@@ -573,7 +625,10 @@ function DelayRangeControl({
   )
 }
 
-/** 저장 폴더 한 줄 (메인/씬 공용) — 경로 표시 + 변경 + 기본값 복귀 */
+/**
+ * 저장 폴더 한 줄 (메인/씬 공용) — 경로 표시 + 변경 + 기본값 복귀. The Android app saves to fixed
+ * gallery folders, so it only shows the path
+ */
 function SaveDirRow({
   target,
   label,
@@ -592,8 +647,9 @@ function SaveDirRow({
         <p className="text-[11.5px] text-faint">{hint}</p>
       </div>
       <div className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden">
+        {/* Fixed height: the path loads after the row appears, and Android has no buttons to hold it */}
         <div
-          className="w-0 min-w-0 flex-1 truncate rounded-md border border-line bg-surface-2/60 px-3 py-2 font-mono text-[12px] text-muted"
+          className="h-9 w-0 min-w-0 flex-1 truncate rounded-md border border-line bg-surface-2/60 px-3 py-2 font-mono text-[12px] leading-[18px] text-muted"
           title={dir}
         >
           {dir}
@@ -628,13 +684,31 @@ function SaveDirRow({
   )
 }
 
+interface BackupOperationState {
+  busy: 'archive' | 'legacy' | 'import' | null
+  importProgress: BackupImportProgress | null
+  importVersion: number
+  setBusy: (busy: 'archive' | 'legacy' | 'import' | null) => void
+  setImportProgress: (progress: BackupImportProgress | null) => void
+  bumpImportVersion: () => void
+}
+
+const useBackupOperationStore = create<BackupOperationState>((set) => ({
+  busy: null,
+  importProgress: null,
+  importVersion: 0,
+  setBusy: (busy) => set({ busy }),
+  setImportProgress: (importProgress) => set({ importProgress }),
+  bumpImportVersion: () => set((s) => ({ importVersion: s.importVersion + 1 }))
+}))
+
 function StorageSection(): React.JSX.Element {
   const t = useT()
   const [autoSave, setAutoSave] = useBoolSetting('auto_save', true)
   const [format, setFormat] = useSetting('image_format', 'png')
   const [dateFolders, setDateFolders] = useBoolSetting('date_folders', true)
   const [historyDeleteFile, setHistoryDeleteFile] = useBoolSetting('history_delete_file', false)
-  const [backupRefreshKey, setBackupRefreshKey] = useState(0)
+  const backupRefreshKey = useBackupOperationStore((s) => s.importVersion)
 
   return (
     <div className="flex flex-col gap-3">
@@ -657,7 +731,11 @@ function StorageSection(): React.JSX.Element {
         </Row>
         <Row
           label={t('ui.alsoDeleteFilesWhenDeletingHistory')}
-          hint={t('ui.whenOffOnlyTheHistoryEntryIsRemovedAndSavedFilesAreKept')}
+          hint={
+            isAndroid
+              ? t('ui.androidHistoryDeleteFileHint')
+              : t('ui.whenOffOnlyTheHistoryEntryIsRemovedAndSavedFilesAreKept')
+          }
         >
           <Switch
             aria-label={t('ui.alsoDeleteFilesWhenDeletingHistory')}
@@ -690,12 +768,14 @@ function StorageSection(): React.JSX.Element {
 
       <div className="mt-1 border-t border-line pt-3">
         <p className="text-[13px] text-ink">{t('ui.dataBackup')}</p>
-        <p className="mt-0.5 text-[11.5px] text-faint">
-          {window.nais.runtime === 'browser'
-            ? t('ui.browserWorkspaceBackup')
-            : t('ui.naisWorkspaceBackup')}
+        <p className="mt-0.5 break-keep wrap-break-word text-[11.5px] text-faint">
+          {isAndroid
+            ? t('ui.androidWorkspaceBackup')
+            : window.nais.runtime === 'browser'
+              ? t('ui.browserWorkspaceBackup')
+              : t('ui.naisWorkspaceBackup')}
         </p>
-        <BackupButtons onImported={() => setBackupRefreshKey((k) => k + 1)} />
+        <BackupButtons />
       </div>
       {/* 브라우저 작업 공간(IndexedDB)에는 앱이 남기는 DB 백업이 없다 */}
       {window.nais.runtime !== 'browser' && <RecoverableBackups key={backupRefreshKey} />}
@@ -703,13 +783,17 @@ function StorageSection(): React.JSX.Element {
   )
 }
 
-function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.Element {
+function BackupButtons(): React.JSX.Element {
   const t = useT()
   const browser = window.nais.runtime === 'browser'
-  const [busy, setBusy] = useState<'archive' | 'legacy' | 'import' | null>(null)
+  const busy = useBackupOperationStore((s) => s.busy)
+  const importProgress = useBackupOperationStore((s) => s.importProgress)
+  const setBusy = useBackupOperationStore((s) => s.setBusy)
+  const setImportProgress = useBackupOperationStore((s) => s.setImportProgress)
+  const bumpImportVersion = useBackupOperationStore((s) => s.bumpImportVersion)
 
   async function exportArchive(): Promise<void> {
-    if (busy) return
+    if (useBackupOperationStore.getState().busy) return
     setBusy('archive')
     try {
       const result = await window.nais.invoke('backup:export', undefined)
@@ -718,6 +802,11 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
         return
       }
       if (!result.saved) return
+      // The Android app picks the folder itself: say where the file went, long enough to read
+      if (result.path) {
+        toast(t('ui.backupSavedTo', result.path), 'success', 6000)
+        return
+      }
       const skipped = result.skippedFiles
         ? t('ui.backupMissingSourcesSkipped', result.skippedFiles)
         : ''
@@ -733,7 +822,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
   }
 
   async function exportLegacy(): Promise<void> {
-    if (busy) return
+    if (useBackupOperationStore.getState().busy) return
     setBusy('legacy')
     try {
       const result = await window.nais.invoke('backup:exportLegacy', undefined)
@@ -750,7 +839,7 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
   }
 
   async function runImport(): Promise<void> {
-    if (busy) return
+    if (useBackupOperationStore.getState().busy) return
     setBusy('import')
     try {
       const ok = await askConfirm(t('ui.importData'), {
@@ -759,10 +848,11 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
         danger: true
       })
       if (!ok) return
-      if (await importBackup()) onImported()
+      if (await importBackup(setImportProgress)) bumpImportVersion()
     } catch (err) {
       toast(t('ui.importErrorValue', err instanceof Error ? err.message : String(err)), 'error')
     } finally {
+      setImportProgress(null)
       setBusy(null)
     }
   }
@@ -775,33 +865,39 @@ function BackupButtons({ onImported }: { onImported: () => void }): React.JSX.El
     )
 
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2">
-      <Button
-        variant="default"
-        className="gap-1.5"
-        disabled={busy !== null}
-        onClick={() => void exportArchive()}
-      >
-        {busyIcon('archive', Upload)} {browser ? t('ui.export') : t('ui.exportNaisArchive')}
-      </Button>
-      {!browser && (
+    <div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button
-          variant="ghost"
+          variant="default"
           className="gap-1.5"
           disabled={busy !== null}
-          onClick={() => void exportLegacy()}
+          onClick={() => void exportArchive()}
         >
-          {busyIcon('legacy', Upload)} {t('ui.legacyJson')}
+          {busyIcon('archive', Upload)} {browser ? t('ui.export') : t('ui.exportNaisArchive')}
         </Button>
-      )}
-      <Button
-        variant="default"
-        className="gap-1.5"
-        disabled={busy !== null}
-        onClick={() => void runImport()}
-      >
-        {busyIcon('import', Download)} {t('ui.import')}
-      </Button>
+        {!browser && (
+          <Button
+            variant="ghost"
+            className="gap-1.5"
+            disabled={busy !== null}
+            onClick={() => void exportLegacy()}
+          >
+            {busyIcon('legacy', Upload)} {t('ui.legacyJson')}
+          </Button>
+        )}
+        <Button
+          variant="default"
+          className="gap-1.5"
+          disabled={busy !== null}
+          onClick={() => void runImport()}
+        >
+          {busyIcon('import', Download)} {t('ui.import')}
+        </Button>
+      </div>
+      {/* Kept mounted so screen readers announce each progress update */}
+      <p className={cn('text-[11.5px] text-muted', importProgress && 'mt-1.5')} aria-live="polite">
+        {busy === 'import' && importProgress ? formatImportProgress(t, importProgress) : null}
+      </p>
     </div>
   )
 }
@@ -1030,12 +1126,14 @@ function AccountSection(): React.JSX.Element {
     <div className="flex min-h-full min-w-0 flex-col gap-3 overflow-x-hidden">
       <div className="min-w-0">
         <p className="text-[13px] text-ink">{t('ui.naiAccount')}</p>
-        <p className="mt-0.5 text-[11.5px] text-faint">
-          {window.nais.runtime === 'browser'
-            ? t('ui.browserAccountStorage')
-            : isServerRuntime()
-              ? t('ui.serverAccountStorage')
-              : t('ui.tokensAreEncryptedWithTheOsKeychainWhenTheV5GaugeReaches0TheNextfc0344e')}
+        <p className="mt-0.5 break-keep wrap-break-word text-[11.5px] text-faint">
+          {isAndroid
+            ? t('ui.androidAccountStorage')
+            : window.nais.runtime === 'browser'
+              ? t('ui.browserAccountStorage')
+              : isServerRuntime()
+                ? t('ui.serverAccountStorage')
+                : t('ui.tokensAreEncryptedWithTheOsKeychainWhenTheV5GaugeReaches0TheNextfc0344e')}
         </p>
       </div>
 
@@ -1349,10 +1447,14 @@ function AboutSection(): React.JSX.Element {
           <span className="text-[12px] text-accent-ink">
             {t('ui.installingUpdateRestartingSoon')}
           </span>
-        ) : (
+        ) : isAndroid ? null : (
+          // The Android app has no updater, so it cannot tell whether a newer version is out
           <span className="text-[12px] text-faint">{t('ui.youReOnTheLatestVersion')}</span>
         )}
       </div>
+
+      {/* 웹은 서버 이미지로 갱신한다 — 앱 업데이트 채널이 없다 */}
+      {!isWebRuntime() && <UpdateChannelRow version={version} />}
 
       <div className="mt-3 flex gap-2">
         <button
@@ -1368,6 +1470,60 @@ function AboutSection(): React.JSX.Element {
           <PatreonIcon /> Patreon
         </button>
       </div>
+    </div>
+  )
+}
+
+/**
+ * 정식·나이틀리 업데이트 채널. 나이틀리로 바꿀 때, 그리고 나이틀리 빌드에서 정식으로 바꿀 때 확인한다 —
+ * 나이틀리는 받기 전에 DB를 백업하고, 정식으로 돌아가도 더 낮은 버전은 받지 않아 지금 빌드보다 새 정식이
+ * 나올 때까지 그대로 쓴다 (main/updater.ts, shared/app-version.ts channelOffers)
+ */
+function UpdateChannelRow({ version }: { version: string }): React.JSX.Element {
+  const t = useT()
+  const [channel, setChannel] = useState<UpdateChannel | null>(null)
+  const updateStatus = useUpdateStore((s) => s.status)
+  const disabled =
+    !channel || !version || updateStatus === 'downloading' || updateStatus === 'downloaded'
+
+  useEffect(() => {
+    void window.nais.invoke('update:getChannel', undefined).then((r) => setChannel(r.channel))
+  }, [])
+
+  const change = async (value: string): Promise<void> => {
+    if (disabled) return
+    const next: UpdateChannel = value === 'nightly' ? 'nightly' : 'stable'
+    if (next === channel) return
+    if (next === 'nightly') {
+      const ok = await askConfirm(t('ui.updateChannelNightlyConfirmTitle'), {
+        message: t('ui.updateChannelNightlyConfirmMessage'),
+        confirmLabel: t('ui.updateChannelNightly')
+      })
+      if (!ok) return
+    } else if (isPrereleaseVersion(version)) {
+      const ok = await askConfirm(t('ui.updateChannelStableConfirmTitle'), {
+        message: t('ui.updateChannelStableConfirmMessage', version),
+        confirmLabel: t('ui.updateChannelStable')
+      })
+      if (!ok) return
+    }
+    await window.nais.invoke('update:setChannel', { channel: next })
+    setChannel(next)
+  }
+
+  return (
+    <div className="mt-2">
+      <Row label={t('ui.updateChannel')} hint={t('ui.updateChannelHint')}>
+        <Select value={channel ?? undefined} onValueChange={(v) => void change(v)}>
+          <SelectTrigger className="w-28" aria-label={t('ui.updateChannel')} disabled={disabled}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="stable">{t('ui.updateChannelStable')}</SelectItem>
+            <SelectItem value="nightly">{t('ui.updateChannelNightly')}</SelectItem>
+          </SelectContent>
+        </Select>
+      </Row>
     </div>
   )
 }
@@ -1391,11 +1547,16 @@ export function SettingsDialog({
   const t = useT()
   const [section, setSection] = useState<SectionId>('appearance')
   const compact = useCompactLayout()
+  const tablet = useTabletLayout()
+  // 휴대폰엔 키보드가 없다: 단축키 탭을 빼면 섹션 목록이 두 줄에 들어간다
+  const phone = compact && !tablet
+  const navItems = phone ? NAV.filter((n) => n.id !== 'shortcuts') : NAV
+  const shown: SectionId = phone && section === 'shortcuts' ? 'appearance' : section
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0
-  }, [section])
+  }, [shown])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1406,7 +1567,7 @@ export function SettingsDialog({
       >
         <DialogTitle className="sr-only">{t('ui.settings')}</DialogTitle>
         <Tabs
-          value={section}
+          value={shown}
           onValueChange={(v) => setSection(v as SectionId)}
           className="flex h-full w-full min-h-0 min-w-0 overflow-hidden max-md:flex-col"
           // 폰 폭에서는 섹션 목록이 위쪽 가로 줄이 된다
@@ -1416,8 +1577,13 @@ export function SettingsDialog({
             aria-label={t('ui.settings')}
             className="flex w-40 shrink-0 flex-col border-r border-line bg-surface-2/50 p-2 max-md:w-full max-md:border-b max-md:border-r-0"
           >
-            <TabsList className="flex flex-col items-stretch gap-0.5 bg-transparent p-0 max-md:grid max-md:grid-cols-3">
-              {NAV.map(({ id, label, icon: Icon }) => (
+            <TabsList
+              className={cn(
+                'flex flex-col items-stretch gap-0.5 bg-transparent p-0 max-md:grid',
+                tablet ? 'max-md:grid-cols-4' : 'max-md:grid-cols-3'
+              )}
+            >
+              {navItems.map(({ id, label, icon: Icon }) => (
                 <TabsTrigger
                   key={id}
                   value={id}
@@ -1436,12 +1602,12 @@ export function SettingsDialog({
             {/* 헤더 — 섹션명. 우측 상단 X가 이 영역 위에 놓여 본문과 겹치지 않는다 */}
             <div className="flex shrink-0 items-center border-b border-line py-3.5 pl-6 pr-12 max-md:pl-4">
               <h2 className="truncate text-[14px] font-semibold text-ink">
-                {t(NAV.find((n) => n.id === section)?.label ?? 'ui.settings')}
+                {t(NAV.find((n) => n.id === shown)?.label ?? 'ui.settings')}
               </h2>
             </div>
             <div
               ref={scrollRef}
-              className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-6 py-5 max-md:px-4"
+              className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto no-scrollbar px-6 py-5 max-md:px-4"
             >
               {/* 패딩 박스 안에서 w-full을 중첩하면 flex 폭 계산상 우측 패딩만큼 넘칠 수 있다.
                   단일 minmax 트랙에 탭을 stretch해 실제 content box 폭을 상한으로 삼는다. */}
@@ -1460,6 +1626,9 @@ export function SettingsDialog({
                 </TabsContent>
                 <TabsContent value="account" className="m-0 min-h-full min-w-0">
                   <AccountSection />
+                </TabsContent>
+                <TabsContent value="danbooru" className="m-0 min-w-0">
+                  <DanbooruSection />
                 </TabsContent>
                 <TabsContent value="about" className="m-0 min-w-0">
                   <AboutSection />

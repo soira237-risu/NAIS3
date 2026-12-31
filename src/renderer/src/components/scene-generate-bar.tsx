@@ -3,6 +3,7 @@ import { useT } from '../lib/i18n'
 import { activeQueueCount } from '../lib/queue-view'
 import { useGenerationStore } from '../stores/generation-store'
 import { useScenesStore } from '../stores/scenes-store'
+import { QueuePauseButton, QueuePausedNote } from './queue-pause'
 import { QueueStrip } from './queue-strip'
 import { Button } from './ui/button'
 
@@ -21,10 +22,14 @@ export function SceneGenerateBar(): React.JSX.Element {
   return (
     <div className="flex shrink-0 flex-col gap-2">
       <QueueStrip />
+      <QueuePausedNote />
       {queueCount > 0 ? (
-        <Button variant="danger" size="lg" onClick={() => void cancelAll()}>
-          <Square size={14} /> {t('ui.cancel')} ({queueCount})
-        </Button>
+        <div className="flex items-center gap-2">
+          <QueuePauseButton />
+          <Button variant="danger" size="lg" className="flex-1" onClick={() => void cancelAll()}>
+            <Square size={14} /> {t('ui.cancel')} ({queueCount})
+          </Button>
+        </div>
       ) : (
         <Button
           variant="accent"

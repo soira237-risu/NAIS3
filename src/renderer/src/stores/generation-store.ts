@@ -108,6 +108,8 @@ interface GenerationState {
   hydrate: () => Promise<void>
   generate: () => Promise<void>
   cancelAll: () => Promise<void>
+  /** 큐 일시정지/재개 — 일시정지해도 지금 생성 중인 장은 끝까지 간다 */
+  setQueuePaused: (paused: boolean) => Promise<void>
   /** 첫 페이지부터 지금 보이는 만큼 다시 읽는다 (새 생성·삭제 후) */
   refreshHistory: () => Promise<void>
   /** 새 이미지가 생긴 뒤 — 펼쳐 둔 목록은 두고 첫 쪽만 읽어 잇는다 */
@@ -348,6 +350,10 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
     } catch (error) {
       toast(error instanceof Error ? error.message : String(error), 'error')
     }
+  },
+
+  setQueuePaused: async (paused) => {
+    await window.nais.invoke('queue:setPaused', { paused })
   },
 
   refreshHistory: async () => {

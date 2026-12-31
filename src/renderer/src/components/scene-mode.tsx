@@ -46,6 +46,7 @@ import {
   useDragSensors
 } from '../lib/dnd-sensors'
 import { LazyRow, LazyRows } from './lazy-row'
+import { isAndroid } from '../lib/platform'
 import { ReserveCount } from './reserve-count'
 import { SceneCastDialog } from './scene-cast-dialog'
 import { SceneDetail } from './scene-detail'
@@ -141,7 +142,7 @@ function PresetDropdown(): React.JSX.Element {
                 {presets.length > 1 && (
                   <button
                     type="button"
-                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 max-md:p-1.5 max-md:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 max-md:p-1.5 max-md:opacity-100 touch:opacity-100"
                     onClick={async () => {
                       setOpen(false)
                       if (
@@ -271,7 +272,7 @@ function CastSelector(): React.JSX.Element {
                   </div>
                   <button
                     type="button"
-                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 max-md:p-1.5 max-md:opacity-100"
+                    className="shrink-0 rounded p-1 text-faint opacity-0 outline-none hover:text-danger-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-accent/40 group-hover:opacity-100 max-md:p-1.5 max-md:opacity-100 touch:opacity-100"
                     onClick={async () => {
                       setOpen(false)
                       if (
@@ -375,19 +376,24 @@ function SceneGrid(): React.JSX.Element {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-surface">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col rounded-xl border border-line bg-surface">
       {/* 툴바 — 한 행: 프리셋 드롭다운 + 아이콘(툴팁). 폰 폭에서는 두 줄로 접는다 */}
       <div className="flex items-center gap-1 border-b border-line px-2 py-1.5 max-md:flex-wrap">
         <PresetDropdown />
         <CastSelector />
         <div className="mx-1 h-5 w-px bg-line max-md:hidden" />
-        <IconBtn icon={<FileDown size={16} />} tip={t('ui.exportJson')} onClick={exportJson} />
-        <IconBtn icon={<FileUp size={16} />} tip={t('ui.importJson')} onClick={importJson} />
-        <IconBtn
-          icon={<FolderArchive size={16} />}
-          tip={t('ui.exportZip')}
-          onClick={() => void exportZip()}
-        />
+        {/* 브라우저 런타임(안드로이드 포함)엔 씬 파일 내보내기·가져오기가 아직 없다 */}
+        {window.nais.runtime !== 'browser' && (
+          <>
+            <IconBtn icon={<FileDown size={16} />} tip={t('ui.exportJson')} onClick={exportJson} />
+            <IconBtn icon={<FileUp size={16} />} tip={t('ui.importJson')} onClick={importJson} />
+            <IconBtn
+              icon={<FolderArchive size={16} />}
+              tip={t('ui.exportZip')}
+              onClick={() => void exportZip()}
+            />
+          </>
+        )}
         <IconBtn
           icon={<Pencil size={16} />}
           tip={t('ui.editMode')}
@@ -569,7 +575,12 @@ const SceneCards = memo(function SceneCards(): React.JSX.Element {
       </DndContext>
       {scenes.length === 0 && (
         <p className="mt-6 text-center text-[13px] text-faint">
-          {t('ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6')}
+          {/* 휴대폰에선 생성 버튼이 왼쪽이 아니라 프롬프트 탭에 있다 */}
+          {t(
+            compact
+              ? 'ui.addASceneThenGenerateFromThePromptTab'
+              : 'ui.addASceneToSaveItsPromptAndResolutionQueueItWithThenGenerateWithf7ce9b6'
+          )}
         </p>
       )}
     </div>
@@ -695,16 +706,18 @@ function BulkBar(): React.JSX.Element {
         </SelectContent>
       </Select>
 
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={disabled}
-        aria-label={t('ui.exportZip')}
-        title={t('ui.exportZip')}
-        onClick={() => void bulkExportZip()}
-      >
-        <FolderArchive size={13} /> {t('ui.exportZip')}
-      </Button>
+      {window.nais.runtime !== 'browser' && (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={disabled}
+          aria-label={t('ui.exportZip')}
+          title={t('ui.exportZip')}
+          onClick={() => void bulkExportZip()}
+        >
+          <FolderArchive size={13} /> {t('ui.exportZip')}
+        </Button>
+      )}
       <Button
         size="sm"
         variant="ghost"
@@ -935,7 +948,8 @@ const SceneCard = memo(function SceneCard({
 
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild>
+      {/* 휴대폰 편집 모드에선 길게 누르기가 카드를 집는다. 일괄 작업은 위 막대에 있다 */}
+      <ContextMenuTrigger asChild disabled={isAndroid && editMode}>
         <div
           ref={sortable.setNodeRef}
           {...sortable.attributes}
@@ -964,6 +978,8 @@ const SceneCard = memo(function SceneCard({
               src={src}
               className="absolute inset-0 h-full w-full cursor-pointer object-cover"
               draggable={false}
+              loading="lazy"
+              decoding="async"
               {...thumbnailFallback(scene.thumbnailPath)}
               alt=""
             />
@@ -1041,10 +1057,11 @@ const SceneCard = memo(function SceneCard({
               <PopoverTrigger asChild>
                 <button
                   type="button"
-                  className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white opacity-0 outline-none transition hover:bg-black/70 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-white/70 data-[state=open]:opacity-100 group-hover:opacity-100 max-md:size-8 max-md:opacity-100"
+                  className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-black/55 text-white opacity-0 outline-none transition hover:bg-black/70 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-white/70 data-[state=open]:opacity-100 group-hover:opacity-100 max-md:size-8 max-md:opacity-100 touch:opacity-100"
                   aria-label={t('ui.namedMenu', scene.name)}
                   onClick={(e) => e.stopPropagation()}
                   onPointerDown={(e) => e.stopPropagation()}
+                  data-no-drag
                 >
                   <MoreVertical size={14} />
                 </button>
@@ -1113,6 +1130,7 @@ const SceneCard = memo(function SceneCard({
                 className="flex shrink-0 items-center gap-0.5 rounded-full bg-black/55 p-0.5"
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
+                data-no-drag
               >
                 <button
                   className="grid size-5 place-items-center rounded-full text-white hover:bg-white/20 disabled:opacity-30 max-md:size-8"

@@ -5,6 +5,7 @@ import { isAbsolute, join, relative } from 'path'
 import sharp from '../sharp'
 import {
   isThumbnailSource,
+  STORED_THUMBNAIL_MAX_EDGE,
   thumbnailUrl,
   thumbnailWidthParam,
   type ThumbnailSource
@@ -86,7 +87,10 @@ export function isRescuedImage(filePath: string): boolean {
 
 /** 히스토리 썸네일: 카드가 커질 수 있어 640px로 (화질 열화 방지). webp q90 */
 function historyThumbnail(png: Buffer): Promise<Buffer> {
-  return sharp(png).resize(640, 640, { fit: 'inside' }).webp({ quality: 90 }).toBuffer()
+  return sharp(png)
+    .resize(STORED_THUMBNAIL_MAX_EDGE, STORED_THUMBNAIL_MAX_EDGE, { fit: 'inside' })
+    .webp({ quality: 90 })
+    .toBuffer()
 }
 
 /** 씬 이미지 폴더 경로 — 씬루트/<프리셋>/<씬 이름>/ (저장·폴더 열기 공용) */

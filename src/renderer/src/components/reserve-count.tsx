@@ -65,6 +65,7 @@ export function ReserveCount({
         setEditing(true)
       }}
       onPointerDown={(e) => e.stopPropagation()}
+      data-no-drag
     >
       {value}
     </button>

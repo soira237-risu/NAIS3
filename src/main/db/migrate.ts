@@ -13,6 +13,7 @@ import {
   statSync,
   writeSync
 } from 'fs'
+import { readdir, rename, rm } from 'fs/promises'
 import { basename, join } from 'path'
 import { migrations } from './migrations'
 
@@ -29,7 +30,24 @@ export type MigrationWorkerMessage =
   // 언어 값은 검증 전 그대로 — i18n 카탈로그를 워커 번들에 넣지 않는다
   | { type: 'opened'; pending: boolean; uiLanguage: unknown }
   | { type: 'done' }
-  | { type: 'error'; message: string }
+  | { type: 'error'; message: string; code?: typeof NEWER_DATABASE }
+
+const NEWER_DATABASE = 'newer-database'
+
+/**
+ * 더 새 버전 앱(예: 나이틀리)이 올린 스키마를 이 앱이 열려 했다. 시작 단계(index.ts)는 이 오류일 때
+ * 그냥 종료하지 않고 이 앱이 열 수 있는 백업으로 되돌리기를 권한다
+ */
+export class NewerDatabaseError extends Error {
+  readonly code = NEWER_DATABASE
+}
+
+export function isNewerDatabaseError(error: unknown): boolean {
+  return (
+    error instanceof NewerDatabaseError ||
+    (error instanceof Error && (error as { code?: unknown }).code === NEWER_DATABASE)
+  )
+}
 
 export function openDatabase(path: string, options?: Database.Options): Database.Database {
   const db = new Database(path, options)
@@ -98,7 +116,7 @@ export function migrate(db: Database.Database, backupDir: string, upgradeBackupD
 function assertSupportedVersion(version: number, target: number): void {
   // 다운그레이드된 앱이 미래 버전 DB를 여는 상황 — 조용히 진행하면 데이터가 깨진다
   if (version > target) {
-    throw new Error(
+    throw new NewerDatabaseError(
       `DB version ${version} is newer than app supports (${target}). ` +
         'NAIS3를 최신 버전으로 업데이트하세요.'
     )
@@ -181,15 +199,23 @@ export function writeSnapshot(db: Database.Database, destination: string): void 
   }
 }
 
+function isSnapshotTempFile(name: string): boolean {
+  return (
+    name.endsWith('.tmp') ||
+    name.endsWith('.tmp-journal') ||
+    name.endsWith('.tmp-wal') ||
+    name.endsWith('.tmp-shm')
+  )
+}
+
 /**
- * 스냅샷 도중 강제 종료되면 DB 크기만 한 .tmp(와 그 -journal)가 남는다 — 실행마다 쌓여
+ * 스냅샷 도중 강제 종료되면 DB 크기만 한 .tmp(와 그 -journal/-wal/-shm)가 남는다 — 실행마다 쌓여
  * 디스크를 채우지 않게 정리
  */
 export function removeSnapshotTemps(backupDir: string): void {
   if (!existsSync(backupDir)) return
   for (const f of readdirSync(backupDir)) {
-    if (f.endsWith('.tmp') || f.endsWith('.tmp-journal'))
-      rmSync(join(backupDir, f), { force: true })
+    if (isSnapshotTempFile(f)) rmSync(join(backupDir, f), { force: true })
   }
 }
 
@@ -206,6 +232,74 @@ export function pruneBackups(backupDir: string, keep: number): void {
     .filter((f) => f.endsWith('.db'))
     .sort()
   for (const f of files.slice(0, Math.max(0, files.length - keep))) {
-    rmSync(join(backupDir, f))
+    rmSync(join(backupDir, f), { force: true })
+  }
+}
+
+/**
+ * Changes when anything is committed to `db`: `total_changes()` counts writes through this
+ * connection and `data_version` counts commits from any other connection.
+ */
+export function databaseChangeMarker(db: Database.Database): string {
+  const changes = db.prepare('SELECT total_changes()').pluck().get() as number
+  const version = db.pragma('data_version', { simple: true }) as number
+  return `${changes}:${version}`
+}
+
+/**
+ * Non-blocking snapshot via SQLite's online backup API. Copies pages in small batches between
+ * event-loop ticks so the Electron main thread stays responsive even on large workspaces,
+ * then atomically renames the finished file into place.
+ *
+ * Writes made through `db` while the copy runs are carried into the snapshot by SQLite. Returns
+ * the {@link databaseChangeMarker} taken the moment the copy finished, so a caller can tell
+ * whether anything was written while the rename yielded to the event loop.
+ */
+export async function writeSnapshotAsync(
+  db: Database.Database,
+  destination: string
+): Promise<string> {
+  const temporary = `${destination}.${randomUUID()}.tmp`
+  let renamed = false
+  try {
+    await db.backup(temporary)
+    // Resolved in the same tick as the last backup step, so nothing has run since it finished
+    const marker = databaseChangeMarker(db)
+    await rename(temporary, destination)
+    renamed = true
+    return marker
+  } finally {
+    const targets = renamed
+      ? [`${temporary}-journal`, `${temporary}-wal`, `${temporary}-shm`]
+      : [temporary, `${temporary}-journal`, `${temporary}-wal`, `${temporary}-shm`]
+    const cleanup = Promise.allSettled(targets.map((file) => rm(file, { force: true })))
+    if (!renamed) await cleanup
+  }
+}
+
+export async function removeSnapshotTempsAsync(backupDir: string): Promise<void> {
+  let entries: string[]
+  try {
+    entries = await readdir(backupDir)
+  } catch {
+    return
+  }
+  for (const f of entries) {
+    if (isSnapshotTempFile(f)) {
+      await rm(join(backupDir, f), { force: true }).catch(() => {})
+    }
+  }
+}
+
+export async function pruneBackupsAsync(backupDir: string, keep: number): Promise<void> {
+  let entries: string[]
+  try {
+    entries = await readdir(backupDir)
+  } catch {
+    return
+  }
+  const files = entries.filter((f) => f.endsWith('.db')).sort()
+  for (const f of files.slice(0, Math.max(0, files.length - keep))) {
+    await rm(join(backupDir, f), { force: true }).catch(() => {})
   }
 }

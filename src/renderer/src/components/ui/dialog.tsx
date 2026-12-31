@@ -125,7 +125,7 @@ export function DialogContent({
           <DialogPrimitive.Close
             aria-label={t('ui.close')}
             className={cn(
-              'absolute right-2.5 top-2.5 z-10 grid size-7 place-items-center rounded-md bg-surface/90 text-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40',
+              'tap-area absolute right-2.5 top-2.5 z-10 grid size-7 place-items-center rounded-md bg-surface/90 text-muted outline-none transition-colors hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent/40',
               sheet && COMPACT_SHEET_CLOSE_CLASS
             )}
           >
@@ -137,7 +137,10 @@ export function DialogContent({
   )
 }
 
-export function DialogTitle({ className, ...props }: ComponentProps<typeof DialogPrimitive.Title>): React.JSX.Element {
+export function DialogTitle({
+  className,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Title>): React.JSX.Element {
   return (
     <DialogPrimitive.Title
       className={cn('text-[15px] font-semibold text-ink', className)}
